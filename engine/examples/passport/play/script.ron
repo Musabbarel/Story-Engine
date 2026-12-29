@@ -1,0 +1,10 @@
+[
+    At((0, 0, 0)),
+    Settle,
+    Look("counter", 1.2),
+    Hold(1.1),
+    LookAway,
+    Settle,
+    Choose("choice.work"),
+    Settle,
+]

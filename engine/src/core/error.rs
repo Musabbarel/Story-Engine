@@ -29,7 +29,7 @@ catalog! {
         "Pass the value, for example `--frames 600`, or `angine explain E0001`.";
     BAD_VALUE = "E0004", "bad_value",
         "A flag value could not be parsed or is out of range.",
-        "Use a whole number of at least 1 for --frames, and 0 or more for --warmup.";
+        "Use a whole number inside the range shown in sınır.";
     UNKNOWN_ERROR_CODE = "E0005", "unknown_error_code",
         "`angine explain` was given a code that is not in the catalog.",
         "Use a code printed in an error message, for example E0001. The error shows all valid codes.";
@@ -104,10 +104,10 @@ catalog! {
         "Use an integer microsecond budget of at least 1 (a 60 Hz step is 16667 us).";
     GPU_OUT_OF_MEMORY = "E0400", "gpu_out_of_memory",
         "No matching Vulkan memory type exists, or the GPU allocator / shared geometry buffer ran out of space.",
-        "Free unused meshes/textures, lower asset sizes, or raise the buffer/slab capacity in RenderConfig.";
+        "Destroy unused meshes and textures, make assets smaller, or raise max_vertices / max_indices in RenderConfig.";
     INVALID_MESH_DATA = "E0401", "invalid_mesh_data",
         "Mesh creation received empty vertices/indices, an index count not divisible by 3, or an out-of-bounds vertex index.",
-        "Provide at least 1 triangle (indices.len() >= 3 and divisible by 3) with every index < vertices.len().";
+        "Pass at least one triangle, and only indices below the vertex count.";
     INVALID_TEXTURE_DATA = "E0402", "invalid_texture_data",
         "Texture array creation received zero dimensions/layers, exceeded GPU limits, or had a mismatched RGBA8 byte length.",
         "Pass non-zero width/height/layers within GPU limits and width * height * layers * 4 RGBA8 bytes.";
@@ -116,16 +116,109 @@ catalog! {
         "Use a live TextureArrayHandle and a 0-based layer index below texture_array.layers.";
     RESOURCE_POOL_FULL = "E0404", "resource_pool_full",
         "A fixed render pool (meshes, texture arrays, materials) or draw/instance buffer reached capacity.",
-        "Despawn unused resources, merge draws, or raise the fixed capacity in RenderConfig at startup.";
+        "Destroy unused resources, or raise the limit in RenderConfig (draw list: DrawList::with_capacity).";
     PIPELINE_AFTER_LOAD = "E0405", "pipeline_created_after_load",
-        "A graphics pipeline creation was attempted after startup loading locked the pipeline table.",
-        "Add the pipeline to the fixed startup pipeline list so all shaders compile during load (R4).";
+        "Code tried to create a graphics pipeline after loading. That would stall a frame.",
+        "Add it to the fixed list in Pipelines::load (engine/src/render/pipeline.rs).";
     SCREENSHOT_FAILED = "E0406", "screenshot_failed",
         "Screenshot GPU readback or PNG file encoding/writing failed.",
-        "Ensure the output directory exists and is writable, and that --at is between 1 and --frames.";
+        "Use a writable .png path and a headless renderer. Draw at least one frame first.";
     HEADLESS_REQUIRED = "E0407", "headless_required",
         "`angine run` was called without `--headless`; the interactive windowed game loop is not built yet.",
         "Pass `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
+    SHAPE_INVALID = "E0500", "shape_invalid",
+        "A sphere, capsule or box was given a size that is not finite or is too small.",
+        "Sizes are in metres. Use at least 0.001 m, and a capsule height (caps included) of at least 2 * radius.";
+    HULL_INVALID = "E0501", "hull_invalid",
+        "A convex hull has fewer than 4 or more than 32 points, a non-finite point, or all points in one plane.",
+        "Pass 4 to 32 points that enclose a volume. Simplify the collision mesh, or use a thin box for a flat part.";
+    CHARACTER_CONFIG_INVALID = "E0502", "character_config_invalid",
+        "A CharacterConfig value or the start position is out of range or not finite.",
+        "Set the named field inside the printed range. Lengths in metres, speeds in metres per second, all positive.";
+    AUDIO_FILE_UNREADABLE = "E0900", "audio_file_unreadable",
+        "A sound file could not be opened or read.",
+        "Check the path and permissions of the .wav or .ogg file.";
+    AUDIO_FORMAT_UNSUPPORTED = "E0901", "audio_format_unsupported",
+        "The file is not WAV or Ogg Vorbis, or uses an unsupported encoding or more than 2 channels.",
+        "Convert it to WAV (PCM 8/16/24/32-bit or float32) or Ogg Vorbis, mono or stereo.";
+    AUDIO_FILE_MALFORMED = "E0902", "audio_file_malformed",
+        "The sound file is damaged: truncated data, inconsistent header, or undecodable packets.",
+        "Export the sound again from the source. Loading never skips bad data silently.";
+    AUDIO_SOUND_TOO_LARGE = "E0903", "audio_sound_too_large",
+        "A sound decodes to more than 16777216 samples (64 MB), too big to keep in memory.",
+        "Stream it (Audio::stream_file) instead of loading it, or shorten it.";
+    AUDIO_DEVICE_UNAVAILABLE = "E0904", "audio_device_unavailable",
+        "No usable audio output device could be opened. The engine runs on the null output.",
+        "Check the sound server (PipeWire/PulseAudio/ALSA) is running. The game keeps working silently meanwhile.";
+    AUDIO_DEVICE_LOST = "E0905", "audio_device_lost",
+        "The audio device disappeared while running. The engine switched to the null output.",
+        "Reconnect the device and create a new Audio, or continue without sound.";
+    AUDIO_STREAM_FAILED = "E0906", "audio_stream_failed",
+        "A streamed sound could not be started or its decoder failed.",
+        "Check the file with Audio::load_bytes for a precise decode error.";
+    AUDIO_QUEUE_FULL = "E0907", "audio_queue_full",
+        "The command queue to the audio thread is full; the command was dropped.",
+        "Send fewer audio commands per frame, or call play less often for the same sound.";
+    AUDIO_INVALID_ARGUMENT = "E0908", "audio_invalid_argument",
+        "A play option or parameter is not finite or is outside its allowed range.",
+        "Use volume 0..16, pitch 0.05..8, pan -1..1, occlusion 0..1, finite positions, 0 <= min_distance < max_distance.";
+    STORY_PARSE = "E0600", "story_parse",
+        "A story, language or script file is not valid RON for the expected schema.",
+        "Fix the line and column shown. Format and field names: docs/ai/story.md.";
+    STORY_DUPLICATE_ID = "E0601", "story_duplicate_id",
+        "The same id, language key or config block appears twice.",
+        "Rename or delete one of them.";
+    STORY_UNKNOWN_FLAG = "E0602", "story_unknown_flag",
+        "A flag is used but not declared in `flags`.",
+        "Declare it, or fix the spelling.";
+    STORY_FLAG_TYPE = "E0603", "story_flag_type",
+        "A Bool flag is used as an Int flag or the reverse.",
+        "Use Flag/Set for Bool flags and Is/SetInt/Add for Int flags.";
+    STORY_UNKNOWN_NAME = "E0604", "story_unknown_name",
+        "An item, actor, sound, camera, animation, point, event, dialogue, sequence, trigger or interactable is not declared.",
+        "Declare it, or fix the spelling.";
+    STORY_MISSING_TEXT = "E0605", "story_missing_text",
+        "A text key has no entry in the fallback language file.",
+        "Add the key to lang/<fallback>.ron.";
+    STORY_MISSING_TRANSLATION = "E0606", "story_missing_translation",
+        "A text key is missing in a non-fallback language. Warning only: the fallback text is shown.",
+        "Add the key to that language file.";
+    STORY_UNKNOWN_NODE = "E0607", "story_unknown_node",
+        "`next` names a node that is not in the same dialogue.",
+        "Fix the node id.";
+    STORY_UNREACHABLE_NODE = "E0608", "story_unreachable_node",
+        "No `next`, branch or choice leads to this node.",
+        "Link to it or delete it.";
+    STORY_NO_EXIT = "E0609", "story_no_exit",
+        "A dialogue has no nodes, or a node can only lead into an endless loop.",
+        "Give some path a node or choice without `next`.";
+    STORY_CHOICES_MAY_BE_EMPTY = "E0610", "story_choices_may_be_empty",
+        "Every choice of a node has `when` or `once`, so the player can be left with nothing to pick.",
+        "Add one choice without `when` and `once`.";
+    STORY_BAD_VALUE = "E0611", "story_bad_value",
+        "A number, shape or field combination is out of range.",
+        "Use a value inside the range shown in sınır.";
+    STORY_PLACEHOLDER = "E0612", "story_placeholder",
+        "A `{name}` in a text is not a `texts` name or an Int flag.",
+        "Declare the name, fix the spelling, or remove the braces.";
+    STORY_FILE_UNREADABLE = "E0613", "story_file_unreadable",
+        "A story directory or file could not be read.",
+        "Pass a directory with *.ron files and a lang/ folder.";
+    STORY_ACTION_LOOP = "E0614", "story_action_loop",
+        "One step ran more than max_actions_per_step actions, usually flag triggers or dialogue nodes calling each other. Raised at run time.",
+        "Break the cycle, or give a trigger no `repeat`.";
+    STORY_SAVE_MISMATCH = "E0615", "story_save_mismatch",
+        "The save names something the story no longer has, or a sequence changed.",
+        "List the old name in `renamed: [(\"old\", \"new\")]` or `removed: [\"old\"]`.";
+    STORY_SAVE_VERSION = "E0616", "story_save_version",
+        "The save was written by another save format version.",
+        "Start from a new save.";
+    STORY_LIMIT = "E0617", "story_limit",
+        "A fixed story capacity was exceeded.",
+        "Use fewer names, queued sequences or cascading triggers.";
+    STORY_SCRIPT = "E0618", "story_script",
+        "A headless playthrough script failed.",
+        "Check the command named in the message against the transcript above it.";
 }
 
 pub struct AngineError {

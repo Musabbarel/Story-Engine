@@ -355,7 +355,7 @@ Oyun sahibi ajana teknik adı verir ("bloom, PBR, AO kullan"). Ajan her adın bu
 ## 10. Fazlar
 
 Her fazın sonunda ana ajan testi çalıştırır. Kabul ölçütü geçmeden ona bağlı faz başlamaz. Bağımlılık `şema.md` içindedir.
-Toplam havuz 8 alt ajan, aynı anda en fazla 5.
+Toplam havuz 10 alt ajan, aynı anda en fazla 5.
 
 F1'den itibaren her fazın ortak teslimi:
 
@@ -453,11 +453,12 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] `angine preview` komutu. (Sonnet)
 - [ ] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
 - [ ] Tabanca, tüfek ve kılıcı yalnızca RON + varlıkla ekleme testi. (Neon)
-- [ ] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
-- [ ] Hikaye verisi: bayrak, tetikleyici, diyalog dallanması, zaman çizelgesi. (Sonnet)
-- [ ] Altyazı, Türkçe karakter, dil tablosu. (Sonnet)
+- [~] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
+- [~] Hikaye verisi: bayrak, tetikleyici, diyalog dallanması, zaman çizelgesi. (Sonnet)
+- [~] Altyazı, Türkçe karakter, dil tablosu. Varsayılan: satırda 40 karakter, 2 satır, saniyede 17 karakter, 5/6-7 s, yazı en az 46 px (1080p), arkada yarı saydam kutu. Kaynak: [Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/if-any-subtitles-captions-are-used-present-them-in-a-clear-easy-to-read-way/), [Netflix](https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977). (Sonnet)
 - [ ] NPC: yol noktası, bakma, konuşma pozu. (Sonnet)
 - Kabul: "pasaport ver, nöbetçi incele, bariyer aç" sahnesi yalnızca veri dosyası + dar API ile çalışır.
+- F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
 
 ### F7 Araç ve uzun yol
 

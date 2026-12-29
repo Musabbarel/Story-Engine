@@ -1,0 +1,57 @@
+// Border checkpoint: walk up, hand over the passport, answer the guard, the barrier opens.
+(
+    flags: [Bool("papers_ok", false), Int("money", 0), Bool("said_work", false)],
+    texts: ["player"],
+    items: [(id: "passport", name: "item.passport", start: true)],
+    actors: [(id: "guard", name: "name.guard")],
+    sounds: [(id: "vo_purpose", seconds: 1.6), (id: "stamp"), (id: "barrier_motor")],
+    cameras: ["booth"],
+    animations: ["take_passport", "study", "raise_barrier"],
+    points: ["counter"],
+    events: ["barrier_open", "barrier_down"],
+    triggers: [
+        (id: "approach", on: Enter(Box(min: (-2, 0, -2), max: (2, 3, 2))), do: [StartDialogue("greet")]),
+        (id: "open", on: Flag("papers_ok"), when: Flag("papers_ok"), do: [PlaySound("barrier_motor"), Emit("barrier_open")]),
+    ],
+    interactables: [
+        (id: "counter", prompt: "prompt.give", distance: 2.0, kind: Hold(1.0),
+         when: HasItem("passport"), disabled: "reason.no_passport",
+         do: [TakeItem("passport"), StartSequence("inspect")], once: true),
+    ],
+    dialogues: [
+        (id: "greet", nodes: [
+            (id: "hello", speaker: "guard", line: "border.hello"),
+        ]),
+        (id: "border", nodes: [
+            (id: "purpose", speaker: "guard", line: "border.purpose", voice: "vo_purpose",
+             choices: [
+                 (line: "choice.tourism", next: "welcome"),
+                 (line: "choice.work", do: [Set("said_work", true)], next: "welcome"),
+                 (line: "choice.bribe", when: Is("money", Ge, 50), disabled: "reason.no_money",
+                  do: [Add("money", -50)], next: "welcome"),
+             ],
+             timeout: (seconds: 8.0, choice: "choice.tourism")),
+            (id: "welcome", speaker: "guard", line: "border.welcome"),
+        ]),
+    ],
+    sequences: [
+        (id: "inspect", tracks: [
+            [
+                Lock,
+                Camera("booth"),
+                Anim("guard", "take_passport"),
+                Wait(0.5),
+                Anim("guard", "study"),
+                Wait(2.0),
+                Do([StartDialogue("border")]),
+                WaitDialogue("border"),
+                Sound("stamp"),
+                Do([GiveItem("passport"), Set("papers_ok", true), Checkpoint("border_passed")]),
+                Anim("guard", "raise_barrier"),
+                Wait(1.0),
+                Unlock,
+            ],
+            [Move("guard", "counter", 1.0)],
+        ]),
+    ],
+)

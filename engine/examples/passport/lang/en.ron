@@ -1,0 +1,13 @@
+{
+    "item.passport": "Passport",
+    "name.guard": "Guard",
+    "prompt.give": "Hand over passport",
+    "reason.no_passport": "You have no passport",
+    "reason.no_money": "Not enough money",
+    "border.hello": "Good evening, {player}. Passport, please.",
+    "border.purpose": "Purpose of visit?",
+    "border.welcome": "Everything is in order. You may pass.",
+    "choice.tourism": "Tourism",
+    "choice.work": "Work",
+    "choice.bribe": "Slip him a banknote",
+}

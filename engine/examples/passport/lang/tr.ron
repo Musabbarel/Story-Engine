@@ -1,0 +1,13 @@
+{
+    "item.passport": "Pasaport",
+    "name.guard": "Nöbetçi",
+    "prompt.give": "Pasaportu ver",
+    "reason.no_passport": "Pasaportun yok",
+    "reason.no_money": "Yeterli paran yok",
+    "border.hello": "İyi akşamlar {player}. Pasaport, lütfen.",
+    "border.purpose": "Ziyaret sebebin?",
+    "border.welcome": "Her şey yolunda. Geçebilirsin.",
+    "choice.tourism": "Turizm",
+    "choice.work": "İş",
+    "choice.bribe": "Eline para sıkıştır",
+}

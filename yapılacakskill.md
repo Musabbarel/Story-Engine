@@ -201,6 +201,8 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F6a | Ara sahne başlarken basılan tuş yanlışlıkla etkileşim başlattı | Kontrol kilidi aynı adımda henüz çalışmamıştı | Sahnenin ilk adımına kadar etkileşimi kapat | - | Kontrol kilidini sahneyi başlatan kod koysun |
+| F6a | Kayıttan dönünce sonuç kesintisiz oynanıştan farklı çıktı | Altyazı saati yalnızca yazı görünürken kaydediliyordu | Zaman durumunu her zaman kaydet | - | Kayıt testini "ortada kaydet, sonuç aynı mı" diye yap |
 | F1 | Aşırı büyük kare süresi toplama taşmasına yol açtı | Sınırlama, önceki kalanı hesaba katmıyordu | Taşmayı toplamdan önce sınırla, uç değerle sına | - | "Pratikte olmaz" denilen uç değeri de test et |
 | F1 | Kaydedilen girdi geri açılamadı | İki sonlu sayının toplamı sonsuz oldu, JSON bunu `null` yazdı | Oyun durumuna yalnızca sonlu sayı girsin | - | Girdiyi sınırda bir kez temizle, her kullananda değil |
 | F1 | Kodu yazanın testleri geçti, bağımsız test 3 hata buldu | Yazan kişi kendi varsayımını sınıyor | Testi başka ajana yazdır | 46 geçen teste rağmen 3 hata | Kritik parçayı yazan ajan tek başına onaylamasın |

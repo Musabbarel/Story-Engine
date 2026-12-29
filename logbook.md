@@ -102,3 +102,28 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Araştırmayı plana ve `yapılacakskill.md` dosyasına işledi. Karar: ortak iskelet adayı Quaternius (CC0); Mixamo ve CMU türevleri kullanılmayacak; Vulkan 1.3 şartı kalıyor.
+
+## 2026-12-29 15:59
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (limit 10, hikaye sistemi)
+- Yapılan iş: Havuz limitini 10 yaptı, aynı anda 5 sınırı kaldı. F6a hikaye sistemini Sonnet-2'ye, diyalog ve altyazı araştırmasını Haiku'ya verdi. Karar: hikaye mantığı render, ses ve fizikten bağımsız yazılıyor; bağlantı F6b'de.
+
+## 2026-12-29 16:01
+- Ajan: araştırma alt ajanı (Haiku)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Altyazı standartlarını, Ink ve Yarn Spinner veri modellerini, ara sahne ve kayıt hatalarını araştırdı. Overseer sonucu F6a ajanına iletti.
+
+## 2026-12-29 16:21
+- Ajan: F2a render temeli alt ajanı (Opus 5.6), Carbon'dan devralındı
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Yarım render kodu incelendi; pipeline, pass, submit, mod ve app yeniden yazıldı, alloc, resource, context, swapchain ve scene düzeltildi. Pencereli ve ekransız render, kendi GPU bellek ayırıcısı, nesilli mesh/doku/malzeme, 427x240 HDR çizim, tek geçişte ton + dither + renk azaltma + büyütme, frustum culling, sıralama, instancing, diskte pipeline cache. `angine run --headless` ve `angine bench --scene stress [--headless]` eklendi. E0400-E0407, docs/ai/render.md, engine/examples/render.rs, engine/tests/render_headless.rs (7 test) yazıldı, AGENTS.md güncellendi. Validation ve senkronizasyon denetimi 0 mesaj (pencere boyutlandırma, sıfır boyut, ekransız dahil). Yük altında (load 23) 200.000 üçgen, 500 çağrı: GPU ort. 1,8 ms, p99 4,8 ms, kare içi ayırma 0. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 16:30
+- Ajan: F6a hikaye alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/story/` yazıldı (bayrak, tetikleyici, etkileşim, diyalog, zaman çizelgesi, altyazı, dil tablosu, kayıt, ekransız oynatma, E0600-E0618), `docs/ai/story.md`, pasaport sahnesi örneği ve `story_bench`. Temiz kopyada (HEAD + hikaye dosyaları) test, clippy ve fmt geçti; release adım süresi ortalama 1,9 us, p99 5,5 us, ayırma 0.
+
+## 2026-12-29 16:32
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F6a hikaye sistemini temiz kopyada test etti, GEÇTİ (25 hikaye testi, pasaport sahnesi, 0 ayırma, ortalama 1,9 µs). Bağımsız test Neon kotası yenilenince yapılacak. Kayıtta değişen sahneyi yakalama eksiği düzeltmeye verildi. Sonnet-2'ye F3a varlık hattı verildi.
