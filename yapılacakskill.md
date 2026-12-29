@@ -1,0 +1,196 @@
+# Yapılacak skill: devir dosyası
+
+Durum: BAŞLANGIÇ SÜRÜMÜ. Motor henüz yazılmadı. `[PLAN]` etiketli bilgiler değişebilir.
+
+## 0. Bu dosyayı alan ajana
+
+Bu dosya, `ai-angine` motorunu kullanmayı ve ondan bir skill yazmayı anlatır. Skill bu projede yazılmaz; onu sen yazacaksın.
+
+1. Bölüm 1-4'ü oku: motor nedir, nasıl kullanılır.
+2. Bölüm 5'i oku: optimizasyon bilgisi. Skill'in asıl içeriği budur.
+3. Bölüm 6-7'ye göre skill'i yaz ve sına.
+4. Bölüm 8'e bak: motor yapılırken gerçekten yaşanan hatalar. Skill'de önceliği bunlara ver.
+
+Etiketler:
+
+- `[PLAN]`: tasarlandı, henüz yok.
+- `[VAR]`: kodda var, testi geçti.
+- `[ÖLÇÜLDÜ]`: sayı `bench` sonucundan geldi; makine ve tarih yanında yazar.
+
+Skill'e yalnızca `[VAR]` ve `[ÖLÇÜLDÜ]` bilgileri kesin ifadeyle yaz. Bu dosya ile kod çelişirse kod doğrudur.
+
+## 1. Motor nedir `[PLAN]`
+
+- Rust + Vulkan 1.3. Kısa, hikayeli, birinci şahıs, low-poly 3D oyunlar için.
+- Uygun: yürüme, etkileşim, diyalog, araba sürme, az sayıda düşman, seçili nesnelerin kırılması.
+- Uygun değil: açık dünya, çok oyunculu, her şeyin kırıldığı oyun, gerçekçi grafik.
+- 3D sahne 427x240 çizilir ve büyütülür. Arayüz tam çözünürlüktedir.
+- Oyun = Rust kodu + RON verisi + glTF sahneleri.
+
+## 2. Motor nasıl kullanılır `[PLAN]`
+
+```
+angine new scene/system/prop <ad>    şablon üret
+angine check                         veri, varlık ve bütçe hataları
+angine run --headless --frames 600   ekransız çalıştır, PNG + durum JSON'u al
+angine bench                         sistem başına süre ve önceki sonuçla fark
+angine explain <kod>                 hatanın nedeni ve düzeltilmiş örnek
+```
+
+Çalışma sırası: `AGENTS.md` oku, ilgili `docs/ai/` sayfasını aç, şablon üret, yaz, `check`, `run`, `bench`.
+
+Dar API: `spawn`, `raycast`, `play`, `say`, `set_flag`, `on_trigger`, `on_interact`.
+
+Kırılabilir nesne: glTF özel alanına `breakable=true` ve `break_material` yaz. Yazılmayan nesne kırılmaz.
+
+## 3. Kendi sistemini yazma `[PLAN]`
+
+Dört alan zorunludur: `budget_us`, `rate`, `capacity`, `when_full`.
+
+Sıklık seçerken yukarıdan aşağı in, ilk yeterli olanda dur:
+
+1. Olay (`Event`): kapı açıldı, bölgeye girildi.
+2. Düşük sıklık (`Hz(10)`): NPC kararı, uzaklık kontrolü.
+3. Yalnızca yakındaki veya görünen nesneler.
+4. Her kare (`EveryFrame`): kamera, girdi, animasyon.
+
+### Oyuna içerik ekleme `[PLAN]`
+
+- `engine/` değiştirilmez. Her şey `game/` içindedir.
+- Önce hazır kit: ateşli silah, yakın dövüş, tekerlekli araç, tekne. Model, animasyon ve RON ayarı yeter.
+- Kit yetmezse özel sistem yaz; ışın, süpürme, kuvvet, eklem, olay ve havuzu kullan.
+- Karakter: glTF, en fazla 48 kemik. İnsanlar ortak `humanoid` iskeletini kullanır.
+- Vuruş ve ses anı animasyon olayıyla belirlenir, kodda sayaçla değil.
+- Tüm silahlar `Damage` olayı üretir. Hedef, silahın türünü bilmez.
+- Yeni araç: `VehicleModel` yaz; koltuk, kamera ve girdi hazırdır.
+- Animasyonu `angine preview` ile kare kare kontrol et.
+
+## 4. Bütçeler `[PLAN]`
+
+Hedef makine: i7-1165G7, Iris Xe. Bunlar hedeftir, ölçüm değildir.
+
+| Kalem | Sınır |
+|---|---|
+| Kare | 16,67 ms (60 FPS) |
+| CPU / GPU | 4 ms / 5 ms |
+| Fizik / oyun kodu | 1 ms / 1 ms |
+| Görünen üçgen / çizim çağrısı | 100.000 (geçici) / 500 |
+| Dinamik ışık / gölge veren | 16 / 1 |
+| Doku | 256x256; el ve belge 512x512 |
+| Kare içi heap ayırma | 0 |
+
+## 5. Skill'de olması gereken optimizasyon bilgisi
+
+Bu bölüm başka motorlarda da geçerlidir.
+
+### İş akışı
+
+1. Hedef makineyi, FPS'i ve bütçeyi yaz.
+2. Değiştirmeden önce ölç.
+3. Darboğazı ayır: CPU, GPU, bellek, yükleme.
+4. En büyük tek sorunu düzelt.
+5. Aynı sahneyle yeniden ölç. İyileşme yoksa geri al.
+6. Bütçe tutunca dur, önce/sonra sayılarını raporla.
+
+### Belirti ve çözüm
+
+| Belirti | Olası neden | Çözüm | Ne zaman yapma |
+|---|---|---|---|
+| Çözünürlük düşünce hızlanıyor | GPU piksel yükü | İç çözünürlük, daha az üst üste saydam yüzey, ucuz shader | Darboğaz CPU ise |
+| Çözünürlük değişince fark yok | CPU, çizim çağrısı veya üçgen | Instancing, birleştirme, culling, LOD | Çağrı sayısı zaten düşükse |
+| İlk kez görünen efektte takılma | Shader derleme | Pipeline'ı yüklemede hazırla | - |
+| Düzenli aralıkla takılma | GC veya bellek ayırma | Nesne havuzu, arena, ön ayırma | - |
+| Ateş edince yavaşlama | Mermiyi oluşturup silme, mermiyi rigid body yapma | Havuz + ışınla ilerleme | Yavaş ve seken bomba rigid body olabilir |
+| Bölge geçişinde takılma | Ana thread'de yükleme | Arka plan yükleme, kare başına sınır | - |
+| Lamba arttıkça yavaşlama | Her lambaya canlı gölge | Lightmap, tek dinamik gölge, blob gölge | Işık gerçekten hareket ediyorsa |
+| Duran eşyalarla fizik pahalı | Uyku yok veya uyku bozuluyor | Uyku, her kare kuvvet uygulamama | - |
+| Hızlı nesne duvardan geçiyor | Tünelleme | Yalnızca o nesneye CCD veya ışın | Tüm nesnelere açma |
+| Kırılınca donma | Çalışırken mesh kesme | Önceden kırılmış parçalar, parça havuzu | - |
+| Bellek sürekli artıyor | Kapanan bölge bırakılmıyor | Bölge arenası, kaynak sahipliği | - |
+
+### Nesne havuzu
+
+- Yer yüklemede bir kez ayrılır. Nesne silinmez, "boş" işaretlenir.
+- Nesneyi haritada uzağa taşımak havuz değildir; orada da işlenir.
+- Boş liste al/bırakı O(1) yapar. Alırken bütün alanlar sıfırlanır.
+- Kimlik nesil sayacı taşır. Eski kimlik yeni nesneye dokunamaz.
+- Dolma davranışı baştan seçilir: en eskiyi al, atla veya reddet.
+
+### Az poligonlu varlık yapma
+
+Amaç: ağır içeriği `pack` reddetmeden önce, model yapılırken önlemek.
+
+Başlangıç bütçeleri `[PLAN]`, motor ölçümüyle güncellenecek:
+
+| Varlık | Üçgen |
+|---|---|
+| Küçük eşya | 100-800 |
+| Ağaç, çalı | 300-1.000 |
+| Bina | 500-3.000 |
+| Birinci şahıs eller, silah | 3.000 |
+| Yakın NPC | 3.000 |
+| Araç, dıştan / sürülebilir iç mekanlı | 5.000 / 10.000 |
+| Aynı anda görünen toplam | 100.000 |
+
+- Toplam sınır tek tek sınırlardan önce gelir. 12 yakın NPC tek başına 36.000 üçgendir.
+- Ayrıntıyı geometriyle değil dokuyla ver: tuğla, pencere, düğme, cep.
+- Siluete katkısı olmayan kenarı sil. Hiç görünmeyen yüzeyi (alt, arka, iç) sil.
+- Subdivision ve yüksek segmentli bevel kullanma. Silindire 6-12 kenar yeter.
+- Aynı nesneyi kopyalama, instance yap. Binayı tekrar eden modüllerden kur.
+- Az malzeme: nesne başına 1, zorunluysa 2. Küçük eşyalar ortak doku kullanır.
+- Çarpışma için görünen mesh'i değil kutu, kapsül veya basit hull kullan.
+- Uzaktaki nesneye ayrı sade model (LOD) veya düz kart ver.
+- Dışa aktarmadan önce modifier'ları uygula, üçgen sayısını yaz, `angine check` çalıştır.
+
+### Uyarı işaretleri
+
+- Her kare nesne oluşturma, sahnede arama veya metin birleştirme.
+- Ölçmeden "optimize ettim" deme.
+- Bütçeyi aşınca sınırı yükseltme.
+- Aynı anda birçok şeyi değiştirip hangisinin işe yaradığını bilememe.
+- Ortalama FPS'e bakıp en kötü %1 kareyi görmezden gelme.
+- Bütçe tutmasına rağmen karmaşık optimizasyon ekleme.
+
+## 6. Skill nasıl yazılmalı
+
+```
+<skill-adı>/
+  SKILL.md               tetikleyiciler, iş akışı, belirti tablosu, uyarı işaretleri
+  references/
+    render.md  physics.md  memory.md  loading.md
+    assets.md            az poligonlu model, doku, sahne kurma
+    ai-angine.md         yalnızca bu motorun komutları, API'si, bütçeleri
+```
+
+- Üst bilgide `name` ve `description` olmalı. `description` skill'in ne zaman açılacağını söyler; iş akışını özetlemez.
+- Tetikleyici örnekleri: oyun yazma, oyun modeli veya Blender sahnesi yapma, low-poly, FPS düşük, takılma, kasma, optimize et, `angine`.
+- `SKILL.md` en fazla 200 satır. Ayrıntı `references/` içinde kalır ve yalnızca gerekince okunur.
+- Her teknik: belirti, ölçme yolu, çözüm, ne zaman kullanılmaz.
+- Motor bilgisi genel bilgiden ayrı dosyada durur. Genel kısım motorsuz da işe yarar.
+- Emir kipi ve somut sayı kullan. Ölçülmemiş kazanç iddiası yazma.
+
+## 7. Skill nasıl sınanmalı
+
+1. Dört görev seç: yağmurlu sokak, 200 mermili atış alanı, kırılan camlı oda, Blender'da bütçeli low-poly araba.
+2. Temiz bağlamlı ajanlara önce skill'siz yaptır, hataları kaydet.
+3. Skill'i bu hatalara göre yaz, aynı görevleri skill'li yaptır.
+4. Karşılaştır: bütçeyi tutma, en kötü %1 kare, ayırma sayısı, harcanan token.
+5. Fark yoksa skill'i düzelt. Uzunluğu değil, yanlış anlaşılan yeri değiştir.
+
+## 8. Motor yapılırken öğrenilenler
+
+Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyler yazılır.
+
+| Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
+|---|---|---|---|---|---|
+
+## 9. Teslim denetimi
+
+F11'de tamamlanır.
+
+- [ ] Kalan `[PLAN]` etiketi yok.
+- [ ] Bölüm 2 komutları temiz kurulumda denendi.
+- [ ] Bölüm 4 sayıları ölçümle güncellendi.
+- [ ] Bölüm 8'de her fazdan kayıt var veya "ders yok" yazıldı.
+- [ ] Motor sürümü ve depo adresi yazıldı.
+- [ ] Temiz bağlamlı ajan bu dosyayla motoru çalıştırdı ve skill taslağı çıkardı.

@@ -1,0 +1,515 @@
+# Yapılacaklar: kısa hikayeli retro oyun motoru
+
+Durum: ONAYLI (2026-12-29, `execute`). F0 sürüyor.
+"Hedef" yazan sayılar ölçüm değildir. F0 ve F2'de ölçülür, gerekirse düzeltilir.
+
+## 1. Amaç
+
+- Kısa, hikayeli, birinci şahıs, low-poly 3D oyunlar için sıfırdan motor.
+- Motorun asıl kullanıcısı başka AI ajanlarıdır. API, hata mesajı, araç ve doküman onlara göre tasarlanır.
+- Ajanın motor üstüne yazdığı kendi sistemleri de optimize olmalı. Motor bunu ölçer, doküman nasıl yapılacağını öğretir.
+- Çıktı: motor (dokümanıyla) ve `yapılacakskill.md` devir dosyası. Skill'in kendisi bu projede yazılmaz.
+- Öncelik sırası: optimizasyon, takılmasız akış, görsel tarz, geliştirme kolaylığı.
+
+### Kapsam dışı
+
+- Açık dünya, çok oyunculu, voxel dünya, her şeyin kırılması.
+- Işın izleme, PBR malzeme kütüphanesi, TAA, gerçek zamanlı küresel aydınlatma.
+- Kendi görsel editörümüz. Sahne Blender'da veya veri dosyasında kurulur.
+- Mobil, konsol, web.
+
+## 2. Referans görsellerden çıkan gereksinimler
+
+| Görselde olan | Motorda karşılığı |
+|---|---|
+| Piksel blokları yaklaşık 3 px, altyazı keskin | 3D düşük çözünürlükte (hedef 427x240), arayüz tam çözünürlükte |
+| Gece, turuncu sokak lambası, yanan pencereler | Pişirilmiş (baked) ışık, emissive doku |
+| Kibrit ve sigara ışığı elleri aydınlatıyor | Az sayıda küçük dinamik ışık |
+| Araba ve lamba direği gölgesi | Statik gölge lightmap'te, hareketli nesneye tek gölge haritası |
+| Eller, sigara paketi, pasaport | Ayrı FOV'lu el katmanı, kemik animasyonu, eşya durum makinesi |
+| Nöbetçi, yayalar | Skinned karakter, basit yol takibi, konuşma pozu |
+| Kokpit, direksiyon, hız göstergesi | Işın tabanlı araç fiziği, göstergeye bağlı kemik/ibre |
+| Uzun cadde, arabayı dışarıdan gösterme | Bölge akışı, tekrar kullanılan yol parçaları, kamera geçişi |
+| Sis, uzak dağ, duman, kar | Mesafe sisi, gökyüzü kubbesi, parçacık havuzu |
+| Çıplak ağaç ve çalı | Alpha-test kart, instancing |
+| "Purpose of visit?" altyazısı | Diyalog, altyazı, yerelleştirme, bayraklar |
+
+## 3. Ana kararlar
+
+| Konu | Karar | Neden | Elenen |
+|---|---|---|---|
+| Dil | Rust | GC yok, veri yarışlarının çoğunu derleyici yakalar | C++ (AI kodunda bellek hatası riski), C# (GC) |
+| Grafik API | Vulkan 1.3, `ash` | Pipeline ve bellek denetimi bizde | OpenGL (sürücü derleme zamanı belirsiz), wgpu (ek katman) |
+| Çizim | Forward, tek geçiş, CPU culling + instancing | Sahne küçük, dahili GPU'da bant genişliği değerli | Deferred, GPU-driven (bu ölçekte gereksiz) |
+| Işık | Lightmap + probe + nesne başına en fazla 4 dinamik ışık | Gece sahnelerinin ışığı çoğunlukla sabit | Tüm lambalar gerçek zamanlı |
+| Fizik | Kendi küçük motorumuz | İstek bu; ihtiyaç dar | Hazır motor. Rapier yalnızca testte karşılaştırma için |
+| Parçalama | Önceden kırılmış dışbükey Voronoi parçaları | Çalışırken kesme hesabı yok, yalnızca işaretli nesne öder | Voxel, çalışırken kesme |
+| Oyun kodu | Rust + RON veri dosyaları | Script yorumlayıcısı ve GC maliyeti yok | Lua |
+| Sahne | glTF, Blender özel alanları | Editör yazmaya gerek kalmaz | Kendi editörümüz |
+| İş parçacığı | Ana thread + yükleyici + ses | Hareket az; ölçüm gerektirirse job system eklenir | Baştan karmaşık job system |
+
+Dış kütüphane yalnızca: pencere (`winit`), Vulkan bağlama (`ash`), matematik (`glam`), ses aygıtı (`cpal`), dosya çözme (`gltf`, `png`, `ron`, `serde`, ses codec'i). Motor mantığı bizim.
+
+### Proje yapısı
+
+- `engine/`: modüller `core`, `render`, `physics`, `fracture`, `audio`, `story`
+- `pack/`: varlık paketleyici, lightmap pişirici, kırma aracı. Oyuncuya gitmez.
+- `game/`: örnek oyun
+- `cli/`: ajanın kullandığı tek komut, `angine`
+- `AGENTS.md`, `docs/ai/`: ajan dokümanı
+- `yapılacakskill.md`: başka projede skill yazacak ajana devir dosyası
+- `bench/`: sabit test sahneleri
+
+## 4. Hedef bütçeler
+
+Hedef makine: i7-1165G7 (4 çekirdek, 8 thread), Iris Xe, 15 GB RAM. Çıkış 1280x720 ve 1920x1080.
+
+| Kalem | Hedef |
+|---|---|
+| Kare | 60 FPS kilitli, 16,67 ms |
+| CPU toplam | ≤ 4 ms |
+| GPU toplam | ≤ 5 ms |
+| En kötü 1% kare | ≤ 16,67 ms |
+| Fizik | ≤ 1 ms |
+| Oyun + hikaye kodu | ≤ 1 ms |
+| Kare içi heap ayırma | 0 |
+| Oyun sırasında pipeline oluşturma | 0 |
+| Toplam RAM | ≤ 512 MB |
+| GPU belleği | ≤ 256 MB |
+| Açılıştan menüye | ≤ 2 s |
+| Görünen üçgen | ≤ 100.000 geçici; F2 ölçümü belirler. Intel'in 1:4 üçgen/piksel önerisi (K1) 25.000 verir, öneridir, kesin sınır değildir |
+| Çizim çağrısı | ≤ 500 |
+| Dinamik ışık / gölge veren | 16 / 1 |
+| Uyanık rigid body | ≤ 128 |
+| Skinned karakter | ≤ 12 görünür, ≤ 48 kemik |
+
+## 5. Ölü alan: nesne havuzu
+
+Fikir doğru. Teknik adı object pool. Tek düzeltme: kullanılmış mermi haritada uzak bir yere taşınmaz. Taşınsa fizik ve çizim onu işlemeye devam eder. Bunun yerine bellekte "boş" işaretlenir ve hiçbir döngüye girmez.
+
+```
+Bölüm yüklenirken: [boş][boş][boş][boş] ... tüm yer bir kez ayrılır
+Ateş:              boş listeden numara al, konum ve hız yaz
+Çarpma / süre sonu: numarayı boş listeye geri koy
+Sonraki ateş:      aynı yer yeniden kullanılır
+```
+
+- Alma ve bırakma O(1). Kare içinde bellek ayırma yok.
+- Aktif nesneler dizide yan yana durur; yalnızca onlar gezilir. Silinen yere sondaki taşınır.
+- Kimlik = numara + nesil. Eski mermiye tutunan kod, yeni mermiyi yanlışlıkla değiştiremez.
+- Alırken tüm alanlar sıfırlanır. Eski hız veya hasar kalmaz.
+- Mermi rigid body değildir. Her adımda önceki ve yeni konum arasına ışın atılır; hızlı mermi duvardan geçmez.
+
+| Havuz | Kapasite (hedef) | Dolunca |
+|---|---|---|
+| Mermi | 256 | En eskiyi geri al |
+| Boş kovan | 64 | En eskiyi geri al |
+| Kırık parça | 512 | Uyuyan en eskiyi geri al |
+| Parçacık | 4096 | Yeni parçacığı atla |
+| İz (decal) | 256 | En eskiyi geri al |
+| Ses kanalı | 32 | En düşük öncelikliyi kes |
+| Yol / çevre parçası | 32 | Arkada kalanı öne al |
+| NPC | 16 | Oluşturma reddedilir, log yazılır |
+
+## 6. Optimizasyon teknikleri
+
+Öncelik: A = ilk sürümde şart, B = ilk sürümde var, C = yalnızca ölçüm gerektirirse.
+
+### Render
+
+| # | Teknik | Ne kazandırır | Öncelik |
+|---|---|---|---|
+| R1 | 427x240 iç çözünürlük, nearest büyütme | 1080p'ye göre yaklaşık 20 kat az piksel (102.480 / 2.073.600) | A |
+| R2 | Lightmap | Sabit lambanın çalışma maliyeti doku okumaya iner | A |
+| R3 | Işık probe'ları | Hareketli nesne de pişmiş ışıktan yararlanır | A |
+| R4 | Tüm pipeline'ları yüklemede oluşturma + diskte cache | Shader takılması olmaz | A |
+| R5 | Frustum culling | Kamera dışı çizilmez | A |
+| R6 | Bölge / portal culling | Duvar arkasındaki oda çizilmez | B |
+| R7 | Instancing | Aynı ağaç, pencere, direk tek çağrıda | A |
+| R8 | Statik geometriyi bölge başına birleştirme | Az çizim çağrısı | A |
+| R9 | Texture array + malzeme sıralama | Az durum değişimi | A |
+| R10 | BC sıkıştırma + mipmap | Az bellek ve bant genişliği (K6). Arayüz ve yazı dokusu sıkıştırılmaz | A |
+| R11 | Opak nesneyi önden arkaya çizme | Üst üste boyama azalır | A |
+| R12 | Mesafeye göre 2 LOD + sisle kesme | Uzak üçgen azalır | B |
+| R13 | Statik ışık gölgesini lightmap'e gömme | Her kare gölge haritası çizilmez | A |
+| R14 | Tek dinamik gölge haritası, uzakta blob gölge | Gölge maliyeti sabit kalır | B |
+| R15 | Renk azaltma, dither, büyütme tek geçişte | Tam ekran geçiş sayısı düşer | A |
+| R16 | Sıkıştırılmış vertex (16 bit konum, oct normal) | Az vertex belleği | B |
+| R17 | GPU-driven culling, clustered ışık | 500 çağrı bütçesi aşılırsa | C |
+
+### Fizik
+
+| # | Teknik | Ne kazandırır | Öncelik |
+|---|---|---|---|
+| P1 | 60 Hz sabit adım, çizimde ara değer | Kararlı fizik. Kare başına en fazla 4 adım | A |
+| P2 | Uyku | Duran nesne neredeyse bedava | A |
+| P3 | Statik dünya için önceden kurulmuş BVH | Hızlı ışın ve çarpışma sorgusu | A |
+| P4 | Dinamikler için sweep-and-prune | Gereksiz çift testi yok | A |
+| P5 | Basit çarpışma şekli | Kutu, küre, kapsül, ≤ 32 köşeli hull | A |
+| P6 | Çarpışma katmanı maskesi | Parça-parça çarpışması kapatılabilir | A |
+| P7 | Yalnızca hızlı nesnede CCD | Tünelleme maliyetsiz önlenir | A |
+| P8 | SIMD çözücü | Uyanık cisim bütçesi aşılırsa | C |
+
+### Bellek ve CPU
+
+| # | Teknik | Ne kazandırır | Öncelik |
+|---|---|---|---|
+| M1 | Nesne havuzu (bölüm 5) | Oluşturma/silme takılması yok | A |
+| M2 | Kare arenası | Geçici veri kare sonunda topluca silinir | A |
+| M3 | Bölge arenası | Bölge kapanınca tek işlemde boşalır | A |
+| M4 | Sıcak veriyi dizilerde tutma (SoA) | Cache ıskası azalır | A |
+| M5 | Nesilli kimlik | Pointer takibi ve sarkan referans yok | A |
+| M6 | String yerine derlenmiş kimlik | Karede metin karşılaştırma yok | A |
+| M7 | Olay tabanlı oyun kodu | Tetikleyici beklerken kod çalışmaz | A |
+| M8 | Uzak NPC'yi 10 Hz güncelleme | Animasyon ve AI maliyeti düşer | B |
+| M9 | Kare sınırlama, menüde ve arka planda düşük FPS | Isı ve pil | A |
+
+### Yükleme
+
+| # | Teknik | Ne kazandırır | Öncelik |
+|---|---|---|---|
+| L1 | İkili paket, GPU'ya hazır biçim | Açılışta PNG/glTF çözme yok | A |
+| L2 | Yükleyici thread + kare başına yükleme sınırı | Bölge geçişinde takılma yok | A |
+| L3 | Sonraki bölgeyi hikaye tetikleyicisiyle önden yükleme | Yükleme ekranı gizlenir | B |
+| L4 | Yol parçalarını döndürme, arabayı orijine yakın tutma | Uzun yol az bellekle, titremesiz | B |
+| L5 | Müzik ve seslendirmeyi akıtma, kısa efekti bellekte tutma | RAM düşer | A |
+
+## 7. Parçalama tasarımı
+
+1. Yapımcı Blender'da nesneye `breakable=true` yazar. Yazmadığı nesne kırılmaz ve ek maliyeti yoktur.
+2. `pack` nesneyi 8-32 dışbükey parçaya böler. Parça mesh'i, hull, kütle ve komşuluk maskesi (`u32`) pakete girer.
+3. Nesne kırılana kadar tek mesh ve tek çarpışma şeklidir.
+4. Darbe eşiği aşılınca bütün mesh gizlenir, parçalar görünür.
+5. Darbe yarıçapındaki parçalar koparılır. Kalanlar için sabit noktaya bağlılık bit maskesiyle taranır; bağlantısı kalmayan parça düşer.
+6. Kopan parça havuzdan rigid body alır. Yarıçapı 3 cm altındaki parça yalnızca parçacıktır.
+7. Parça uyuyunca fizikten çıkar. Ekran dışındayken veya havuz dolunca geri alınır.
+
+| Malzeme | Kırılma |
+|---|---|
+| Cam | Darbe merkezli ışınsal desen, 24 parça, düşük eşik |
+| Ahşap | Lif yönünde uzun parçalar, 12 parça |
+| Beton / tuğla | Düzgün Voronoi, 24 parça, toz parçacığı |
+| Seramik | Düzgün Voronoi, 16 parça, ilk darbede tamamı |
+
+Alanlar: `breakable`, `break_material`, `break_threshold`, `break_pieces`, `break_anchor`, `break_event` (hikaye bayrağı tetikler).
+Sınır: Tek kırılmada en fazla 32 parça. Kesme çizgisi vurulan noktaya göre çalışırken yeniden hesaplanmaz.
+
+## 8. AI ajanları için tasarım
+
+Varsayım: Ajan motoru ilk kez görüyor, ekranı izleyemiyor, bağlamı sınırlı ve hatayı yalnızca metinden anlıyor.
+
+### 8.1 API kuralları
+
+- Bir iş için tek yol. Kolay yol aynı zamanda hızlı yoldur.
+- Dar API: `spawn`, `raycast`, `play`, `say`, `set_flag`, `on_trigger`, `on_interact`.
+- `spawn` her zaman havuzdan alır. Havuzsuz oluşturma yolu yoktur.
+- Ham GPU nesnesi ve sınırsız kaynak dışarı açılmaz.
+- Birimler tipte görünür: metre, saniye, radyan. Yanlış birim derlenmez.
+- Geçersiz kimlik çökertmez; `None` döner ve geliştirme modunda log yazar.
+
+### 8.2 Ajanın kendi sistemi
+
+Ajan yeni sistem eklerken şunları bildirmek zorundadır. Eksikse derlenmez.
+
+| Alan | Örnek | Neden |
+|---|---|---|
+| `budget_us` | 200 | Aşarsa sistem adıyla raporlanır |
+| `rate` | `Event`, `Hz(10)`, `EveryFrame` | Her kare çalışmak bilinçli seçim olur |
+| `capacity` | 64 | Bellek yüklemede ayrılır |
+| `when_full` | `RecycleOldest` | Dolma davranışı belirsiz kalmaz |
+
+- `angine new system <ad>` bu alanlarla, testiyle ve bench sahnesiyle şablon üretir.
+- Ajanın karar sırası: olay yeterli mi, 10 Hz yeterli mi, yakındakiler yeterli mi, gerçekten her kare mi?
+- Bütçe değişikliği `budgets.ron` içinde yapılır. `angine check` varsayılandan sapmaları her raporda listeler; ajan sınırı sessizce yükseltemez.
+
+### 8.3 Geri bildirim döngüsü
+
+```
+yaz ► angine check ► angine run --headless ► angine bench ► raporu oku ► düzelt
+```
+
+| Komut | Çıktı |
+|---|---|
+| `angine new scene/system/prop <ad>` | Çalışan şablon |
+| `angine check` | Varlık, veri, bütçe, eksik referans hataları |
+| `angine run --headless --input kayit.ron --frames 600` | Durum JSON'u, istenen karelerin PNG'si |
+| `angine bench` | Sistem başına süre, çizim, üçgen, ayırma, önceki sonuçla fark |
+| `angine explain <kod>` | Hatanın nedeni ve düzeltilmiş örnek |
+
+- Tüm komutlarda `--json`. Başarısızlıkta çıkış kodu 1.
+- Aynı girdi kaydı aynı makinede aynı oyun durumunu üretir.
+- Gerileme kapısı: ortalama veya en kötü %1 kare %5'ten fazla kötüleşirse çıkış kodu 1.
+- Hata biçimi sabittir:
+
+```
+E0142 texture_too_large  assets/car.png
+  ölçülen: 2048x2048   sınır: 256x256
+  düzelt: 256x256'ya küçült veya detail_texture=true yaz (sınır 512x512)
+  bilgi: docs/ai/textures.md
+```
+
+- Varsayılan doku sınırı 256x256; el ve okunacak belge için 512x512.
+- Kare içi heap ayırma geliştirme modunda hata verir ve çağıran satırı gösterir.
+
+### 8.4 Ajan dokümanı
+
+| Dosya | İçerik | Nasıl güncel kalır |
+|---|---|---|
+| `AGENTS.md` | Giriş: komutlar, 10 kural, hangi iş için hangi dosya. En fazla 150 satır | Elle, satır sınırı testli |
+| `docs/ai/api.md` | Her fonksiyon: ne yapar, maliyeti, sınırı, örneği | Koddan üretilir |
+| `docs/ai/costs.md` | İşlem başına ölçülen süre ve bütçedeki payı | `bench` sonucundan üretilir |
+| `docs/ai/systems.md` | Kendi sistemini optimize yazma, yanlış/doğru örnek çiftleri | Örnekler derlenir ve ölçülür |
+| `docs/ai/recipes/` | Kapı, diyalog, araba, mermi, kırılan cam, bölge geçişi | Her tarif CI'da çalışır |
+| `docs/ai/errors.md` | Hata kodları | Koddan üretilir |
+
+- Dil: İngilizce. Farklı ajanlar kullanacağı için; bu benim seçimim.
+- Her sayfa tek başına anlaşılır ve en fazla 300 satırdır. Ajan yalnızca ihtiyacını okur.
+- Ölçülmemiş performans iddiası yazılmaz.
+- Doküman en sona bırakılmaz. Her faz kendi sayfasını ve çalışan tarifini teslim eder.
+
+### 8.5 Oyun içeriği ekleme
+
+Motor "kılıç" veya "tekne" kavramını bilmez. Genel yapı taşı verir; oyun bunları birleştirir.
+
+| Katman | Kim yazar | Örnek |
+|---|---|---|
+| 1. Yapı taşı | Motor | ışın, şekil süpürme, kuvvet, eklem, animasyon, havuz, ses, olay, hasar |
+| 2. Hazır kit | Motorla gelir, isteğe bağlı | ateşli silah, yakın dövüş, tekerlekli araç, tekne |
+| 3. İçerik | Oyunu yapan ajan | model, animasyon, RON ayarı, sahne |
+| 4. Özel sistem | Oyunu yapan ajan, gerekiyorsa | olta, kanca, uçak |
+
+- Ajan 3. katmanla başlar. Yetmezse 4. katmanı bölüm 8.2 kurallarıyla `game/` içinde yazar. `engine/` değiştirilmez.
+- Kullanılmayan kit derlemeye girmez, çalışma maliyeti yoktur.
+
+#### Oyun klasörü
+
+```
+game/assets/characters/  items/  vehicles/  props/  audio/   glTF, PNG, ses
+game/data/items/  vehicles/  characters/  dialogue/  scenes/ RON
+game/src/systems/                                            özel Rust sistemleri
+```
+
+#### Karakter ve animasyon
+
+1. Karakter glTF olarak gelir: mesh, doku, iskelet, klipler. En fazla 48 kemik.
+2. İnsan karakterler ortak `humanoid` iskeletini kullanır. Bir yürüme klibi tüm insanlarda çalışır.
+3. `characters/*.ron` klipleri eyleme bağlar: `idle`, `walk`, `talk`, `hit`.
+4. Animasyon olayı veridir: `(time: 0.18, event: "hit_start")`. Vuruş, adım sesi ve kovan atma buradan tetiklenir.
+5. Bağlama noktası (`hand_r`, `hip`, `head`) eşyayı kemiğe takar.
+6. `angine preview <karakter> --clip walk` ekransız kareleri PNG yapar; ajan sonucu görür.
+7. İnsan dışı iskelet serbesttir, kendi klibini getirir. İskeletler arası animasyon çevirme ilk sürümde yoktur.
+
+Animasyon kaynağı: Blender'da elle, Blender script'iyle, lisansı uygun hazır klip veya basit prosedürel hareket. Motor animasyon üretmez.
+
+#### Eşya ve silah
+
+- Ortak eşya: model, bağlama noktası, el klipleri, ses, `use` eylemi.
+- `use` türleri: `Shoot`, `Melee`, `Consume`, `Inspect`, `Event`.
+- `Shoot`: anlık ışın veya havuzdan mermi; tepme, şarjör, iz, kovan.
+- `Melee`: `hit_start` ile `hit_end` arasında kılıcın önceki ve yeni konumu arası taranır. Bir savuruş aynı hedefe bir kez vurur.
+- İkisi de aynı `Damage` olayını üretir. NPC, sandık ve cam silah türünü bilmez.
+
+#### Araç
+
+- Ortak kısım: koltuk, binme/inme, kamera, girdi (`throttle`, `steer`, `brake`), motor sesi, gösterge.
+- Değişen kısım hareket modelidir: `Wheeled` (süspansiyon ışını), `Boat` (4-8 kaldırma noktası, su direnci, pervane kuvveti).
+- Su yüksekliği tek fonksiyondur; fizik ve görüntü aynı dalgayı kullanır.
+- Yeni model (uçak gibi) `VehicleModel` arayüzüyle `game/` içinde yazılır; koltuk, kamera ve girdi yeniden kullanılır.
+
+## 9. Devir dosyası: `yapılacakskill.md`
+
+- Skill bu projede yazılmaz. Kullanıcı dosyayı başka bir projeye verir; skill'i oradaki ajan yazar.
+- Dosya iki şeyi öğretir: motorun kullanımı, skill'in yazımı ve sınanması.
+- Tek başına anlaşılır olmalıdır. Bu sohbete veya `yapılacaklar.md` dosyasına başvurmaz.
+- Yalnızca ana ajan yazar. Alt ajanlar öğrendikleri dersi raporlarında bildirir.
+- Her faz sonunda güncellenir: `[PLAN]` etiketleri `[VAR]` veya `[ÖLÇÜLDÜ]` olur, bölüm 8'e yaşanan dersler eklenir.
+
+## 10. Fazlar
+
+Her fazın sonunda ana ajan testi çalıştırır. Kabul ölçütü geçmeden ona bağlı faz başlamaz. Bağımlılık `şema.md` içindedir.
+Toplam havuz 8 alt ajan, aynı anda en fazla 5.
+
+F1'den itibaren her fazın ortak teslimi:
+
+- [ ] Fazın `docs/ai/` sayfası ve CI'da çalışan en az bir tarif. (Sonnet)
+- [ ] Yeni hata kodları ve `angine explain` metinleri. (Sonnet)
+- [ ] `yapılacakskill.md` güncellemesi. (Ana ajan)
+- [ ] Ajan testi: motoru tanımayan temiz bağlamlı ajan, yalnızca dokümanla fazın özelliğini kullanır. Takıldığı yer API veya doküman hatası sayılır. (Neon)
+
+### Test dünyası (kullanıcı için)
+
+Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareketi ve etkileşimi burada elle dener. Biten her faz kendi köşesini ekler.
+
+- [ ] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
+- [ ] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
+- [ ] F7: araba pisti, tekne havuzu. (Sonnet)
+- [ ] F8: kırılabilir cam, sandık, duvar. (Sonnet)
+- [ ] F9: ses alanı, kayıt noktası. (Sonnet)
+- [ ] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
+- Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
+
+### F0 Kurulum ve ölçüm
+
+- [ ] Rust araç zincirini kur. (Sonnet)
+- [ ] Workspace: `engine`, `pack`, `game`, `bench`, `cli`. (Sonnet)
+- [ ] `angine` komut iskeleti, `--json`, sabit hata biçimi. (Sonnet)
+- [ ] `AGENTS.md` ilk sürümü. (Sonnet)
+- [ ] CPU kapsam zamanlayıcısı, GPU timestamp sorgusu, JSON çıktı. (Sonnet)
+- [ ] Heap sayan allocator: kare içi ayırmayı raporlar. (Sonnet)
+- Kabul: boş pencere 60 FPS, CPU ve GPU süresi JSON'da, kare içi ayırma 0.
+
+### F1 Çekirdek
+
+- [ ] `Pool<T>`: sabit kapasite, boş liste, nesilli kimlik, yoğun aktif dizi, dolma kuralı. (Sonnet)
+- [ ] Kare arenası, bölge arenası. (Sonnet)
+- [ ] Sabit adım döngüsü ve ara değerleme. (Sonnet)
+- [ ] Sistem kaydı: `budget_us`, `rate`, `capacity`, `when_full` zorunlu. (Carbon)
+- [ ] Girdi kaydı ve aynı sonucu veren tekrar oynatma. (Sonnet)
+- [ ] Girdi: klavye, fare, gamepad; yeniden atanabilir. (Sonnet)
+- [ ] Havuz testi: rastgele 1 milyon al/bırak, eski kimlik reddi, dolu havuz. (Neon)
+- Kabul: testler geçer, al/bırak sırasında ayırma 0.
+
+### F2 Temel render
+
+- [ ] Vulkan kurulumu, swapchain, bellek ayırıcı, validation temiz. (Carbon)
+- [ ] 427x240 hedef, nearest büyütme, dither ve renk azaltma. (Sonnet)
+- [ ] Statik mesh, texture array, instancing, frustum culling. (Sonnet)
+- [ ] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
+- [ ] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
+- [ ] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
+- [ ] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
+- [ ] Stres sahnesi: 500 çağrıyla 25.000, 50.000, 100.000 ve 200.000 üçgen. Bütçe bu sonuca göre sabitlenir. (Neon)
+- Kabul: stres sahnesinde GPU ≤ 5 ms. Tutmazsa bölüm 4 bütçesi yeniden belirlenir.
+
+### F3 Varlık hattı
+
+- [ ] glTF okuma, özel alanlar, vertex sıkıştırma, BC doku, mipmap. (Sonnet)
+- [ ] İkili paket, sürüm numarası, bozuk dosya denetimi. (Sonnet)
+- [ ] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
+- [ ] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
+- [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
+- Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
+
+### F4 Işık
+
+- [ ] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
+- [ ] Probe ızgarası. (Carbon)
+- [ ] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
+- [ ] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
+- [ ] Referans kareyle görsel karşılaştırma. (Astra)
+- Kabul: 40 sabit lambalı gece sokağı, F2 bütçesi içinde.
+
+### F5 Fizik
+
+- [ ] Statik BVH, ışın ve şekil sorguları. (Carbon)
+- [ ] Kapsül karakter: yürüme, basamak, eğim, duvarda kayma. (Carbon)
+- [ ] Rigid body: kutu, küre, kapsül, hull; temas, sürtünme, uyku. (Carbon)
+- [ ] Menteşe eklemi: kapı, bagaj. (Carbon)
+- [ ] Mermi havuzu: ışınla ilerleme, isabet olayı. (Sonnet)
+- [ ] Rapier ile aynı sahnede doğruluk ve süre karşılaştırması. (Neon)
+- Kabul: 128 uyanık cisim ≤ 1 ms, 10'lu kutu yığını 60 s devrilmez, mermi ince duvardan geçmez.
+
+### F6 Karakter ve hikaye
+
+- [ ] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
+- [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
+- [ ] `angine preview` komutu. (Sonnet)
+- [ ] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
+- [ ] Tabanca, tüfek ve kılıcı yalnızca RON + varlıkla ekleme testi. (Neon)
+- [ ] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
+- [ ] Hikaye verisi: bayrak, tetikleyici, diyalog dallanması, zaman çizelgesi. (Sonnet)
+- [ ] Altyazı, Türkçe karakter, dil tablosu. (Sonnet)
+- [ ] NPC: yol noktası, bakma, konuşma pozu. (Sonnet)
+- Kabul: "pasaport ver, nöbetçi incele, bariyer aç" sahnesi yalnızca veri dosyası + dar API ile çalışır.
+
+### F7 Araç ve uzun yol
+
+- [ ] Dört ışınlı süspansiyon, motor, fren, direksiyon, arcade tutuş. (Carbon)
+- [ ] `VehicleModel` arayüzü, su yüzeyi, `Boat` modeli. (Carbon)
+- [ ] Kokpit göstergeleri, iç ve dış kamera, binme/inme. (Sonnet)
+- [ ] Dönen yol parçaları, orijin kaydırma. (Carbon)
+- [ ] 10 dakikalık otomatik sürüş testi. (Neon)
+- Kabul: 10 dakikada RAM artışı yok, bölge geçişinde takılan kare yok. Tekne dalgada 5 dakika devrilmeden yüzer. Araba ve tekne aynı koltuk, kamera ve girdi kodunu kullanır.
+
+### F8 Parçalama
+
+- [ ] `pack` içinde Voronoi kesme, iç yüzey dokusu, hull, komşuluk maskesi. (Carbon)
+- [ ] Çalışırken değiştirme, kopma, bağlılık taraması, parça havuzu. (Carbon)
+- [ ] 4 malzeme deseni, toz ve ses olayı. (Sonnet)
+- [ ] Aynı karede 8 nesne kırma testi. (Neon)
+- Kabul: test sahnesinde kare ≤ 16,67 ms, ayırma 0, kapalı mesh hacmi ile parça hacmi farkı ≤ %1.
+
+### F9 Ses, kayıt, menü
+
+- [ ] 32 kanallı mikser, 3B ses, iç/dış filtre, akış. (Sonnet)
+- [ ] Kontrol noktası kaydı: bayraklar, konum, envanter. Geçici dosyaya yazıp yeniden adlandırma. (Sonnet)
+- [ ] Menü: ses, fare, dil, altyazı boyutu, dither, pencere. (Sonnet)
+- Kabul: kayıt sırasında süreç öldürülünce eski kayıt açılır.
+
+### F10 AI katmanı ve örnek oyun
+
+- [ ] API'yi gözden geçir, tekrarlanan yolları sil, sürüm 1 olarak sabitle. (Carbon)
+- [ ] `api.md`, `costs.md`, `errors.md` üretimi ve CI güncellik denetimi. (Sonnet)
+- [ ] `bench` gerileme kapısı. (Sonnet)
+- [ ] `systems.md`: ajanın kendi sistemini yazma rehberi. (Sonnet)
+- [ ] 5 dakikalık örnek: avluda sigara, arabaya binme, gece sürüşü, kontrol noktası, kırılan bir cam. (Sonnet, varlıklar Astra)
+- [ ] Genişletme testi: ajan, motorun bilmediği bir şeyi (kanca) `engine/` klasörüne dokunmadan ekler. (Neon)
+- [ ] Uçtan uca ajan testi: temiz bağlamlı ajan yalnızca dokümanla 1 dakikalık oyun ve bir özel sistem yazar. (Neon)
+- [ ] Linux ve Windows paketi. (Sonnet)
+- Kabul: örnek oyun ve ajanın yazdığı oyun bölüm 4 bütçelerini tutar. Ajan motor kaynak kodunu okumadan bitirir.
+
+### F11 Devir teslim
+
+- [ ] `yapılacakskill.md` bölüm 9 denetim listesini tamamla. (Ana ajan)
+- [ ] Temiz bağlamlı ajan yalnızca bu dosya ve motorla küçük sahne çalıştırır, skill taslağı çıkarır. Taslak atılır, dosya düzeltilir. (Neon)
+- Kabul: ajan ek soru sormadan motoru çalıştırır ve bölüm 6 yapısında taslak üretir.
+
+## 11. Riskler
+
+| Risk | Önlem |
+|---|---|
+| Kendi fiziğimiz kararsız olur | Dar şekil listesi, Rapier karşılaştırması. F5 kabulü iki turda geçmezse kullanıcıya hazır motor sorulur |
+| Lightmap pişirici uzar | Önce doğrudan ışık, sonra dolaylı ışık |
+| Lightmap hikayede ışık değişimini kısıtlar | Bölge başına 2 ayrı katman, gerisi dinamik ışık |
+| Eski GPU Vulkan 1.3 desteklemez | F10'da gerçek cihaz listesi çıkar, açılışta anlaşılır hata |
+| Windows'ta sorun geç çıkar | F2 sonunda Windows derlemesi denenir. Test makinesi henüz belli değil |
+| AI'ın ürettiği animasyon kötü görünür | Ortak iskelet, hazır klip desteği, `angine preview` ile görsel kontrol |
+| Kitler motoru şişirir | İlk sürümde yalnızca 4 kit; kullanılmayan derlenmez |
+| Doküman koddan geri kalır | API, maliyet ve hata sayfaları üretilir; tarifler CI'da çalışır |
+| Ajan bütçeyi yükselterek sorunu gizler | Her sapma `check` raporunda görünür |
+| Zorunlu alanlar ajanı yorar | Şablon doldurur; ajan testinde takılma sayılır |
+| Devir dosyası eskir | Her faz sonunda güncellenir, F11'de temiz ajanla denenir |
+| Motor biter, oyun çıkmaz | Her faz örnek oyunun bir parçasını çalıştırır |
+
+## 12. Araştırma kaynakları
+
+Araştırmayı Haiku yaptı. "Özet" = yalnızca arama sonucu özeti görüldü, sayfa açılmadı.
+
+| # | Kaynak | Plana etkisi |
+|---|---|---|
+| K1 | [Intel Xe-LP rehberi](https://www.intel.com/content/www/us/en/developer/articles/guide/lp-api-developer-optimization-guide.html) | Üçgen/piksel oranı 1:4 altı (öneri), az render target, BC doku, CPU occlusion |
+| K2 | [Object Pool](https://gameprogrammingpatterns.com/object-pool.html) | Boş listeyle O(1) al/bırak, dolma kuralları, tam sıfırlama |
+| K3 | [Handles are the better pointers](https://floooh.github.io/2018/06/17/handles-vs-pointers.html) | Nesilli kimlik |
+| K4 | [Fix Your Timestep](https://www.gafferongames.com/post/fix_your_timestep/) | Sabit adım, ara değer, adım sınırı |
+| K5 | [Unity shader ısıtma](https://docs.unity3d.com/6000.1/Documentation/Manual/shader-prewarm.html) | İlk kullanımda takılma; çözüm yüklemede hazırlama |
+| K6 | [Microsoft BC sıkıştırma](https://learn.microsoft.com/en-us/windows/win32/direct3d10/d3d10-graphics-programming-guide-resources-block-compression) | BC1 4 bpp, BC3 8 bpp; 32 bit renge göre %75'e kadar küçük |
+| K7 | [vkguide indirect draw](https://vkguide.dev/docs/gpudriven/draw_indirect/) | GPU-driven yol C önceliğinde kaldı |
+| K8 | [PS1 grafikleri](https://hackaday.com/2026/02/06/why-playstation-graphics-wobble-flicker-and-twitch) | Affine doku, tamsayı köşe, nearest filtre |
+| K9 | [Quake PVS](https://fabiensanglard.net/quakeSource/quakeSourceRendition.php) (özet) | Önceden hesaplanan görünürlük; bizde bölge/portal |
+| K10 | [HDRP gölge güncelleme](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@16.0/manual/shadow-update-mode.html) (özet) | Sabit gölgeyi her kare çizmeme |
+| K11 | [Unreal Chaos kırma](https://dev.epicgames.com/documentation/en-us/unreal-engine/fracturing-geometry-collections-user-guide) (özet) | Önceden Voronoi kırma |
+
+### Benzer oyunların mağaza gereksinimleri
+
+| Oyun | Minimum | Disk |
+|---|---|---|
+| [Mouthwashing](https://store.steampowered.com/app/2475490/Mouthwashing/) | i5-6300HQ, 8 GB RAM, GTX 560 | 3 GB |
+| [Fears to Fathom: Ironbark Lookout](https://store.steampowered.com/app/2506160/Fears_to_Fathom__Ironbark_Lookout/) | i5-2300, 8 GB RAM, GTX 650 Ti | 5 GB |
+| [Iron Lung](https://store.steampowered.com/app/1846170/Iron_Lung/) | Son 10 yılın CPU ve GPU'su, süre 1 saatin altında | 200 MB |
+
+### Araştırmada bulunamayanlar
+
+- Tekniklerin tek tek kaç ms kazandırdığına dair güvenilir ölçüm. Kendi `bench` sonucumuz esas alınır.
+- Referans görseldeki oyunun adı ve motoru.
+- Küçük oyunlarda çizim çağrısı ve gölge ışığı sorunlarını sayıyla anlatan geliştirici yazısı.
+- Bölüm 2'deki sistem listesi görsellerden ve genel bilgiden çıkarıldı, kaynaklı değil.

@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["engine", "pack", "game", "bench", "cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Dependencies are optimized even in dev so debug builds stay usable.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

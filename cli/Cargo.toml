@@ -1,0 +1,13 @@
+[package]
+name = "angine-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "angine"
+path = "src/main.rs"
+
+[dependencies]
+angine-engine = { version = "0.1.0", path = "../engine" }
+serde_json = "1.0.157"
