@@ -7,7 +7,20 @@ use crate::Report;
 use crate::source::{Model, Node};
 
 /// Extras the packer understands.
-pub const EXTRAS: [&str; 19] = [
+pub const EXTRAS: [&str; 32] = [
+    "height_map",
+    "displace_mode",
+    "displace_scale",
+    "subdivisions",
+    "scatter_mesh",
+    "scatter_density",
+    "scatter_seed",
+    "scatter_scale_min",
+    "scatter_scale_max",
+    "scatter_turn",
+    "scatter_align",
+    "scatter_slope",
+    "scatter_spacing",
     "breakable",
     "break_grain",
     "break_material",
@@ -28,6 +41,11 @@ pub const EXTRAS: [&str; 19] = [
     "skeleton",
     "name",
 ];
+pub(crate) fn dressing_key(key: &str) -> bool {
+    matches!(key, "height_map" | "displace_mode" | "displace_scale" | "subdivisions")
+        || (key.starts_with("scatter_") && EXTRAS.contains(&key))
+}
+
 pub const COLLIDERS: [&str; 6] = ["box", "sphere", "capsule", "hull", "mesh", "none"];
 pub const BREAK_MATERIALS: [&str; 5] = ["glass", "wood", "concrete", "brick", "ceramic"];
 
@@ -94,7 +112,7 @@ pub fn props(nodes: &[Node]) -> Vec<Props> {
     out
 }
 
-fn closest<'a>(name: &str, known: &[&'a str]) -> &'a str {
+pub(crate) fn closest<'a>(name: &str, known: &[&'a str]) -> &'a str {
     let distance = |b: &str| {
         let b: Vec<char> = b.chars().collect();
         let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -131,6 +149,7 @@ fn check_extras(object: &str, e: &Map<String, Value>, report: &mut Report) {
             "trigger" | "spawn" => (v.is_string() || boolean(v).is_some(), "a name or true".into()),
             "kind" => (one_of(&kinds), format!("one of {kinds:?}")),
             "skeleton" => (one_of(&["humanoid"]), "\"humanoid\"".into()),
+            key if dressing_key(key) => continue,
             "name" => (true, String::new()),
             _ => {
                 report.warn(

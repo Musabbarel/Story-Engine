@@ -121,6 +121,7 @@ pub fn build(input: &Path, s: Settings, cache: Option<&Package>) -> (Option<Pack
     bake(m, s, cache, r)
 }
 pub fn bake(mut m: Model, s: Settings, cache: Option<&Package>, mut r: Report) -> (Option<Package>, Report) {
+    crate::dress::apply(&mut m, &mut r);
     crate::checks::run(&m, &mut r);
     if !(1..=128).contains(&s.threads)
         || !(1..=4096).contains(&s.samples)

@@ -63,6 +63,7 @@ pub struct Node {
     pub extras: Map<String, Value>,
 }
 
+#[derive(Clone, Default)]
 pub struct Material {
     pub name: String,
     pub base_image: Option<usize>,
@@ -140,7 +141,7 @@ fn base64(text: &str) -> Option<Vec<u8>> {
 }
 
 /// A `data:` URI or a file below the glTF's folder.
-fn load_uri(dir: &Path, uri: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn load_uri(dir: &Path, uri: &str) -> Result<Vec<u8>, String> {
     if let Some(data) = uri.strip_prefix("data:") {
         return data.split_once(";base64,").and_then(|d| base64(d.1)).ok_or_else(|| "bad data URI".into());
     }

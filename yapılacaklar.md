@@ -436,12 +436,13 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 - [x] glTF okuma, özel alanlar, vertex sıkıştırma, BC doku, mipmap. (Sonnet)
 - [x] İkili paket, sürüm numarası, bozuk dosya denetimi. (Sonnet)
-- [ ] Displacement'ı geometri/normal map'e çevirme, tohumlu serpiştirme. (Sonnet)
+- [x] Displacement'ı geometri/normal map'e çevirme, tohumlu serpiştirme. (Astra)
 - [x] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
 - [~] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
 - [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
 - Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
 - F3b-1 (2026-12-29): `angine pack` ve `angine check` GEÇTİ. Kalan: `budgets.ron` değerleri yalnızca oyunda denetlenir; araç dosyaları F7 ile eklenecek; `--bake final` ve ışık önbelleği komutla denenmedi.
+- F3b-2 (2026-12-29): GEÇTİ. Örnek: 26 üçgenden 8.360 üçgen, 1.585 kopya. Sınır: kırılabilir ve iskeletli mesh'te geometrik displacement yok; gerçek Blender dışa aktarımıyla denenmedi.
 - F3a (2026-12-29): GEÇTİ. 100k üçgen + 50 doku: paketleme 1,4-4,2 s, yükleme 10-28 ms (makine yüklüyken), 120.000 bozuk dosya denemesinde çökme yok. Kalan F3b: CLI komutları, yükleyici thread, displacement, serpiştirme, gerçek kemik adları.
 
 ### F4 Işık
@@ -487,7 +488,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
 - F6b animasyon (2026-12-29): GEÇTİ, işlemci tarafı bitti: 12 karakter x 48 kemik, olay, bağlama noktası, bakış. Ajanın ölçümü ortalama 0,095 ms. Kalan: GPU'da çizme ve glTF'ten doldurma.
 - F6e NPC (2026-12-29): GEÇTİ. 16 NPC, 60 Hz'de ortalama 0,154 ms, %1 0,223 ms (yük 11); 10 Hz'de 0,013 ms; ayırma 0. Kalan: çizim (F2d) ve bağımsız test.
-- Bağımsız NPC testi (2026-12-29, Astra): 28 test, 10 hata; Sonnet düzeltiyor.
+- Bağımsız NPC testi (2026-12-29, Astra): 28 test, 10 hata; hepsi düzeltildi (Sonnet), 28 test geçiyor.
 - Bağımsız F6 testi (2026-12-29, Neon): yalnızca dokümanla yazılan program 3. denemede derlendi. 19 zorlama testi; 2 küçük hata bulundu ve düzeltildi. Denenmedi: gerçek ses cihazı, ses akışı, yakın dövüş taraması.
 
 ### F7 Araç ve uzun yol

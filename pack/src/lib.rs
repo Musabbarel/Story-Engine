@@ -5,6 +5,7 @@
 
 pub mod bake;
 pub mod checks;
+mod dress;
 pub mod fracture;
 pub mod geom;
 pub mod package;
@@ -140,7 +141,8 @@ impl fmt::Display for Report {
 /// Reads and builds everything in memory. `None` when the report has errors.
 pub fn build(input: &Path, encode_textures: bool) -> (Option<Package>, Report) {
     let mut report = Report { file: input.display().to_string(), ..Report::default() };
-    let Some(model) = source::read(input, &mut report) else { return (None, report) };
+    let Some(mut model) = source::read(input, &mut report) else { return (None, report) };
+    dress::apply(&mut model, &mut report);
     checks::run(&model, &mut report);
     let mut package = Package::default();
     geom::build(&model, &mut package, &mut report);

@@ -74,6 +74,37 @@ Other names give warning E0709 with the closest known name. See [offline fractur
 Colliders take their size from the mesh bounds; a node without a mesh counts as a 2 m cube
 before scaling. `capsule` stands along Y. `hull` needs 4..=32 distinct points.
 
+## Offline displacement and scatter
+
+In Blender apply scale, unwrap UV0 and export with **Custom Properties** enabled.
+Put a grayscale power-of-two PNG beside the GLB. On the wall object or its
+material set `height_map="stone.png"` (also accepts a glTF image name),
+`displace_mode="geometry"`, `displace_scale=0.1` and `subdivisions=1`.
+These are the defaults except the image. Black moves zero, white moves the
+scale in local metres. UVs repeat. Each level makes four triangles per face.
+Object settings override the entire material setup. Use one setup across all
+primitives. Geometry requires a rigid, non-breakable mesh. UV2, collision and
+light baking use the new surface. For distant faces choose `displace_mode="normal"`
+to replace the normal slot with BC5 slopes per UV tile and keep the mesh intact.
+
+For grass, put the tuft origin at its base, apply rotation and scale, and name
+its **mesh data** `Tuft`. Export it with the lawn. Its original object remains
+visible. Set these object properties on the stationary, non-breakable lawn.
+
+| Property | Value (default) |
+|---|---|
+| `scatter_mesh` | unique other rigid mesh name, e.g. `Tuft`, without height modifiers |
+| `scatter_density`, `scatter_seed` | candidates per eligible world m² (1), unsigned integer (0) |
+| `scatter_scale_min`, `scatter_scale_max` | positive uniform scale range (1, 1) |
+| `scatter_turn`, `scatter_align` | random turn from zero to this many degrees (360), tilt Y to face normal (false) |
+| `scatter_slope`, `scatter_spacing` | maximum degrees from +Y (90, up to 180), minimum distance in metres within this surface (0) |
+
+The packer rounds candidate count up, charges the surface kind and scene
+before spacing rejection, and skips close points without retries. Instances
+share the prototype and inherit the zone. They have no individual lightmap,
+collider or fracture data. Run `cargo run --release -p angine-pack --example dressing`
+for a CPU preview in `target/shots/dressing.png` and median pack times.
+
 ## Budgets (refused)
 
 | What | Limit |
@@ -85,7 +116,8 @@ before scaling. `capsule` stands along Y. `hull` needs 4..=32 distinct points.
 | bones per skin | 48 |
 | texture | power of two, 256x256; 512x512 with `detail_texture` |
 
-More than 100000 triangles in the whole file is a warning (split into zones).
+More than 100000 triangles in the whole file is a warning for ordinary assets.
+Displacement and scatter exceeding that budget fail with E0719.
 
 ## Geometry
 
@@ -142,6 +174,7 @@ character source is chosen.
 | E0711 / E0712 / E0715 | corrupt package / other version / over 512 MB |
 | E0713 | package not writable |
 | E0714 / E0716 | feature ignored / scene over 100000 triangles (warnings) |
+| E0717 / E0718 / E0719 | invalid displacement / invalid scatter / generated triangle budget |
 | E1200 / E1201 | `check`: unrecognised `.ron` / unreadable path |
 
 `angine explain <code>` prints cause and fix.
@@ -155,5 +188,5 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 
 ## Not built
 
-Tangents, morph targets, sparse accessors, displacement, scattering,
+Tangents, morph targets, sparse accessors,
 streaming thread, GPU upload of BC data.
