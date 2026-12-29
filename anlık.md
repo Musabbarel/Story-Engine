@@ -10,8 +10,8 @@
   - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + dinamik ışık + gölge
   - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a fizik (devraldı)
   - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F3a GEÇTİ; F9 kayıt dosyası ve ayarlar
-  - Astra-1: delegate `F6b iskelet animasyonu` (codex / gpt-6.3-astra, medium), çalışıyor
-  - Astra-2: delegate `F8a Voronoi kesici` (codex / gpt-6.3-astra, medium), çalışıyor
+  - Astra-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A301edf22-9bed-496d-aaa0-9b6943a6a1f5` (medium), animasyon GEÇTİ, şimdi F6c yazı ve arayüz
+  - Astra-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A894884bf-d31c-476f-9722-8d55350358b8` (medium), F8a Voronoi kesici
   - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
 
 ## Konu

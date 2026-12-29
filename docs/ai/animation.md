@@ -1,0 +1,96 @@
+# CPU animation
+
+Run the compiled example in `engine/examples/animation.rs` with
+
+    cargo run --release -p angine-engine --example animation
+
+It builds three clips and measures 12 players with 48 bones each, a moving crossfade,
+a 24-bone layer, marker delivery, render interpolation, palette output and a hand socket.
+It checks allocations with `core::measure`. The first 120 steps warm up the benchmark.
+
+## Load once
+
+1. Build one `Skeleton::new(bones, sockets)` for the shared humanoid rig. Use metres,
+   parent-relative TRS and model-space inverse bind matrices. Roots have no parent.
+   Each parent index must be smaller than its child's index. This also excludes cycles.
+   Each socket has a unique name, bone index and bone-local matrix.
+2. Call `Clip::new(&rig, duration_seconds, &tracks)`. Supply one `Tracks` per bone,
+   in rig order. Each channel contains strictly increasing (seconds, value) pairs.
+   Missing channels use the rest value. Endpoints hold. Translation and scale use
+   linear interpolation. Rotations use normalized shortest-path linear interpolation.
+3. Call `Character::load("game/data/characters/guard.ron", &clips, &events)` or
+   `Character::parse(label, text, &clips, &events)`. Pass unique clip names paired with
+   references, e.g. `[("stride", &walk), ("reach", &reach)]`. Pass event names
+   in stable ID order, e.g. `["foot", "hit_start"]`. Use one skeleton per character.
+4. Resolve `character.action("walk")`, `rig.socket("hand_r")` and `rig.bone("head")`
+   once. Keep the rig, clips and character alive while players borrow them.
+
+```ron
+(actions: [
+    (name: "walk", clip: "stride", fade: 0.15, speed: 1.0, loop: true,
+        events: [(time: 0.25, event: "foot")]),
+    (name: "hit", clip: "reach", events: [(time: 0.18, event: "hit_start")]),
+])
+```
+
+Defaults are zero fade, speed 1, one-shot and no events. Fade uses seconds of simulation
+time. Negative speed starts a one-shot at the end. Looping starts at zero.
+An unreadable file or RON syntax/schema error stops parsing. After parsing, all semantic
+errors return together. Unknown clip and event names include the closest registered name.
+
+## Simulation and drawing
+
+Create `Player::new(character_id, action)`, a `Palette::default()` per player and a
+caller-owned `EventQueue<AnimEvent>`. Call `player.step(rate, &mut queue)` once per
+60 Hz tick. Drain the queue after producers run. Call `player.render(alpha, &mut palette)`
+with the fixed-step clock's alpha in [0, 1]. Drawing never advances playback.
+
+- `Update::Full` interpolates the previous and current poses.
+- `Update::Hold10` samples every sixth tick and holds the latest pose.
+- `Update::Interpolate10` blends the last two 10 Hz poses over six ticks.
+  This adds one 100 ms sampling interval of visual lag. All modes advance events every tick.
+- `play(action)` restarts the incoming action on the same rig. Its fade controls
+  the transition. Interrupting a fade freezes the current blend as the new source.
+- `layer(Some(action), mask, weight)` starts a separate track. Bit i selects bone i.
+  Include descendants explicitly. Weight ranges from 0 to 1. Pass None to clear.
+- `set_speed(speed)` changes base playback. Zero pauses. `seek(seconds)` moves
+  the base playhead silently, ends a fade and resets interpolation history.
+- Set `look` to a `LookAt` with neck and descendant head indices, a character-space
+  direction towards the target, nonnegative yaw/pitch limits in radians and positive
+  exponential response in inverse seconds. Head forward is -Z, up is +Y.
+  A zero direction eases back to neutral. None removes the correction.
+- `palette.rows()` contains three [f32; 4] rows per bone in rig order.
+  Dot each row with [x,y,z,1] in bind space. Blend by vertex weights, then apply
+  the character world transform. `palette.socket_world(world, socket)` uses the
+  same interpolated globals before inverse bind and applies the socket offset.
+
+## Event rules
+
+Base markers belong to the incoming action from the first tick. The outgoing
+action is silent. A positive-weight layer emits after the base. Each event carries
+the character ID and the event name's zero-based index. Provision the queue for
+all crossings, including multiple loops. Monitor `queue.stats().dropped()`.
+
+Forward crossings include arrival and exclude departure. Reverse crossings do the same
+in reverse order. Starting on a marker does not trigger it. Loop end aliases zero.
+A marker may occur at several times. Repeating the same ID at the same time is invalid.
+The clock uses 60 million ticks per second. Each step advances by speed times one
+million, rounded to the nearest tick. Cost grows with the number of crossed loops.
+
+## Compression and diagnostics
+
+`clip.compression()` reports key payload bytes, excluding runtime containers and
+allocator overhead. Source counts f32 times and unpadded values per channel. Packed
+data shares identical time arrays, removes rest channels, stores constants once and
+retains every varying value. No lossy reduction. The loader measures maximum model-space joint error against source tracks at all key times, endpoints and interval midpoints. Tests compare against source motion
+with a 0.001 mm floating-point tolerance.
+
+| Code | Check |
+|---|---|
+| E0650 | 1 to 48 bones |
+| E0651 | parent index and order |
+| E0652 | bone/socket names, transforms and socket indices |
+| E0653 | duration, channel count, times, values and unit quaternions |
+| E0654 | file access or RON schema |
+| E0655 | action names, fade, speed, markers and shared rig |
+| E0656 | clip or event spelling |

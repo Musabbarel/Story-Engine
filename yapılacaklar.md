@@ -451,7 +451,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F6 Karakter ve hikaye
 
-- [ ] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
+- [~] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
 - [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
 - [ ] `angine preview` komutu. (Sonnet)
 - [ ] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
@@ -462,6 +462,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] NPC: yol noktası, bakma, konuşma pozu. (Sonnet)
 - Kabul: "pasaport ver, nöbetçi incele, bariyer aç" sahnesi yalnızca veri dosyası + dar API ile çalışır.
 - F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
+- F6b animasyon (2026-12-29): GEÇTİ, işlemci tarafı bitti: 12 karakter x 48 kemik, olay, bağlama noktası, bakış. Ajanın ölçümü ortalama 0,095 ms. Kalan: GPU'da çizme ve glTF'ten doldurma.
 
 ### F7 Araç ve uzun yol
 

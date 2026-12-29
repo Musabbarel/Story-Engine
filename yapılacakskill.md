@@ -201,6 +201,7 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F6b | Klip sonunda olay bazen kaçıyor veya iki kez geliyordu | Ondalık zaman toplanınca kayıyor | Oynatma saatini tam sayı tut | 100.000 rastgele adımda hatasız | Uzun süre toplanan zamanı ondalık tutma |
 | F3a | Paket yükleme yavaştı | Sağlama toplamı bayt bayt hesaplanıyordu | 8 baytlık adımlarla hesapla | 32-36 ms, sonra 10-12 ms | Yüklemede her baytı gezen döngüyü ölç |
 | F3a | Bozuk model dosyası okuyucuyu çökertebiliyordu | Hazır kütüphane tipleri doğru varsayıyor | Tip ve sınırı önce denetle, rastgele bozulmuş dosyayla sına | 120.000 denemede çökme yok | Dışarıdan gelen dosyaya güvenme |
 | F9 | Perdesi değişen ses 5 kat pahalıydı | Her örnekte dallanma ve f64 konum | Sabit noktalı konum, dallanmasız iç döngü | 32 seste %1,8 çekirdek | Sıcak döngüden `if` çıkar |
