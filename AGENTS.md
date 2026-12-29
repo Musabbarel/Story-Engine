@@ -4,7 +4,8 @@ Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-pol
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
 instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
-probe sampling, fog, sky, custom shaders). F4a offline baking is available in angine-pack. The game loop is not built yet.
+probe sampling, fog, sky, custom shaders), F2d (UI, skinned characters, held items, level streaming, bloom, color table,
+detail levels, particles). F4a offline baking is available in angine-pack. The game loop is not built yet.
 
 ## Setup and build
 
@@ -23,8 +24,8 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
 ## Commands that exist now
 
     angine run [--scene sample|stress|night [--features LIST]]
-    angine run --headless --frames N [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
-    angine bench --frames N [--warmup W] [--headless] [--scene empty|stress|night] [--json]
+    angine run --headless --frames N [--size WxH] [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
+    angine bench --frames N [--warmup W] [--headless] [--size WxH] [--scene empty|stress|night] [--json]
     angine shader FILE.glsl --out FILE.spv
     angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
     angine check PATH... [--json]
@@ -51,6 +52,7 @@ No other commands exist. `new` and the like are planned, not built.
     engine/src/core/pacing.rs   60 FPS limiter (works on monitors faster than 60 Hz)
     engine/src/render/          Vulkan 1.3 renderer, window or headless   docs/ai/render.md
     engine/shaders/             GLSL, compiled by engine/build.rs
+    engine/src/package.rs       package file format and reader      docs/ai/assets.md
     engine/src/core/pool.rs     fixed-capacity handle pool          docs/ai/pools.md
     engine/src/core/arena.rs    frame and zone bump arenas          docs/ai/core.md
     engine/src/core/step.rs     60 Hz fixed step with alpha         docs/ai/core.md
@@ -110,7 +112,8 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 
 - `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
 - `docs/ai/materials.md`: material options, custom material shaders.
-- `docs/ai/render.md`: loading meshes, textures, materials; drawing; headless screenshots; changing the renderer.
+- `docs/ai/render.md`: loading meshes, textures, materials, whole levels; drawing, characters, held items, UI, particles,
+  bloom, detail levels; headless screenshots; changing the renderer. Run `--example render` and `--example layers`.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.

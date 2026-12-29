@@ -11,7 +11,7 @@ use angine_engine::{core::error, render::Vertex};
 use clip::{Corner, Face, Tri};
 use glam::{DVec2, DVec3 as V, Mat3, Vec3};
 
-pub const MAX_TRIANGLES: usize = 16384;
+pub use crate::package::MAX_PIECE_TRIANGLES as MAX_TRIANGLES;
 
 /// Local bits still present but unreachable from any remaining anchor.
 pub fn unsupported(neighbours: &[u32], anchors: u32, broken: u32) -> u32 {

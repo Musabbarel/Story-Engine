@@ -124,7 +124,7 @@ catalog! {
         "Screenshot GPU readback or PNG file encoding/writing failed.",
         "Use a writable .png path and a headless renderer. Draw at least one frame first.";
     HEADLESS_REQUIRED = "E0407", "headless_required",
-        "`--frames`, `--screenshot` and `--at` only work without a window.",
+        "`--frames`, `--size`, `--screenshot` and `--at` only work without a window.",
         "Add `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
     INVALID_LIGHTING = "E0408", "invalid_lighting",
         "Environment::shadow names a light that cannot cast one, or has values out of range.",
@@ -141,6 +141,12 @@ catalog! {
     SHADER_LIST_INVALID = "E0413", "shader_list_invalid",
         "RenderConfig::custom_shaders has too many entries or two with the same name.",
         "Keep at most 8 shaders with different file names.";
+    SKIN_UNSUPPORTED = "E0430", "skin_unsupported",
+        "The joints of a skin in a package do not form one plain hierarchy.",
+        "Put joints directly below joints, all root joints below one node, and export again.";
+    LEVEL_THREAD = "E0431", "level_thread_failed",
+        "The system did not start the thread that loads levels.",
+        "Close other programs; the process or thread limit of the system is reached.";
     SHAPE_INVALID = "E0500", "shape_invalid",
         "A sphere, capsule or box was given a size that is not finite or is too small.",
         "Sizes are in metres. Use at least 0.001 m, and a capsule height (caps included) of at least 2 * radius.";

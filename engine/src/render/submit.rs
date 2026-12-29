@@ -6,6 +6,7 @@ use glam::camera::rh::{proj::vulkan::perspective, view::look_at_mat4};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use serde::Serialize;
 
+use crate::anim::{MAX_BONES, Palette, SkinMatrix};
 use crate::core::error::{self, AngineError};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, MemoryKind};
@@ -22,9 +23,19 @@ pub struct Camera {
     /// From the image center to its right and bottom edge, at distance 1.
     pub(crate) ray_right: Vec3,
     pub(crate) ray_down: Vec3,
+    aspect: f32,
+    z_near: f32,
     z_far: f32,
     planes: [Vec4; 6],
+    /// For `DrawItem::held`.
+    pub(crate) held_view_proj: Mat4,
+    held_planes: [Vec4; 6],
 }
+
+/// Part of the depth range that belongs to held items: they are in front of everything else.
+pub(crate) const HELD_DEPTH: f32 = 0.02;
+/// Nearest and farthest meters of held items.
+const HELD_RANGE: (f32, f32) = (0.02, 5.0);
 
 impl Camera {
     /// `target` must differ from `eye`, and `up` (unit length) must not be parallel to the view direction.
@@ -43,7 +54,43 @@ impl Camera {
         let half_height = (fov_y_radians * 0.5).tan();
         let ray_down = forward.cross(right) * half_height;
         let ray_right = right * half_height * aspect;
-        Self { view_proj, eye, forward, ray_right, ray_down, z_far, planes: frustum_planes(&view_proj) }
+        let planes = frustum_planes(&view_proj);
+        let (held_view_proj, held_planes) = (view_proj, planes);
+        Self {
+            view_proj,
+            eye,
+            forward,
+            ray_right,
+            ray_down,
+            aspect,
+            z_near,
+            z_far,
+            planes,
+            held_view_proj,
+            held_planes,
+        }
+        .with_held_fov(fov_y_radians)
+    }
+
+    /// Field of view of held items (`DrawItem::held`). It is that of the scene at first; a fixed smaller one
+    /// keeps hands in shape when the player picks a wide view.
+    pub fn with_held_fov(mut self, fov_y_radians: f32) -> Self {
+        let (near, far) = HELD_RANGE;
+        let view = look_at_mat4(self.eye, self.eye + self.forward, -self.ray_down.normalize());
+        self.held_view_proj = perspective(fov_y_radians, self.aspect, near, far) * view;
+        self.held_planes = frustum_planes(&self.held_view_proj);
+        self
+    }
+
+    /// `Frame::depth` in shaders/common.glsl.
+    pub(crate) fn depth_to_meters(&self) -> [f32; 4] {
+        let scale = (self.z_far - self.z_near) / (1.0 - HELD_DEPTH);
+        [self.z_near * self.z_far, self.z_far, scale, HELD_DEPTH]
+    }
+
+    /// Internal pixels that one meter covers at a distance of one meter.
+    fn pixels_per_radian(&self, internal_height: u32) -> f32 {
+        internal_height as f32 * 0.5 / self.ray_down.length()
     }
 
     pub fn sphere_visible(&self, center: Vec3, radius: f32) -> bool {
@@ -92,12 +139,25 @@ pub struct DrawItem {
     /// Appears in the shadow map of `Environment::shadow`. Leave off for the ground and other large
     /// static objects whose shadow is in the lightmap.
     pub casts_shadow: bool,
+    /// Bends a skinned mesh; from `DrawList::push_pose` of the same frame.
+    pub pose: Option<PoseId>,
+    /// First-person hands and what they hold: drawn over the whole scene, so never inside a wall, with the
+    /// field of view of `Camera::with_held_fov`. `transform` stays in world space, and light and received
+    /// shadows are those of that place. Never casts a shadow.
+    pub held: bool,
 }
+
+/// Position in the poses of a `DrawList`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoseId(u8);
+
+/// Animated characters per frame.
+pub const MAX_POSES: usize = 16;
 
 impl DrawItem {
     /// Ambient light only, no shadow.
     pub fn new(mesh: MeshHandle, material: MaterialHandle, transform: Mat4) -> Self {
-        Self { mesh, material, transform, baked: Baked::None, casts_shadow: false }
+        Self { mesh, material, transform, baked: Baked::None, casts_shadow: false, pose: None, held: false }
     }
 }
 
@@ -117,18 +177,31 @@ pub struct BlobShadow {
 pub struct DrawList {
     items: Vec<DrawItem>,
     blobs: Vec<BlobShadow>,
+    /// Bones of all poses one after the other, and how many each has.
+    bones: Vec<SkinMatrix>,
+    poses: [(u16, u16); MAX_POSES],
+    pose_count: usize,
     capacity: usize,
 }
 
 impl DrawList {
     /// Room for `capacity` items and as many blob shadows.
     pub fn with_capacity(capacity: usize) -> Self {
-        Self { items: Vec::with_capacity(capacity), blobs: Vec::with_capacity(capacity), capacity }
+        Self {
+            items: Vec::with_capacity(capacity),
+            blobs: Vec::with_capacity(capacity),
+            bones: Vec::with_capacity(MAX_POSES * MAX_BONES),
+            poses: [(0, 0); MAX_POSES],
+            pose_count: 0,
+            capacity,
+        }
     }
 
     pub fn clear(&mut self) {
         self.items.clear();
         self.blobs.clear();
+        self.bones.clear();
+        self.pose_count = 0;
     }
 
     /// Items, without blob shadows.
@@ -143,6 +216,26 @@ impl DrawList {
     /// E0404 when the list is full; it never grows.
     pub fn push(&mut self, item: DrawItem) -> Result<(), AngineError> {
         push_within(&mut self.items, item, self.capacity)
+    }
+
+    /// Takes the bones of one character. Give the result to all items that belong to it. E0404 after
+    /// `MAX_POSES`.
+    pub fn push_pose(&mut self, palette: &Palette) -> Result<PoseId, AngineError> {
+        if self.pose_count == MAX_POSES {
+            let n = MAX_POSES.to_string();
+            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "poses", format!("{n} + 1"), n));
+        }
+        let id = self.pose_count;
+        self.poses[id] = (self.bones.len() as u16, palette.rows().len() as u16);
+        self.bones.extend_from_slice(palette.rows());
+        self.pose_count += 1;
+        Ok(PoseId(id as u8))
+    }
+
+    /// First bone of a pose, and its bones.
+    fn pose(&self, id: PoseId) -> Option<(u32, &[SkinMatrix])> {
+        let (first, count) = *self.poses[..self.pose_count].get(usize::from(id.0))?;
+        Some((first.into(), &self.bones[usize::from(first)..][..usize::from(count)]))
     }
 
     /// E0404 when the list is full; it never grows.
@@ -165,7 +258,8 @@ fn push_within<T>(list: &mut Vec<T>, value: T, capacity: usize) -> Result<(), An
 pub struct FrameStats {
     pub submitted: u32,
     pub culled: u32,
-    /// Not drawn: stale handle, or more visible items than `RenderConfig::max_instances`.
+    /// Not drawn: stale handle, a skinned mesh whose pose has too few bones, a pose of another frame, or more
+    /// visible items than `RenderConfig::max_instances`.
     pub rejected: u32,
     pub instances: u32,
     pub draw_calls: u32,
@@ -174,6 +268,10 @@ pub struct FrameStats {
     pub shadow_casters: u32,
     pub shadow_draw_calls: u32,
     pub blobs: u32,
+    /// Instances drawn with their coarse detail level.
+    pub low_detail: u32,
+    pub poses: u32,
+    pub particles: u32,
 }
 
 /// `Instance` in shaders/common.glsl, std430.
@@ -189,7 +287,9 @@ struct GpuInstance {
     light_weight: u32,
     /// Probe, or lightmap scale and offset.
     probe: [u32; 6],
-    pad: [u32; 2],
+    /// Bit 0 = held, the rest = 1 + first bone, or 0.
+    pose: u32,
+    skin_offset: i32,
 }
 const _: () = assert!(size_of::<GpuInstance>() == 96);
 
@@ -207,6 +307,7 @@ pub(crate) struct Batch {
     start: u32,
     /// Position in the forward pipelines, or 1 for alpha test in the shadow pass.
     pub pipeline: u8,
+    pub held: bool,
     pub double_sided: bool,
     pub mirrored: bool,
     pub index_count: u32,
@@ -236,7 +337,7 @@ impl Pass {
         self.batches.clear();
     }
 
-    /// `false` when full. `state` = pipeline << 2 | double sided << 1 | mirrored.
+    /// `false` when full. `state` = not held << 7 | pipeline << 3 | coarse << 2 | double sided << 1 | mirrored.
     fn add(&mut self, state: u8, mesh: &Mesh, material: &Material, depth: u16, entry: Entry) -> bool {
         if self.entries.len() == self.max {
             return false;
@@ -267,19 +368,23 @@ impl Pass {
             let count = self.keys[start..].iter().take_while(|k| same(k)).count();
             let (mesh, _) = resources.lookup(head.mesh, head.material).expect("looked up when added");
             let state = (key >> 48) as u8;
+            // The coarse indices follow the full ones.
+            let low = state & 4 != 0;
+            let index_count = if low { mesh.low_count } else { mesh.index_count };
             self.batches.push(Batch {
                 order: (key >> 48) << 48 | (key & 0xFFFF) << 32 | (key >> 16) & 0xFFFF_FFFF,
                 start: start as u32,
-                pipeline: state >> 2,
+                pipeline: state >> 3 & 15,
+                held: state & 0x80 == 0,
                 double_sided: state & 2 != 0,
                 mirrored: state & 1 != 0,
-                index_count: mesh.index_count,
-                first_index: mesh.first_index,
+                index_count,
+                first_index: mesh.first_index + if low { mesh.index_count } else { 0 },
                 vertex_offset: mesh.first_vertex as i32,
                 first_instance: 0,
                 instance_count: count as u32,
             });
-            triangles += u64::from(mesh.index_count / 3) * count as u64;
+            triangles += u64::from(index_count / 3) * count as u64;
             start += count;
         }
         self.batches.sort_unstable_by_key(|b| b.order);
@@ -304,7 +409,17 @@ pub(crate) struct Batcher {
     /// Per slot `max_instances` each for the forward pass, the shadow pass and blobs. Always mapped.
     pub ring: GpuBuffer,
     pub stride: u64,
+    /// Bones of `MAX_POSES` poses per slot, always mapped.
+    pub bones: GpuBuffer,
+    /// Where the eye was when detail levels were last chosen.
+    lod_eye: Vec3,
+    /// Set before `prepare`.
+    pub lod: Lod,
 }
+
+/// The eye moves this far before detail levels are chosen again, so that a swaying head at the limit does not make
+/// objects flicker.
+const LOD_STEP: f32 = 0.25;
 
 impl Batcher {
     pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, AngineError> {
@@ -319,6 +434,15 @@ impl Batcher {
             blobs: (0, 0),
             ring: allocator.create_buffer(device, bytes, usage, MemoryKind::Upload, "instance ring")?,
             stride,
+            bones: allocator.create_buffer(
+                device,
+                (FRAMES_IN_FLIGHT * MAX_POSES * MAX_BONES * size_of::<SkinMatrix>()) as u64,
+                usage,
+                MemoryKind::Upload,
+                "bone ring",
+            )?,
+            lod_eye: Vec3::INFINITY,
+            lod: Lod { pixels: 0.0, internal_height: 1 },
         })
     }
 
@@ -342,7 +466,19 @@ impl Batcher {
     ) -> FrameStats {
         self.forward.clear();
         self.shadow.clear();
-        let mut stats = FrameStats { submitted: list.len() as u32, ..FrameStats::default() };
+        let mut stats =
+            FrameStats { submitted: list.len() as u32, poses: list.pose_count as u32, ..FrameStats::default() };
+        // SAFETY: the buffer is mapped, holds `MAX_POSES * MAX_BONES` matrices per slot, which is what fits into
+        // a list, and the GPU is done with `slot`.
+        unsafe {
+            let first = self.bones.memory.mapped.cast::<SkinMatrix>().add(slot * MAX_POSES * MAX_BONES);
+            std::ptr::copy_nonoverlapping(list.bones.as_ptr(), first, list.bones.len());
+        }
+        if self.lod_eye.distance(camera.eye) >= LOD_STEP {
+            self.lod_eye = camera.eye;
+        }
+        // The coarse level is for diameter / distance below this.
+        let low_below = self.lod.pixels / camera.pixels_per_radian(self.lod.internal_height);
 
         for item in &list.items {
             let Some((mesh, material)) = resources.lookup(item.mesh, item.material) else {
@@ -350,12 +486,25 @@ impl Batcher {
                 continue;
             };
             let m = &item.transform;
-            let center = m.transform_point3(mesh.sphere_center);
+            let mut shape = (mesh.sphere_center, mesh.sphere_radius, mesh.box_min, mesh.box_max);
+            let mut pose = 0;
+            if let Some(id) = item.pose {
+                let posed = list.pose(id).and_then(|(first, bones)| Some((first, animated_box(mesh, bones)?)));
+                let Some((first, (min, max))) = posed else {
+                    stats.rejected += 1;
+                    continue;
+                };
+                pose = (first + 1) << 1;
+                shape = ((min + max) * 0.5, (max - min).length() * 0.5, min, max);
+            }
+            let (sphere_center, sphere_radius, box_min, box_max) = shape;
+            let center = m.transform_point3(sphere_center);
             let scale_squared = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length_squared());
             let scale = scale_squared.into_iter().fold(0.0, f32::max).sqrt();
-            let radius = mesh.sphere_radius * scale * material.grow;
-            let visible = camera.sphere_visible(center, radius);
-            let casts = item.casts_shadow && shadow.is_some_and(|s| s.sees(center, radius));
+            let radius = sphere_radius * scale * material.grow;
+            let planes = if item.held { &camera.held_planes } else { &camera.planes };
+            let visible = sphere_inside(planes, center, radius);
+            let casts = item.casts_shadow && !item.held && shadow.is_some_and(|s| s.sees(center, radius));
             if !visible {
                 stats.culled += 1;
             }
@@ -380,10 +529,10 @@ impl Batcher {
                     center,
                     radius,
                     to_object: m.inverse(),
-                    box_min: mesh.box_min,
-                    box_max: mesh.box_max,
+                    box_min,
+                    box_max,
                     min_scale: scale_squared.into_iter().fold(f32::MAX, f32::min).sqrt(),
-                    margin: mesh.sphere_radius * scale * (material.grow - 1.0),
+                    margin: sphere_radius * scale * (material.grow - 1.0),
                 };
                 pick_lights(&env.lights, &reach)
             } else {
@@ -399,14 +548,27 @@ impl Batcher {
                     light_index,
                     light_weight,
                     probe,
-                    pad: [0; 2],
+                    pose: pose | u32::from(item.held),
+                    skin_offset: mesh.skin.as_ref().map_or(0, |s| s.first as i32 - mesh.first_vertex as i32),
                 },
             };
+            // By distance, not by depth: turning the head changes nothing.
+            let low = mesh.low_count > 0 && 2.0 * radius < low_below * center.distance(self.lod_eye);
             let mirrored = m.determinant() < 0.0;
-            let state = |pipeline: u8| pipeline << 2 | u8::from(material.double_sided) << 1 | u8::from(mirrored);
+            let state = |pipeline: u8| {
+                u8::from(!item.held) << 7
+                    | pipeline << 3
+                    | u8::from(low) << 2
+                    | u8::from(material.double_sided) << 1
+                    | u8::from(mirrored)
+            };
             let depth = camera.depth_key(center);
-            if visible && !self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
-                stats.rejected += 1;
+            if visible {
+                if self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
+                    stats.low_detail += u32::from(low);
+                } else {
+                    stats.rejected += 1;
+                }
             }
             if casts {
                 // Order does not matter for a depth-only pass.
@@ -440,7 +602,8 @@ impl Batcher {
                 light_index: 0,
                 light_weight: 0,
                 probe: [b.strength.clamp(0.0, 1.0).to_bits(), 0, 0, 0, 0, 0],
-                pad: [0; 2],
+                pose: 0,
+                skin_offset: 0,
             };
             blobs += 1;
         }
@@ -453,6 +616,33 @@ impl Batcher {
         stats.blobs = blobs as u32;
         stats
     }
+}
+
+/// When to use the coarse detail level.
+#[derive(Clone, Copy)]
+pub(crate) struct Lod {
+    /// Below this diameter on screen.
+    pub pixels: f32,
+    pub internal_height: u32,
+}
+
+/// Box around a skinned mesh in a pose: a vertex lies between its places in the boxes of its bones. `None` when
+/// the mesh is rigid or needs more bones than there are.
+fn animated_box(mesh: &Mesh, bones: &[SkinMatrix]) -> Option<(Vec3, Vec3)> {
+    let boxes = &mesh.skin.as_ref()?.boxes;
+    if boxes.len() > bones.len() {
+        return None;
+    }
+    let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for (b, rows) in boxes.iter().zip(bones) {
+        let Some((min, max)) = b else { continue };
+        let rows = rows.map(Vec4::from);
+        let (center, half) = ((*min + *max) * 0.5, (*max - *min) * 0.5);
+        let center = Vec3::from(rows.map(|r| r.dot(center.extend(1.0))));
+        let half = Vec3::from(rows.map(|r| r.truncate().abs().dot(half)));
+        (low, high) = (low.min(center - half), high.max(center + half));
+    }
+    Some((low, high))
 }
 
 #[cfg(test)]

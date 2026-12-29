@@ -15,11 +15,12 @@ layout(location = 2) in vec3 v_uv;
 layout(location = 3) in vec2 v_uv2;
 layout(location = 4) flat in uint v_instance;
 layout(location = 5) in vec3 v_haze;
+layout(location = 6) flat in uvec4 v_ids;
 
 layout(location = 0) out vec4 out_color;
 
 #define INST instances[v_instance]
-#define MAT materials[INST.material]
+#define MAT materials[v_ids.x]
 
 #ifdef CUSTOM_MATERIAL
 struct MaterialIn {
@@ -59,7 +60,7 @@ vec3 bend_normal(vec3 n, vec3 map, vec2 uv) {
 }
 
 vec3 baked_light(vec3 n, vec3 face_n) {
-    uint baked = INST.baked;
+    uint baked = v_ids.y;
     if (baked == 0u) {
         return mix(frame.ambient_ground.rgb, frame.ambient_sky.rgb, 0.5 * n.y + 0.5);
     }
@@ -189,13 +190,13 @@ void main() {
             vec3 sun = frame.sun_color * (frame.shadow_light == -1 ? shadow(face_n) : 1.0);
             add_light(lit, n, v, frame.sun_direction, sun, glossy, f0, rough);
         }
-        uint weights = INST.light_weight;
+        uint weights = v_ids.w;
         for (int i = 0; weights != 0u && i < 4; i++, weights >>= 8) {
             uint weight = weights & 0xFFu;
             if (weight == 0u) {
                 continue;
             }
-            int index = int((INST.light_index >> (8 * i)) & 0xFFu);
+            int index = int((v_ids.z >> (8 * i)) & 0xFFu);
             vec3 to = frame.lights[index].position - v_world;
             float d2 = dot(to, to);
             float x = d2 * frame.lights[index].inv_range2;
@@ -203,6 +204,9 @@ void main() {
                 continue;
             }
             vec3 l = to * inversesqrt(max(d2, 1e-6));
+            if (dot(n, l) <= 0.0) {
+                continue;
+            }
             // Inverse square, limited near the light, and pulled smoothly to 0 at the range.
             float fade = 1.0 - x * x;
             float power = fade * fade / (d2 + 0.05);

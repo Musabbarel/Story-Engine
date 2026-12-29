@@ -29,16 +29,16 @@ angine - engine command for agents
 USAGE
   angine run [--scene sample|stress|night [--features LIST]]
       Show a built-in scene in a window with a moving camera until it is closed or
-      Escape is pressed. Space stops the camera; in night, number keys switch
-      features. Prints the key list.
+      Escape is pressed. Space stops the camera; in night, number and letter
+      keys switch features. Prints the key list.
   angine run --headless --frames N [--screenshot out.png [--at FRAME]] [--json]
-             [--scene sample|stress|night [--features LIST]]
+             [--size WxH] [--scene sample|stress|night [--features LIST]]
       Render N frames without a window, with a fixed camera, and print the state as
       JSON (with or without --json). --screenshot writes frame FRAME (1 to N,
-      default N) as a 1280x720 PNG. LIST: all (default), none, or names such as
+      default N) as PNG, 1280x720 unless --size says otherwise. LIST: all (default), none, or names such as
       fog,sky,lights; a wrong name prints them all.
   angine bench --frames N [--warmup W] [--headless] [--json]
-               [--scene empty|stress|night]
+               [--size WxH] [--scene empty|stress|night]
       Open a window (--headless: none), skip W warm-up frames (default 60), measure
       N frames at 60 FPS, print frame/CPU/GPU times, draw counts and allocations.
       stress [--triangles T] [--draws D]: T triangles (default 100000) in D draw
@@ -65,8 +65,8 @@ enum Command {
     Help,
     Shader { source: PathBuf, out: PathBuf },
     View { scene: SceneKind },
-    Run { scene: SceneKind, frames: u32, screenshot: Option<PathBuf>, at: u32 },
-    Bench { frames: u32, warmup: u32, scene: SceneKind, headless: bool, json: bool },
+    Run { scene: SceneKind, frames: u32, size: (u32, u32), screenshot: Option<PathBuf>, at: u32 },
+    Bench { frames: u32, warmup: u32, scene: SceneKind, headless: bool, size: (u32, u32), json: bool },
     Explain { code: String, json: bool },
     Pack { input: PathBuf, out: PathBuf, bake: Option<check::Bake>, json: bool },
     Check { paths: Vec<PathBuf>, json: bool },
@@ -97,6 +97,15 @@ fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Res
     }
 }
 
+/// `1920x1080`
+fn parse_size(flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(u32, u32), AngineError> {
+    let v = value(flag, it, "WIDTHxHEIGHT")?;
+    let sides = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    sides
+        .filter(|&(w, h)| (1..=8192).contains(&w) && (1..=4320).contains(&h))
+        .ok_or_else(|| arg_err(error::BAD_VALUE, flag, format!("`{v}`"), "WIDTHxHEIGHT, at most 8192x4320"))
+}
+
 fn one_of<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, options: &[&str]) -> Result<&'a str, AngineError> {
     let v = value(flag, it, &options.join(" or "))?;
     if options.contains(&v) {
@@ -122,18 +131,19 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
         "help" | "--help" | "-h" => Ok(Command::Help),
         "run" => {
             let (mut frames, mut screenshot, mut at, mut headless) = (None, None, None, false);
-            let (mut scene, mut features) = ("sample", None);
+            let (mut scene, mut features, mut size) = ("sample", None, None);
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--headless" => headless = true,
                     "--frames" => frames = Some(parse_num(a, &mut it, 1)?),
                     "--screenshot" => screenshot = Some(PathBuf::from(value(a, &mut it, "a .png path")?)),
                     "--at" => at = Some(parse_num(a, &mut it, 1)?),
+                    "--size" => size = Some(parse_size(a, &mut it)?),
                     "--scene" => scene = one_of(a, &mut it, &["sample", "stress", "night"])?,
                     "--features" => features = Some(NightFeatures::parse(value(a, &mut it, "all, none or names")?)?),
                     "--json" => {}
                     _ => {
-                        let known = "--headless, --frames N, --screenshot PATH, --at FRAME, --scene sample|stress|night, --features LIST, --json";
+                        let known = "--headless, --frames N, --screenshot PATH, --at FRAME, --size WxH, --scene sample|stress|night, --features LIST, --json";
                         return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), known));
                     }
                 }
@@ -145,8 +155,8 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
                 _ => SceneKind::Sample,
             };
             if !headless {
-                if frames.is_some() || screenshot.is_some() || at.is_some() {
-                    let limit = "--headless with --frames, --screenshot or --at";
+                if frames.is_some() || screenshot.is_some() || at.is_some() || size.is_some() {
+                    let limit = "--headless with --frames, --size, --screenshot or --at";
                     return Err(arg_err(error::HEADLESS_REQUIRED, "run", "no --headless", limit));
                 }
                 return Ok(Command::View { scene });
@@ -159,23 +169,25 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
             if at > frames {
                 return Err(arg_err(error::BAD_VALUE, "--at", at.to_string(), format!("1 to --frames ({frames})")));
             }
-            Ok(Command::Run { scene, frames, screenshot, at })
+            Ok(Command::Run { scene, frames, size: size.unwrap_or(app::OUTPUT_SIZE), screenshot, at })
         }
         "bench" => {
             let (mut frames, mut warmup, mut headless, mut json) = (None, DEFAULT_WARMUP, false, false);
             let (mut scene, mut triangles, mut draws, mut features) = ("empty", None, None, None);
+            let mut size = app::OUTPUT_SIZE;
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--frames" => frames = Some(parse_num(a, &mut it, 1)?),
                     "--warmup" => warmup = parse_num(a, &mut it, 0)?,
                     "--headless" => headless = true,
+                    "--size" => size = parse_size(a, &mut it)?,
                     "--json" => json = true,
                     "--scene" => scene = one_of(a, &mut it, &["empty", "stress", "night"])?,
                     "--features" => features = Some(NightFeatures::parse(value(a, &mut it, "all, none or names")?)?),
                     "--triangles" => triangles = Some(parse_num(a, &mut it, 1)?),
                     "--draws" => draws = Some(parse_num(a, &mut it, 1)?),
                     _ => {
-                        let known = "--frames N, --warmup W, --scene empty|stress|night, --triangles T, --draws D, --features LIST, --headless, --json";
+                        let known = "--frames N, --warmup W, --size WxH, --scene empty|stress|night, --triangles T, --draws D, --features LIST, --headless, --json";
                         return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), known));
                     }
                 }
@@ -197,7 +209,7 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
             } else {
                 SceneKind::Empty
             };
-            Ok(Command::Bench { frames, warmup, scene, headless, json })
+            Ok(Command::Bench { frames, warmup, scene, headless, size, json })
         }
         "shader" => {
             let (mut source, mut out) = (None, None);
@@ -265,11 +277,11 @@ fn run(args: &[String], out: &mut impl Write) -> Result<(), AngineError> {
             say(&app::view_keys(scene));
             app::run_view(scene)?;
         }
-        Command::Run { scene, frames, screenshot, at } => {
-            say(&app::run_headless(RunOptions { scene, frames, screenshot, at })?.to_json());
+        Command::Run { scene, frames, size, screenshot, at } => {
+            say(&app::run_headless(RunOptions { scene, frames, size, screenshot, at })?.to_json());
         }
-        Command::Bench { frames, warmup, scene, headless, json } => {
-            let report = app::run_bench(BenchOptions { frames, warmup, scene, headless })?;
+        Command::Bench { frames, warmup, scene, headless, size, json } => {
+            let report = app::run_bench(BenchOptions { frames, warmup, scene, headless, size })?;
             let text = if json { report.to_json() } else { report.to_text() };
             say(text.trim_end());
         }
@@ -309,12 +321,20 @@ mod tests {
                 warmup: DEFAULT_WARMUP,
                 scene: SceneKind::Empty,
                 headless: false,
+                size: app::OUTPUT_SIZE,
                 json: true
             }
         );
         assert_eq!(
-            parse(&a(&["bench", "--warmup", "0", "--frames", "5"])).unwrap(),
-            Command::Bench { frames: 5, warmup: 0, scene: SceneKind::Empty, headless: false, json: false }
+            parse(&a(&["bench", "--warmup", "0", "--frames", "5", "--size", "1920x1080"])).unwrap(),
+            Command::Bench {
+                frames: 5,
+                warmup: 0,
+                scene: SceneKind::Empty,
+                headless: false,
+                size: (1920, 1080),
+                json: false
+            }
         );
         assert_eq!(
             parse(&a(&[
@@ -335,6 +355,7 @@ mod tests {
                 warmup: DEFAULT_WARMUP,
                 scene: SceneKind::Stress { triangles: 9, draws: 3 },
                 headless: true,
+                size: app::OUTPUT_SIZE,
                 json: false
             }
         );
@@ -342,13 +363,25 @@ mod tests {
 
     #[test]
     fn parses_run() {
-        let shot = |at| Command::Run { scene: SceneKind::Sample, frames: 9, screenshot: Some("o.png".into()), at };
+        let shot = |at| Command::Run {
+            scene: SceneKind::Sample,
+            frames: 9,
+            size: app::OUTPUT_SIZE,
+            screenshot: Some("o.png".into()),
+            at,
+        };
         let base = ["run", "--headless", "--frames", "9", "--screenshot", "o.png", "--at", "4"];
         assert_eq!(parse(&a(&base)).unwrap(), shot(4));
         assert_eq!(parse(&a(&base[..6])).unwrap(), shot(9));
         let night = ["run", "--headless", "--frames", "1", "--scene", "night"];
         let features = NightFeatures::ALL;
-        let expected = Command::Run { scene: SceneKind::Night { features }, frames: 1, screenshot: None, at: 1 };
+        let expected = Command::Run {
+            scene: SceneKind::Night { features },
+            frames: 1,
+            size: app::OUTPUT_SIZE,
+            screenshot: None,
+            at: 1,
+        };
         assert_eq!(parse(&a(&night)).unwrap(), expected);
         assert_eq!(code(parse(&a(&["run", "--headless", "--frames", "1", "--features", "fog"]))), "E0003");
         assert_eq!(parse(&a(&["run"])).unwrap(), Command::View { scene: SceneKind::Sample });
@@ -378,6 +411,10 @@ mod tests {
         assert_eq!(code(parse(&a(&["bench"]))), "E0003");
         assert_eq!(code(parse(&a(&["bench", "--frames", "0"]))), "E0004");
         assert_eq!(code(parse(&a(&["bench", "--frames", "x"]))), "E0004");
+        for size in ["1920", "0x5", "axb", "9000x9"] {
+            assert_eq!(code(parse(&a(&["bench", "--frames", "5", "--size", size]))), "E0004");
+        }
+        assert_eq!(code(parse(&a(&["run", "--size", "10x10"]))), "E0407");
         assert_eq!(code(parse(&a(&["explain"]))), "E0003");
     }
 

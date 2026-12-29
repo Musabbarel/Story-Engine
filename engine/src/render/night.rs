@@ -7,14 +7,21 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, Quat, UVec3, Vec2, Vec3};
 
+use crate::anim::{AnimEvent, LookAt, Palette, Player, Update};
 use crate::core::error::{self, AngineError};
+use crate::core::event::EventQueue;
+use crate::core::pool::WhenFull;
+use crate::particles::{Effect, Id, Particles};
+use crate::render::models::{self, Model, person_actions, person_skeleton, person_texel};
 use crate::render::scene::build_box_mesh;
 use crate::render::{
-    Baked, BlobShadow, Camera, CubemapHandle, Custom, CustomShader, DrawItem, DrawList, Environment, Flow, Fog, Light,
-    LightmapDesc, LightmapHandle, MAX_LIGHTS, MaterialDesc, MaterialHandle, MeshHandle, Moon, NormalMap, Probe,
-    ProbeGrid, Reflective, RenderConfig, Renderer, Shadow, Sky, SkyTextureHandle, Spot, Sun, Texture, TextureArrayDesc,
-    TextureData, Vertex, Wind, light_direction, rgb9e5,
+    Baked, BlobShadow, Bloom, Camera, CubemapHandle, Custom, CustomShader, DrawItem, DrawList, Environment, Flow, Fog,
+    Layers, Light, LightmapDesc, LightmapHandle, MAX_LIGHTS, MaterialDesc, MaterialHandle, MeshDesc, MeshHandle, Moon,
+    NormalMap, ParticleLayer, Probe, ProbeGrid, Reflective, RenderConfig, Renderer, Shadow, Sky, SkyTextureHandle,
+    Spot, Sun, Texture, TextureArrayDesc, TextureArrayHandle, TextureData, Vertex, Wind, coarse_indices,
+    light_direction, rgb9e5,
 };
+use crate::ui::{DEFAULT_FONT, Font, Ui};
 
 /// Set of switched-on features.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,12 +55,19 @@ features! {
     14 WIND "wind";
     15 CUSTOM "custom";
     16 RETRO "retro";
+    17 WALK "walk";
+    18 HELD "held";
+    19 LOD "lod";
+    20 PARTICLES "particles";
+    21 BLOOM "bloom";
+    22 TABLE "table";
+    23 UI "ui";
 }
 
 impl NightFeatures {
     pub const NONE: Self = Self(0);
     /// Everything but `retro`, which is a style and not part of the look we want.
-    pub const ALL: Self = Self(0xFFFF);
+    pub const ALL: Self = Self(0xFE_FFFF);
 
     /// `none`, `all`, or names separated by commas.
     pub fn parse(list: &str) -> Result<Self, AngineError> {
@@ -76,18 +90,25 @@ impl NightFeatures {
         self.0 & f.0 != 0
     }
 
-    /// Groups for the number keys of the live view: 1 to 9, then 0.
-    pub const KEYS: [(&str, Self); 10] = [
-        ("baked light", Self(LIGHTMAP.0 | PROBES.0)),
-        ("lamps", LIGHTS),
-        ("shadows", Self(SHADOW.0 | BLOBS.0)),
-        ("fog", FOG),
-        ("sky", Self(SKY.0 | SKY_TEXTURE.0 | MOON.0)),
-        ("glow", EMISSIVE),
-        ("normal maps", NORMAL),
-        ("reflections", REFLECT),
-        ("flow+wind+road shader", Self(FLOW.0 | WIND.0 | CUSTOM.0)),
-        ("PS1 wobble", RETRO),
+    /// Keys of the live view and what they switch.
+    pub const KEYS: [(char, &str, Self); 17] = [
+        ('1', "baked light", Self(LIGHTMAP.0 | PROBES.0)),
+        ('2', "lamps", LIGHTS),
+        ('3', "shadows", Self(SHADOW.0 | BLOBS.0)),
+        ('4', "fog", FOG),
+        ('5', "sky", Self(SKY.0 | SKY_TEXTURE.0 | MOON.0)),
+        ('6', "lit windows", EMISSIVE),
+        ('7', "normal maps", NORMAL),
+        ('8', "reflections", REFLECT),
+        ('9', "flow+wind+road shader", Self(FLOW.0 | WIND.0 | CUSTOM.0)),
+        ('0', "PS1 wobble", RETRO),
+        ('B', "bloom", BLOOM),
+        ('C', "color table", TABLE),
+        ('H', "hands in front", HELD),
+        ('L', "detail levels", LOD),
+        ('P', "particles", PARTICLES),
+        ('U', "UI", UI),
+        ('W', "walking people", WALK),
     ];
 
     /// Switches a group: off when all of it is on, else on.
@@ -112,6 +133,8 @@ impl std::fmt::Display for NightFeatures {
         }
     }
 }
+
+const HELD_FOV: f32 = 0.96;
 
 /// Street lamp of the fake bake.
 #[derive(Clone, Copy)]
@@ -192,7 +215,9 @@ enum C {
     Skin,
     Water,
     Noise,
-    Count,
+    /// Three sets of clothes.
+    Person,
+    Count = Self::Person as isize + 3,
 }
 
 /// Layers of the data array.
@@ -272,6 +297,8 @@ fn color_texel(layer: usize, x: u32, y: u32) -> [f32; 4] {
     } else if is(C::Water) {
         let ripple = noise(uv * Vec2::new(8.0, 16.0) + noise(uv * 4.0, 4) * 2.0, 16);
         tint([0.20, 0.27, 0.33], 0.5 + ripple * 0.9)
+    } else if layer >= C::Person as usize {
+        person_texel(layer - C::Person as usize, x, y)
     } else {
         gray(soft)
     }
@@ -524,18 +551,31 @@ pub struct NightScene {
     to_view: Mat4,
     env: Environment,
     statics: Vec<DrawItem>,
-    /// Material and mesh of the moving parts.
-    people: Vec<[(MeshHandle, MaterialHandle); 2]>,
-    car: Vec<(MeshHandle, MaterialHandle, Mat4)>,
-    hands: Vec<(MeshHandle, MaterialHandle, Mat4)>,
+    people: Vec<Person>,
+    /// Mesh, material and place of the parts.
+    car: Vec<Part>,
+    hands: Vec<Part>,
     probes: Vec<Probe>,
+    events: EventQueue<AnimEvent>,
+    particles: Particles<'static>,
+    smoke: Option<Id<'static>>,
+    sprites: TextureArrayHandle,
+    /// Built for one output size.
+    ui: Option<((u32, u32), Ui<'static>)>,
+}
+
+struct Person {
+    mesh: MeshHandle,
+    material: MaterialHandle,
+    player: Player,
+    palette: Palette,
 }
 
 struct Builder<'a> {
     r: &'a mut Renderer,
     f: NightFeatures,
-    colors: crate::render::TextureArrayHandle,
-    data: crate::render::TextureArrayHandle,
+    colors: TextureArrayHandle,
+    data: TextureArrayHandle,
     bake: Bake,
     probes: Vec<Probe>,
     items: Vec<DrawItem>,
@@ -570,8 +610,15 @@ impl Builder<'_> {
         self.f.has(REFLECT).then_some(Reflective { metallic, roughness })
     }
 
-    fn mesh(&mut self, data: &MeshData) -> Result<MeshHandle, AngineError> {
-        self.r.create_mesh(&data.0, &data.1)
+    fn mesh(&mut self, (vertices, indices): &MeshData) -> Result<MeshHandle, AngineError> {
+        let low = if self.f.has(LOD) { coarse_indices(vertices, indices) } else { Vec::new() };
+        self.r.create_mesh_with(&MeshDesc { vertices, indices, low_indices: &low, skin: &[] })
+    }
+
+    /// Rigid part of the car or the hands. No coarse level: the parts touch, and lamps would sink into the body.
+    fn part(&mut self, m: Model, desc: MaterialDesc, at: Mat4) -> Result<Part, AngineError> {
+        self.triangles += m.triangles();
+        Ok((self.r.create_mesh(&m.vertices, &m.indices)?, self.material(desc)?, at))
     }
 
     /// Object lit by the lightmap.
@@ -627,6 +674,8 @@ impl NightScene {
     }
 
     pub fn build(r: &mut Renderer, f: NightFeatures) -> Result<Self, AngineError> {
+        r.post.bloom = f.has(BLOOM).then(Bloom::default);
+        r.post.color_table = if f.has(TABLE) { Some(r.create_color_table(evening)?) } else { None };
         let array = |r: &mut Renderer, layers: usize, srgb, rgba8: Vec<u8>| {
             let desc = TextureArrayDesc {
                 width: TEX,
@@ -653,7 +702,7 @@ impl NightScene {
         build_houses(&mut b)?;
         build_props(&mut b)?;
         let (people, car, hands) = build_moving(&mut b)?;
-        fill_with_snow_heaps(&mut b)?;
+        fill_with_snow_heaps(&mut b, people.len() + car.len() + hands.len())?;
 
         let camera = Camera::perspective(
             Vec3::new(-0.9, 1.65, 5.6),
@@ -663,22 +712,85 @@ impl NightScene {
             b.r.aspect(),
             0.08,
             160.0,
-        );
+        )
+        .with_held_fov(HELD_FOV);
         let Builder { r, bake, probes, items, .. } = b;
         let env = environment(r, f, &bake)?;
         let to_view = view_of(&camera);
-        Ok(Self { features: f, camera, to_view, env, statics: items, people, car, hands, probes })
+        let pixels = texture_bytes(4, sprite_texel);
+        let sprites = r.create_texture_array(&TextureArrayDesc {
+            width: TEX,
+            height: TEX,
+            data: TextureData::Rgba8 { layers: 4, pixels: &pixels, generate_mips: true },
+            srgb: true,
+        })?;
+        let mut particles = Particles::default();
+        let mut smoke = None;
+        if f.has(PARTICLES) {
+            let [snow, chimney, cigarette] = effects();
+            particles.start(snow, camera.eye, 1);
+            for i in [1, 2, 3] {
+                let (side, z) = house_place(i);
+                let top = 9.0 + (i % 3) as f32 * 2.5 + 2.0;
+                particles.start(chimney, Vec3::new(side * 13.0 + 1.5, top, z + 2.0), i as u64);
+            }
+            smoke = particles.start(cigarette, Vec3::ZERO, 9);
+        }
+        Ok(Self {
+            features: f,
+            camera,
+            to_view,
+            env,
+            statics: items,
+            people,
+            car,
+            hands,
+            probes,
+            events: EventQueue::new(16, WhenFull::Reject),
+            particles,
+            smoke,
+            sprites,
+            ui: None,
+        })
     }
 
     /// Camera of the live view: a long loop through the street around its middle.
     pub fn orbit(&self, angle: f32, aspect: f32) -> Camera {
         let eye = Vec3::new(angle.sin() * 2.9, 2.4, -14.0 + angle.cos() * 17.0);
         Camera::perspective(eye, Vec3::new(0.0, 2.0, -14.0), Vec3::Y, 62f32.to_radians(), aspect, 0.08, 160.0)
+            .with_held_fov(HELD_FOV)
     }
 
-    /// Fills the draw list and returns the lighting for `time` in seconds. The hands stay in front of
-    /// `camera`. Does not allocate.
-    pub fn populate(&self, time: f32, camera: &Camera, draws: &mut DrawList) -> Result<Environment, AngineError> {
+    /// Call before `populate` with the output size of the frame. Loads the font when the size is new.
+    pub fn prepare_ui(&mut self, r: &mut Renderer, size: (u32, u32)) -> Result<(), AngineError> {
+        if !self.features.has(UI) || size.0 == 0 || size.1 == 0 || self.ui.as_ref().is_some_and(|u| u.0 == size) {
+            return Ok(());
+        }
+        let ui = Ui::new(Font::load(DEFAULT_FONT, size.1, false)?, size.0, 1024);
+        r.set_ui_textures(&ui.font, &[])?;
+        self.ui = Some((size, ui));
+        Ok(())
+    }
+
+    /// Hands `draw` the UI and the particles of this frame. Does not allocate.
+    pub fn with_layers<T>(&mut self, camera: &Camera, draw: impl FnOnce(&Layers<'_>) -> T) -> T {
+        let ui = self.ui.as_mut().map(|(_, ui)| {
+            ui.clear();
+            ui.crosshair();
+            ui.prompt("[E]  Kibriti söndür", 0.35);
+            ui.subtitle(Some("Nöbetçi"), ["Işığı söndür, Çağrı.", "Öğleden sonra görüşürüz."]);
+            ui.keys("Tuşlar", &[("Eğil", "Ctrl"), ("Fener", "F"), ("Günlük", "Tab")]);
+            &*ui
+        });
+        let batches = self.particles.pack(camera, 1.0);
+        let any = !batches.alpha.is_empty() || !batches.additive.is_empty();
+        let particles = any.then_some(ParticleLayer { batches: &batches, sprites: self.sprites });
+        draw(&Layers { ui, particles })
+    }
+
+    /// Fills the draw list and returns the lighting for `time` in seconds, one 60 Hz step after the last call. The
+    /// hands stay in front of `camera`. Does not allocate.
+    pub fn populate(&mut self, time: f32, camera: &Camera, draws: &mut DrawList) -> Result<Environment, AngineError> {
         let f = self.features;
         draws.clear();
         for item in &self.statics {
@@ -690,20 +802,35 @@ impl NightScene {
         let flicker = (time * 13.0).sin() + (time * 7.3).sin() > 0.6;
         env.lightmap_intensity[1] = if flicker { 0.35 } else { 1.0 };
 
-        for (i, parts) in self.people.iter().enumerate() {
-            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let stroll = (time * 0.25 + i as f32).sin() * 0.8;
-            let feet = Vec3::new(side * (1.5 + 0.4 * (i % 3) as f32), 0.02, -1.6 - i as f32 * 3.1 + stroll);
-            let baked = baked_probe(f, &self.probes, feet + Vec3::Y);
-            let turn = Quat::from_rotation_y(side * 0.9 + i as f32);
-            for (&(mesh, material), up) in parts.iter().zip([0.78, 1.62]) {
-                let transform = Mat4::from_rotation_translation(turn, feet + Vec3::Y * up);
-                draws.push(DrawItem { baked, casts_shadow: true, ..DrawItem::new(mesh, material, transform) })?;
+        let mut hand = None;
+        for (i, p) in self.people.iter_mut().enumerate() {
+            let (feet, yaw) = person_place(i, time);
+            let world = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), feet);
+            let mut pose = None;
+            if f.has(WALK) {
+                if let Some(look) = &mut p.player.look {
+                    let head = feet + Vec3::Y * 1.62;
+                    look.direction = world.inverse().transform_vector3(camera.eye - head);
+                }
+                p.player.step(Update::Full, &mut self.events);
+                p.player.render(1.0, &mut p.palette);
+                pose = Some(draws.push_pose(&p.palette)?);
+                if i == 0 {
+                    let socket = person_skeleton().socket("hand_r").expect("the skeleton has it");
+                    hand = Some(p.palette.socket_world(world, socket).w_axis.truncate());
+                }
             }
+            let baked = baked_probe(f, &self.probes, feet + Vec3::Y);
+            let item = DrawItem::new(p.mesh, p.material, world);
+            draws.push(DrawItem { baked, casts_shadow: true, pose, ..item })?;
             if f.has(BLOBS) {
                 draws.push_blob(BlobShadow { position: feet, normal: Vec3::Y, radius: 0.55, strength: 0.6 })?;
             }
         }
+        if let Some(smoke) = self.smoke {
+            self.particles.follow(smoke, hand.unwrap_or(Vec3::new(-1.2, 0.8, -1.6)));
+        }
+        self.particles.step(camera);
 
         let car_at = Vec3::new(1.55, 0.0, -21.0 + (time * 0.3).sin());
         let car = Mat4::from_translation(car_at);
@@ -720,7 +847,7 @@ impl NightScene {
         let baked = baked_probe(f, &self.probes, hands.transform_point3(FLAME));
         for &(mesh, material, transform) in &self.hands {
             let transform = hands * transform;
-            draws.push(DrawItem { baked, ..DrawItem::new(mesh, material, transform) })?;
+            draws.push(DrawItem { baked, held: f.has(HELD), ..DrawItem::new(mesh, material, transform) })?;
         }
         if f.has(LIGHTS) {
             for (light, x) in env.lights[1..3].iter_mut().zip([-0.6, 0.6]) {
@@ -788,7 +915,7 @@ fn environment(r: &mut Renderer, f: NightFeatures, bake: &Bake) -> Result<Enviro
         horizon,
         texture,
         stars: 0.5,
-        moon: Some(Moon { direction: MOON_DIRECTION, color: Vec3::new(0.75, 0.78, 0.82), radius: 0.032 }),
+        moon: Some(Moon { direction: MOON_DIRECTION, color: Vec3::new(0.75, 0.78, 0.82), radius: 0.012 }),
     });
     let reflection: Option<CubemapHandle> =
         if f.has(REFLECT) { Some(street_cubemap(r, zenith, horizon)?) } else { None };
@@ -1022,104 +1149,162 @@ fn build_props(b: &mut Builder<'_>) -> Result<(), AngineError> {
     b.mapped(&water, stream, Mat4::IDENTITY, (4, 64))
 }
 
-type Moving = (
-    Vec<[(MeshHandle, MaterialHandle); 2]>,
-    Vec<(MeshHandle, MaterialHandle, Mat4)>,
-    Vec<(MeshHandle, MaterialHandle, Mat4)>,
-);
+type Part = (MeshHandle, MaterialHandle, Mat4);
+
+/// Feet and turn of a person: even ones stand on the left, odd ones walk up and down on the right.
+fn person_place(i: usize, time: f32) -> (Vec3, f32) {
+    let along = -1.6 - i as f32 * 3.1;
+    if i.is_multiple_of(2) {
+        return (Vec3::new(-1.5 - 0.3 * (i % 3) as f32, 0.02, along), PI - 0.45 + 0.7 * (i / 2) as f32);
+    }
+    const LENGTH: f32 = 9.0;
+    let way = (time * PACE / LENGTH + i as f32 * 0.29).rem_euclid(2.0);
+    let there = if way < 1.0 { way } else { 2.0 - way };
+    // Turns around during the last and first 0.4 m.
+    let turn = |from_end: f32| (0.5 + from_end * LENGTH / 0.8).clamp(0.0, 1.0);
+    let back = if way < 0.5 { 1.0 - turn(way) } else { turn(way - 1.0) };
+    let back = if way > 1.5 { turn(2.0 - way) } else { back };
+    (Vec3::new(1.5 + 0.4 * (i % 3) as f32, 0.02, along + 4.0 - LENGTH * there), PI * back)
+}
+
+/// Meters per second of the walkers.
+const PACE: f32 = 1.15;
+
+/// People, car, hands.
+type Moving = (Vec<Person>, Vec<Part>, Vec<Part>);
 
 fn build_moving(b: &mut Builder<'_>) -> Result<Moving, AngineError> {
-    let coat = tube(10, 6, 0.30, 0.17, 1.45, 0.0);
-    let coat =
-        (coat.0.into_iter().map(|v| Vertex { pos: [v.pos[0], v.pos[1] - 0.76, v.pos[2]], ..v }).collect(), coat.1);
-    let head = ellipsoid(10, 8, Vec3::new(0.13, 0.17, 0.14));
-    let (coat_mesh, head_mesh) = (b.mesh(&coat)?, b.mesh(&head)?);
+    let body = models::person();
+    let low = if b.f.has(LOD) { coarse_indices(&body.vertices, &body.indices) } else { Vec::new() };
+    let desc = MeshDesc { vertices: &body.vertices, indices: &body.indices, low_indices: &low, skin: &body.skin };
+    let mesh = b.r.create_mesh_with(&desc)?;
     let mut people = Vec::new();
     for i in 0..6 {
-        let base_color = [[0.5, 0.45, 0.4], [0.35, 0.2, 0.2], [0.3, 0.36, 0.45]][i % 3];
-        let cloth = MaterialDesc { texture: Some(b.color(C::Cloth)), base_color, ..MaterialDesc::default() };
-        let skin = MaterialDesc { texture: Some(b.color(C::Skin)), ..MaterialDesc::default() };
-        people.push([(coat_mesh, b.material(cloth)?), (head_mesh, b.material(skin)?)]);
-        b.triangles += (coat.1.len() + head.1.len()) as u32 / 3;
+        let texture = Some(Texture { array: b.colors, layer: C::Person as u32 + i % 3 });
+        let material = b.material(MaterialDesc { texture, ..MaterialDesc::default() })?;
+        b.triangles += body.triangles();
+        let name = if i % 2 == 0 { "idle" } else { "walk" };
+        let mut player = Player::new(i, person_actions().action(name).expect("built in"));
+        player.seek(f64::from(i) * 0.37);
+        if i % 2 == 1 {
+            player.set_speed(models::walk_speed(PACE));
+        } else {
+            let bone = |name| person_skeleton().bone(name).expect("built in");
+            player.look = Some(LookAt {
+                neck: bone("neck"),
+                head: bone("head"),
+                direction: Vec3::NEG_Z,
+                yaw_limit: 1.1,
+                pitch_limit: 0.5,
+                response: 4.0,
+            });
+        }
+        people.push(Person { mesh, material, player, palette: Palette::default() });
     }
 
-    let paint =
-        MaterialDesc { base_color: [0.30, 0.05, 0.04], reflective: b.reflective(0.0, 0.25), ..MaterialDesc::default() };
-    let glass =
-        MaterialDesc { base_color: [0.03, 0.04, 0.05], reflective: b.reflective(0.0, 0.08), ..MaterialDesc::default() };
-    let rubber = MaterialDesc { base_color: [0.03; 3], ..MaterialDesc::default() };
-    let bulb = if b.f.has(EMISSIVE) { [7.0, 6.4, 5.0] } else { [0.0; 3] };
-    let lamp = MaterialDesc { base_color: [0.6; 3], emissive: bulb, ..MaterialDesc::default() };
-    let boxed = |x, y, z| build_box_mesh(Vec3::new(x, y, z), Vec2::ONE);
-    let wheel = ellipsoid(10, 6, Vec3::new(0.12, 0.31, 0.31));
-    let mut car = Vec::new();
+    let plain = MaterialDesc::default();
+    let paint = MaterialDesc { base_color: [0.30, 0.05, 0.04], reflective: b.reflective(0.0, 0.25), ..plain };
+    let glass = MaterialDesc { base_color: [0.03, 0.04, 0.05], reflective: b.reflective(0.0, 0.08), ..plain };
+    let rubber = MaterialDesc { base_color: [0.03; 3], ..plain };
+    let chrome = MaterialDesc { base_color: [0.42, 0.43, 0.45], reflective: b.reflective(0.8, 0.3), ..plain };
+    let on = |color: [f32; 3]| if b.f.has(EMISSIVE) { color } else { [0.0; 3] };
+    let head = MaterialDesc { base_color: [0.6; 3], emissive: on([7.0, 6.4, 5.0]), ..plain };
+    let tail = MaterialDesc { base_color: [0.4, 0.02, 0.02], emissive: on([1.4, 0.06, 0.04]), ..plain };
+    let model = models::car();
     let parts = [
-        (boxed(0.80, 0.30, 2.1), paint, vec![Vec3::new(0.0, 0.62, 0.0)]),
-        (boxed(0.66, 0.26, 1.0), glass, vec![Vec3::new(0.0, 1.16, -0.15)]),
-        (boxed(0.13, 0.10, 0.03), lamp, vec![Vec3::new(-0.6, 0.66, 2.12), Vec3::new(0.6, 0.66, 2.12)]),
-        (
-            wheel,
-            rubber,
-            [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
-                .map(|(x, z)| Vec3::new(x * 0.76, 0.31, z * 1.35))
-                .to_vec(),
-        ),
+        (model.paint, paint),
+        (model.glass, glass),
+        (model.rubber, rubber),
+        (model.metal, chrome),
+        (model.head_lamps, head),
+        (model.tail_lamps, tail),
     ];
-    for (data, desc, places) in parts {
-        let mesh = b.mesh(&data)?;
-        for place in places {
-            car.push((mesh, b.material(desc)?, Mat4::from_translation(place)));
-            b.triangles += data.1.len() as u32 / 3;
-        }
-    }
+    let car = parts.into_iter().map(|(m, desc)| b.part(m, desc, Mat4::IDENTITY)).collect::<Result<_, _>>()?;
 
-    let skin = MaterialDesc { texture: Some(b.color(C::Skin)), ..MaterialDesc::default() };
-    let sleeve =
-        MaterialDesc { texture: Some(b.color(C::Cloth)), base_color: [0.35, 0.33, 0.3], ..MaterialDesc::default() };
-    let wood = MaterialDesc { base_color: [0.6, 0.45, 0.28], ..MaterialDesc::default() };
+    let skin = MaterialDesc { texture: Some(b.color(C::Skin)), ..plain };
+    let cloth = MaterialDesc { texture: Some(b.color(C::Cloth)), base_color: [0.35, 0.33, 0.3], ..plain };
+    let wood = MaterialDesc { base_color: [0.6, 0.45, 0.28], ..plain };
     let flame_color = if b.f.has(EMISSIVE) { [9.0, 4.2, 1.0] } else { [0.0; 3] };
-    let flame = MaterialDesc { emissive: flame_color, unlit: true, base_color: [0.0; 3], ..MaterialDesc::default() };
-    let mut hands = Vec::new();
-    // Each hand: palm, fingers curled around the flame, thumb, sleeve.
-    for side in [-1.0f32, 1.0] {
-        let palm_at = Vec3::new(FLAME.x + side * 0.055, FLAME.y - 0.075, FLAME.z + 0.02);
-        let turn = Quat::from_rotation_z(-side * 0.35) * Quat::from_rotation_x(-0.35);
-        let palm = Mat4::from_rotation_translation(turn, palm_at);
-        let data = ellipsoid(10, 8, Vec3::new(0.022, 0.055, 0.042));
-        let mesh = b.mesh(&data)?;
-        hands.push((mesh, b.material(skin)?, palm));
-        b.triangles += data.1.len() as u32 / 3;
-        let finger = ellipsoid(8, 6, Vec3::new(0.0105, 0.036, 0.011));
-        let finger_mesh = b.mesh(&finger)?;
-        for i in 0..5 {
-            let thumb = i == 4;
-            let (up, forward) =
-                if thumb { (0.02, 0.045) } else { (0.062 - i as f32 * 0.004, 0.025 - i as f32 * 0.021) };
-            let bend = Quat::from_rotation_z(side * if thumb { 0.9 } else { 0.55 });
-            let local = Mat4::from_rotation_translation(bend, Vec3::new(-side * 0.012, up, forward));
-            hands.push((finger_mesh, b.material(skin)?, palm * local));
-            b.triangles += finger.1.len() as u32 / 3;
-        }
-        let arm = tube(10, 4, 0.05, 0.036, 0.26, 0.0);
-        let arm_mesh = b.mesh(&arm)?;
-        let local = Mat4::from_rotation_translation(Quat::from_rotation_x(-0.75), Vec3::new(side * 0.01, -0.225, 0.17));
-        hands.push((arm_mesh, b.material(sleeve)?, palm * local));
-        b.triangles += arm.1.len() as u32 / 3;
-    }
-    for (data, desc, at) in [
-        (boxed(0.0018, 0.022, 0.0018), wood, FLAME - Vec3::Y * 0.028),
-        (ellipsoid(8, 6, Vec3::new(0.0055, 0.015, 0.0055)), flame, FLAME + Vec3::Y * 0.006),
-    ] {
-        let mesh = b.mesh(&data)?;
-        hands.push((mesh, b.material(desc)?, Mat4::from_translation(at)));
-        b.triangles += data.1.len() as u32 / 3;
-    }
+    let flame = MaterialDesc { emissive: flame_color, unlit: true, base_color: [0.0; 3], ..plain };
+    // The right hand holds the match between thumb and index finger, the left one keeps the wind off.
+    let (right, held) = models::hand(1.0, [0.50, 0.75, 0.90, 1.0], 0.92);
+    let turn = Quat::from_rotation_z(0.55) * Quat::from_rotation_x(-0.25) * Quat::from_rotation_y(0.35);
+    let grip = FLAME - Vec3::Y * 0.040;
+    let right_at = Mat4::from_rotation_translation(turn, grip - turn * held);
+    let (left, ..) = models::hand(-1.0, [0.26, 0.28, 0.30, 0.34], 0.0);
+    let turn = Quat::from_rotation_z(-0.12) * Quat::from_rotation_y(-1.15) * Quat::from_rotation_x(-0.12);
+    let left_at = Mat4::from_rotation_translation(turn, FLAME + Vec3::new(-0.090, -0.115, -0.015));
+    let boxed = |half: Vec3| {
+        let (vertices, indices) = build_box_mesh(half, Vec2::ONE);
+        Model { vertices, indices, skin: Vec::new() }
+    };
+    let (vertices, indices) = ellipsoid(8, 6, Vec3::new(0.0055, 0.015, 0.0055));
+    let drop = Model { vertices, indices, skin: Vec::new() };
+    let hands = [
+        (right, skin, right_at),
+        (models::sleeve(), cloth, right_at),
+        (left, skin, left_at),
+        (models::sleeve(), cloth, left_at),
+        (boxed(Vec3::new(0.0014, 0.026, 0.0014)), wood, Mat4::from_translation(FLAME - Vec3::Y * 0.030)),
+        (drop, flame, Mat4::from_translation(FLAME + Vec3::Y * 0.006)),
+    ];
+    let hands = hands.into_iter().map(|(m, desc, at)| b.part(m, desc, at)).collect::<Result<_, _>>()?;
     Ok((people, car, hands))
 }
 
+/// Snowfall, chimney smoke, cigarette smoke. Dim, because nothing lights particles.
+fn effects() -> [&'static Effect; 3] {
+    static EFFECTS: std::sync::OnceLock<[Effect; 3]> = std::sync::OnceLock::new();
+    let load = |name: &str, text: &str| Effect::parse(name, text).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let all = EFFECTS.get_or_init(|| {
+        [
+            load(
+                "snow",
+                "(emission: Burst(900), shape: Weather((8.,5.,8.)), direction: (0.,-1.,0.), life: (6.,10.),
+                  speed: (0.6,1.4), curl: 0.45, wind: (0.07,0.,0.), layer: 1, priority: 0, fade: (6.,11.),
+                  size: [(0.,0.035)], colour: [(0.,(0.42,0.40,0.42,0.8))])",
+            ),
+            load(
+                "chimney",
+                "(emission: Rate(22), shape: Box((0.2,0.04,0.2)), life: (3.,5.), speed: (0.6,1.1), gravity: 0.2,
+                  drag: 0.45, wind: (0.65,0.,0.), curl: 0.65, radius: 8., rotation: (0.,6.28), spin: (-1.,1.),
+                  size: [(0.,0.5),(0.3,1.2),(1.,3.0)],
+                  colour: [(0.,(0.05,0.05,0.07,0.45)),(0.5,(0.05,0.055,0.08,0.22)),(1.,(0.05,0.055,0.08,0.))])",
+            ),
+            load(
+                "cigarette",
+                "(emission: Rate(40), shape: Cone(0.09), life: (1.6,2.6), speed: (0.22,0.29), gravity: 0.11,
+                  drag: 0.48, wind: (0.055,0.,0.), curl: 0.48, rotation: (0.,6.28), spin: (-1.4,1.4),
+                  size: [(0.,0.02),(0.24,0.07),(0.64,0.18),(1.,0.32)],
+                  colour: [(0.,(0.30,0.25,0.22,0.5)),(0.3,(0.25,0.22,0.20,0.2)),(1.,(0.2,0.2,0.2,0.))])",
+            ),
+        ]
+    });
+    all.each_ref()
+}
+
+/// Layers of the particle sprites: soft puff, round point, rain streak, fragment.
+fn sprite_texel(layer: usize, x: u32, y: u32) -> [f32; 4] {
+    let p = (Vec2::new(x as f32, y as f32) + 0.5) / TEX as f32 * 2.0 - 1.0;
+    let round = (1.0 - p.length_squared()).max(0.0);
+    let alpha = match layer {
+        0 => round * round * (0.55 + 0.75 * noise(p * 3.0 + 8.0, 16)),
+        1 => round.sqrt(),
+        2 => (1.0 - p.x.abs() * 12.0).max(0.0) * (1.0 - p.y.abs()),
+        _ => f32::from(p.x.abs() < 0.8 && p.y.abs() < 0.55 && p.x + p.y < 0.85),
+    };
+    [1.0, 1.0, 1.0, alpha]
+}
+
+/// Color grading: cold shadows, warm lights, a little more contrast.
+fn evening(c: Vec3) -> Vec3 {
+    let light = c.dot(Vec3::new(0.3, 0.6, 0.1));
+    let curve = c + (c * c * (3.0 - 2.0 * c) - c) * 0.35;
+    curve * Vec3::new(0.86, 0.97, 1.16).lerp(Vec3::new(1.05, 1.0, 0.90), light.sqrt())
+}
+
 /// Heaps of shovelled snow bring the scene to exactly `DRAWS` items and `TRIANGLES` triangles.
-fn fill_with_snow_heaps(b: &mut Builder<'_>) -> Result<(), AngineError> {
-    let moving = 6 * 2 + 8 + 16;
+fn fill_with_snow_heaps(b: &mut Builder<'_>, moving: usize) -> Result<(), AngineError> {
     let count = (NightScene::DRAWS - moving - b.items.len()) as u32;
     let left = NightScene::TRIANGLES - b.triangles;
     let drift = MaterialDesc {
@@ -1161,7 +1346,7 @@ mod tests {
     #[test]
     fn feature_names_parse() {
         assert_eq!(NightFeatures::parse("none").unwrap(), NightFeatures::NONE);
-        assert_eq!(NightFeatures::parse("all,retro").unwrap(), NightFeatures(0x1FFFF));
+        assert_eq!(NightFeatures::parse("all,retro").unwrap(), NightFeatures(0xFF_FFFF));
         assert_eq!(NightFeatures::parse("fog,sky").unwrap(), NightFeatures(FOG.0 | SKY.0));
         assert_eq!(NightFeatures::parse("fog,dog").unwrap_err().info.code, "E0004");
     }

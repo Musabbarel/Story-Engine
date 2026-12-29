@@ -7,9 +7,14 @@ mod alloc;
 mod bindings;
 mod context;
 mod custom;
+mod grade;
+mod level;
 mod light;
+mod lod;
 mod material;
+pub mod models;
 pub mod night;
+mod overlay;
 mod pass;
 mod pipeline;
 mod resource;
@@ -20,38 +25,50 @@ mod swapchain;
 use std::path::{Path, PathBuf};
 
 use ash::vk;
+use glam::Vec3;
 use serde::Serialize;
 use winit::window::Window;
 
 use crate::core::error::{self, AngineError, VkCtx};
 use crate::core::measure::{Scope, Scopes};
+use crate::particles::{self, Batches, Instance};
+use crate::ui;
 
 pub use context::validation_messages;
 pub use custom::{CustomShader, MAX_CUSTOM_SHADERS, MAX_TEXTURE_READS};
+pub use level::Level;
 pub use light::{
     Environment, Fog, LIGHTS_PER_OBJECT, Light, MAX_LIGHTS, Moon, Probe, ProbeGrid, Shadow, Sky, Spot, Sun,
     light_direction, rgb9e5,
 };
+pub use lod::coarse_indices;
 pub use material::{Custom, CustomShaderId, Flow, Material, MaterialDesc, NormalMap, Reflective, Texture, Wind};
 pub use pass::{UpscaleRect, upscale_rect};
 pub use resource::{
-    BlockFormat, Cubemap, CubemapHandle, Lightmap, LightmapDesc, LightmapHandle, MaterialHandle, Mesh, MeshHandle,
-    SkyTexture, SkyTextureHandle, TextureArray, TextureArrayDesc, TextureArrayHandle, TextureData, Vertex,
+    BlockFormat, ColorTable, ColorTableHandle, Cubemap, CubemapHandle, Lightmap, LightmapDesc, LightmapHandle,
+    MaterialHandle, Mesh, MeshDesc, MeshHandle, SkinVertex, SkyTexture, SkyTextureHandle, TextureArray,
+    TextureArrayDesc, TextureArrayHandle, TextureData, Vertex,
 };
-pub use submit::{Baked, BlobShadow, Camera, DrawItem, DrawList, FrameStats};
+pub use submit::{Baked, BlobShadow, Camera, DrawItem, DrawList, FrameStats, MAX_POSES, PoseId};
 
 use alloc::{GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, Staging};
 use bindings::{SceneBindings, SlotBuffers};
 use context::VkContext;
+use grade::Grade;
+use level::Levels;
 use light::{FrameUniform, shadow_view};
 use material::FORWARD_VARIANTS;
+use overlay::UiPass;
 use pass::{FrameRecord, InternalTargets, queries_per_frame, shadow_map};
 use pipeline::{Formats, Pipelines};
 use resource::ResourceStore;
-use submit::Batcher;
+use submit::{Batcher, Lod};
 use swapchain::WindowSwapchain;
 
 const FRAMES_IN_FLIGHT: usize = 2;
+const PARTICLE_BYTES: usize = particles::CAPACITY * size_of::<Instance>();
+// What shaders/particle.vert reads, and a size that keeps the second slot aligned.
+const _: () = assert!(size_of::<Instance>() == 28 && PARTICLE_BYTES.is_multiple_of(256));
 const HEADLESS_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,6 +77,22 @@ pub enum Outcome {
     Presented,
     /// Nothing was drawn: swapchain was stale or the size was zero.
     Skipped,
+}
+
+/// Optional parts of a frame.
+#[derive(Clone, Copy, Default)]
+pub struct Layers<'a> {
+    /// Drawn at output resolution over everything. Needs `Renderer::set_ui_textures` once.
+    pub ui: Option<&'a ui::Ui<'a>>,
+    pub particles: Option<ParticleLayer<'a>>,
+}
+
+/// Particles over the 3D scene, under the UI. They glow by themselves: lamps do not light them.
+#[derive(Clone, Copy)]
+pub struct ParticleLayer<'a> {
+    pub batches: &'a Batches<'a>,
+    /// `particles::Instance::layer` picks the layer.
+    pub sprites: TextureArrayHandle,
 }
 
 /// GPU time of one finished frame.
@@ -71,9 +104,10 @@ pub struct GpuTimes {
     pub forward_ms: f64,
     /// Per custom shader, in the order of `RenderConfig::custom_shaders`.
     pub custom_ms: [f64; MAX_CUSTOM_SHADERS],
-    /// Sky and blob shadows.
+    /// Sky, blob shadows and particles.
     pub sky_ms: f64,
     pub post_ms: f64,
+    pub ui_ms: f64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -92,11 +126,28 @@ pub struct PostSettings {
     pub color_levels: u32,
     /// 0 = banding, 1 = full ordered dither.
     pub dither: f32,
+    /// Glow around bright spots. `None` costs nothing.
+    pub bloom: Option<Bloom>,
+    /// Color grading, from `Renderer::create_color_table`. `None` costs nothing.
+    pub color_table: Option<ColorTableHandle>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Bloom {
+    /// Brightness after `exposure` from which on a surface glows. White paper in good light is about 1.
+    pub threshold: f32,
+    pub intensity: f32,
+}
+
+impl Default for Bloom {
+    fn default() -> Self {
+        Self { threshold: 1.0, intensity: 0.35 }
+    }
 }
 
 impl Default for PostSettings {
     fn default() -> Self {
-        Self { exposure: 1.0, color_levels: 32, dither: 1.0 }
+        Self { exposure: 1.0, color_levels: 32, dither: 1.0, bloom: None, color_table: None }
     }
 }
 
@@ -115,12 +166,18 @@ pub struct RenderConfig {
     pub max_vertices: u32,
     /// All meshes together.
     pub max_indices: u32,
+    /// All skinned meshes together.
+    pub max_skin_vertices: u32,
     /// Visible draw items per frame.
     pub max_instances: usize,
     /// Each for lightmaps, cubemaps and sky textures.
     pub max_lightmaps: usize,
     /// Pixels per side of the shadow map.
     pub shadow_size: u32,
+    /// Of a level that is loading, per frame.
+    pub upload_bytes_per_frame: usize,
+    /// Quads of a `ui::Ui` per frame.
+    pub max_ui_quads: usize,
     /// At most `MAX_CUSTOM_SHADERS`, with different names.
     pub custom_shaders: Vec<CustomShader>,
 }
@@ -138,9 +195,12 @@ impl Default for RenderConfig {
             max_materials: 2048,
             max_vertices: 524_288,
             max_indices: 1_572_864,
+            max_skin_vertices: 65_536,
             max_instances: 8192,
             max_lightmaps: 8,
             shadow_size: 512,
+            upload_bytes_per_frame: 1 << 20,
+            max_ui_quads: 4096,
             custom_shaders: Vec::new(),
         }
     }
@@ -162,6 +222,9 @@ enum Output {
 pub struct Renderer {
     /// Look of the final pass.
     pub post: PostSettings,
+    /// Objects with a smaller diameter on screen, in internal pixels, use the coarse detail level of their mesh.
+    /// 0 = never.
+    pub lod_pixels: f32,
     stats: FrameStats,
     gpu_times: Option<GpuTimes>,
     /// At least one frame was submitted.
@@ -178,9 +241,16 @@ pub struct Renderer {
     /// One `FrameUniform` per slot, always mapped.
     frame_buf: GpuBuffer,
     frame_stride: u64,
+    /// `particles::CAPACITY` instances per slot, always mapped.
+    particle_buf: GpuBuffer,
     custom_names: Vec<String>,
     resources: ResourceStore,
+    grade: Grade,
+    ui: UiPass,
     staging: Staging,
+    levels: Levels,
+    /// Number of the next frame.
+    frame: u64,
     output: Output,
     allocator: GpuAllocator,
     /// Dropped after `Drop::drop` has destroyed everything made from it.
@@ -236,9 +306,28 @@ impl Renderer {
             MemoryKind::Upload,
             "frame uniforms",
         )?;
-        let slot_buffers =
-            SlotBuffers { frame: &frame_buf, frame_stride, instances: &batcher.ring, instances_stride: batcher.stride };
-        let bindings = SceneBindings::new(&ctx, &resources, &slot_buffers, shadow_map.view, shadow_map.format)?;
+        let particle_buf = allocator.create_buffer(
+            &ctx.device,
+            (PARTICLE_BYTES * FRAMES_IN_FLIGHT) as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+            MemoryKind::Upload,
+            "particles",
+        )?;
+        let slot_buffers = SlotBuffers {
+            frame: &frame_buf,
+            frame_stride,
+            instances: &batcher.ring,
+            instances_stride: batcher.stride,
+            bones: &batcher.bones,
+            particles: &particle_buf,
+        };
+        let shadow_view = (shadow_map.view, shadow_map.format);
+        let bindings =
+            SceneBindings::new(&ctx, &resources, &slot_buffers, shadow_view.0, shadow_view.1, internal.depth.view)?;
+        let levels =
+            Levels::new(&ctx.device, &mut allocator, config.upload_bytes_per_frame, config.max_texture_arrays)?;
+        let grade = Grade::new(&ctx, &mut allocator, internal.set_layout, &internal.color, &resources.black_table)?;
+        let ui = UiPass::new(&ctx, &mut allocator, &mut staging, internal.set_layout, config.max_ui_quads)?;
         let formats = Formats {
             internal_color: internal.color.format,
             internal_depth: internal.depth.format,
@@ -250,7 +339,15 @@ impl Renderer {
             },
         };
         let texture_slots = resources.texture_views.len() as u32;
-        let pipelines = Pipelines::load(&ctx, bindings.layout, internal.set_layout, texture_slots, &formats, config)?;
+        let pipelines = Pipelines::load(
+            &ctx,
+            bindings.layout,
+            internal.set_layout,
+            grade.tone_layout,
+            texture_slots,
+            &formats,
+            config,
+        )?;
 
         let frames = [frame_slot(&ctx)?, frame_slot(&ctx)?];
         let queries = if ctx.ts_mask == 0 {
@@ -264,6 +361,7 @@ impl Renderer {
         };
         Ok(Self {
             post: PostSettings::default(),
+            lod_pixels: 50.0,
             stats: FrameStats::default(),
             gpu_times: None,
             drawn: false,
@@ -277,9 +375,14 @@ impl Renderer {
             bindings,
             frame_buf,
             frame_stride,
+            particle_buf,
             custom_names: names,
             resources,
+            grade,
+            ui,
             staging,
+            levels,
+            frame: 0,
             output,
             allocator,
             ctx: std::mem::ManuallyDrop::into_inner(ctx),
@@ -293,7 +396,12 @@ impl Renderer {
 
     /// Triangle list, counter-clockwise front faces.
     pub fn create_mesh(&mut self, vertices: &[Vertex], indices: &[u32]) -> Result<MeshHandle, AngineError> {
-        self.resources.create_mesh(&self.ctx, &mut self.staging, vertices, indices)
+        self.create_mesh_with(&MeshDesc { vertices, indices, ..MeshDesc::default() })
+    }
+
+    /// `create_mesh` with a coarse detail level and a skin.
+    pub fn create_mesh_with(&mut self, desc: &MeshDesc<'_>) -> Result<MeshHandle, AngineError> {
+        self.resources.create_mesh(&self.ctx, &mut self.staging, desc)
     }
 
     pub fn destroy_mesh(&mut self, mesh: MeshHandle) -> Result<bool, AngineError> {
@@ -341,6 +449,38 @@ impl Renderer {
 
     pub fn destroy_sky_texture(&mut self, sky: SkyTextureHandle) -> Result<bool, AngineError> {
         self.resources.destroy_sky_texture(&self.ctx, &mut self.allocator, sky)
+    }
+
+    /// Color grading for `PostSettings::color_table`. `grade` maps a color as it would be on screen, sRGB encoded
+    /// 0..1, to the one wanted instead. It is sampled at 32 steps per channel, blended in between.
+    pub fn create_color_table(&mut self, grade: impl Fn(Vec3) -> Vec3) -> Result<ColorTableHandle, AngineError> {
+        self.resources.create_color_table(&self.ctx, &mut self.allocator, &mut self.staging, grade)
+    }
+
+    pub fn destroy_color_table(&mut self, table: ColorTableHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_color_table(&self.ctx, &mut self.allocator, table)
+    }
+
+    /// Font atlas and images of the UI; replaces the ones before. Image 0 of the slice is texture 1 of `Ui`.
+    /// Call again when the font was loaded for another height.
+    pub fn set_ui_textures(&mut self, font: &ui::Font<'_>, images: &[ui::Image<'_>]) -> Result<(), AngineError> {
+        self.ui.set_textures(&self.ctx, &mut self.allocator, &mut self.staging, font, images)
+    }
+
+    /// Starts loading a package (docs/ai/assets.md) in the background. Go on drawing: each frame uploads a part of
+    /// it. The result comes from `take_level`, in the order of the calls. E0404 when 8 files wait already.
+    pub fn load_level(&mut self, path: impl Into<PathBuf>) -> Result<(), AngineError> {
+        self.levels.request(path.into())
+    }
+
+    /// The next level that is complete, or why its file could not be used. `None` = nothing new.
+    pub fn take_level(&mut self) -> Option<Result<Level, AngineError>> {
+        self.levels.take()
+    }
+
+    /// Frees a level once the frames in flight are done, without waiting for them. Do not draw its items any more.
+    pub fn unload_level(&mut self, level: Level) {
+        self.levels.retire(&mut self.resources, self.frame, level);
     }
 
     /// Finds a shader of `RenderConfig::custom_shaders` by name (its file name without extension).
@@ -428,11 +568,31 @@ impl Renderer {
         draws: &DrawList,
         scopes: &mut Scopes,
     ) -> Result<Outcome, AngineError> {
+        self.draw_layers(size, camera, env, draws, &Layers::default(), scopes)
+    }
+
+    /// `draw`, with what lies over the 3D scene.
+    pub fn draw_layers(
+        &mut self,
+        size: (u32, u32),
+        camera: &Camera,
+        env: &Environment,
+        draws: &DrawList,
+        layers: &Layers<'_>,
+        scopes: &mut Scopes,
+    ) -> Result<Outcome, AngineError> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(Outcome::Skipped);
         }
         // Before anything of this frame is acquired, so that an error leaves no trace.
         let shadow = shadow_view(env, camera, self.shadow_map.extent.width)?;
+        layers.ui.map_or(Ok(()), |ui| self.ui.check(ui))?;
+        let sprites = match &layers.particles {
+            Some(p) => self.resources.texture_slot(p.sprites).ok_or_else(|| {
+                AngineError::new(error::INVALID_MATERIAL, "particle sprites", "stale TextureArrayHandle", "a live one")
+            })?,
+            None => 0,
+        };
         match &mut self.output {
             Output::Window(sc) => {
                 if sc.needs_recreate {
@@ -458,6 +618,7 @@ impl Renderer {
         unsafe { self.ctx.device.wait_for_fences(&[fence], true, u64::MAX) }.ctx("vkWaitForFences")?;
         scopes.end(Scope::FenceWait, t);
         self.read_gpu_times(slot)?;
+        self.levels.step(&self.ctx, &mut self.allocator, &mut self.resources, self.frame, slot);
 
         let (output_image, output_view, output_extent, output_final, acquired) = match &mut self.output {
             Output::Window(sc) => {
@@ -485,15 +646,20 @@ impl Renderer {
         };
 
         let t = scopes.begin();
+        self.batcher.lod = Lod { pixels: self.lod_pixels, internal_height: self.internal.color.extent.height };
         self.stats = self.batcher.prepare(slot, camera, env, shadow.as_ref(), draws, &self.resources);
+        let (alpha, additive) = layers.particles.map_or((&[][..], &[][..]), |p| (p.batches.alpha, p.batches.additive));
+        self.stats.particles = self.write_particles(slot, alpha, additive);
+        let particles = (u32::from(sprites), alpha.len() as u32);
         let textures = self.bindings.update(&self.ctx.device, slot, env, &self.resources);
         // Without casters the map is not drawn, so it must not be read either.
         let shadow = shadow.filter(|_| self.stats.shadow_casters > 0);
-        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size());
+        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size(), particles);
         // SAFETY: the buffer is mapped, holds one uniform per slot, and the GPU is done with `slot`.
         unsafe {
             self.frame_buf.memory.mapped.add(slot * self.frame_stride as usize).cast::<FrameUniform>().write(uniform);
         }
+        let tone_set = self.grade.tone_set(&self.ctx.device, slot, self.post.color_table, &self.resources);
         let record = FrameRecord {
             slot,
             cmd,
@@ -510,6 +676,12 @@ impl Renderer {
             pipelines: &self.pipelines,
             resources: &self.resources,
             batcher: &self.batcher,
+            levels: &self.levels,
+            grade: &self.grade,
+            tone_set,
+            ui_pass: &self.ui,
+            ui: layers.ui,
+            particles: self.stats.particles,
         };
         pass::record_frame(&self.ctx.device, &record)?;
         scopes.end(Scope::Record, t);
@@ -536,6 +708,7 @@ impl Renderer {
             self.ctx.device.queue_submit2(self.ctx.queue, &submit, fence).ctx("vkQueueSubmit2")?;
         }
         self.drawn = true;
+        self.frame += 1;
         self.frames[slot].queried = self.queries != vk::QueryPool::null();
         if let (Output::Window(sc), Some(index)) = (&mut self.output, acquired) {
             let (chains, indices, waits) = ([sc.raw], [index], [done]);
@@ -551,6 +724,21 @@ impl Renderer {
         scopes.end(Scope::SubmitPresent, t);
         self.slot = (slot + 1) % FRAMES_IN_FLIGHT;
         Ok(Outcome::Presented)
+    }
+
+    /// Copies the particles of a frame, alpha first, and returns how many fit. The GPU must be done with `slot`.
+    fn write_particles(&self, slot: usize, alpha: &[Instance], additive: &[Instance]) -> u32 {
+        let mut count = 0;
+        for list in [alpha, additive] {
+            let fit = list.len().min(particles::CAPACITY - count);
+            // SAFETY: the buffer is mapped, holds `CAPACITY` instances per slot, and `count + fit` stays within.
+            unsafe {
+                let first = self.particle_buf.memory.mapped.cast::<Instance>().add(slot * particles::CAPACITY + count);
+                std::ptr::copy_nonoverlapping(list.as_ptr(), first, fit);
+            }
+            count += fit;
+        }
+        count as u32
     }
 
     /// The fence of `slot` must have been waited on.
@@ -571,12 +759,13 @@ impl Renderer {
             *out = ms(2 + i, 3 + i);
         }
         self.gpu_times = Some(GpuTimes {
-            total_ms: ms(0, 4 + custom),
+            total_ms: ms(0, 5 + custom),
             shadow_ms: ms(0, 1),
             forward_ms: ms(1, 3 + custom),
             custom_ms,
             sky_ms: ms(2 + custom, 3 + custom),
             post_ms: ms(3 + custom, 4 + custom),
+            ui_ms: ms(4 + custom, 5 + custom),
         });
         Ok(())
     }
@@ -640,12 +829,17 @@ impl Drop for Renderer {
         let device = &self.ctx.device;
         self.pipelines.destroy(device);
         self.internal.destroy(device, &mut self.allocator);
+        self.grade.destroy(device, &mut self.allocator);
+        self.ui.destroy(device, &mut self.allocator);
         self.bindings.destroy(device);
         self.resources.destroy(device, &mut self.allocator);
         self.allocator.destroy_image(device, &self.shadow_map);
         self.allocator.destroy_buffer(device, &self.frame_buf);
         self.staging.destroy(device, &mut self.allocator);
-        self.allocator.destroy_buffer(device, &self.batcher.ring);
+        self.levels.destroy(device, &mut self.allocator);
+        for buffer in [&self.batcher.ring, &self.batcher.bones, &self.particle_buf] {
+            self.allocator.destroy_buffer(device, buffer);
+        }
         match &mut self.output {
             Output::Window(sc) => sc.destroy(device),
             Output::Headless(image) => self.allocator.destroy_image(device, image),

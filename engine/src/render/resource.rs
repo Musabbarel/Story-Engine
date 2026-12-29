@@ -5,6 +5,7 @@ use std::ops::Range;
 use ash::{Device, vk};
 use glam::{Vec2, Vec3};
 
+use crate::anim::MAX_BONES;
 use crate::core::error::{self, AngineError};
 use crate::core::pool::{Handle, Pool, WhenFull};
 use crate::render::RenderConfig;
@@ -109,11 +110,37 @@ fn f16_to_f32(half: u16) -> f32 {
     f32::from_bits(bits)
 }
 
+/// Bones that move a vertex, and how much. Unused places have weight 0.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SkinVertex {
+    /// Positions in the skeleton.
+    pub joints: [u8; 4],
+    /// Sum 255.
+    pub weights: [u8; 4],
+}
+
+/// Everything a mesh can have; `Renderer::create_mesh` covers the common case.
+/// Use as `MeshDesc { vertices, indices, ..Default::default() }`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshDesc<'a> {
+    pub vertices: &'a [Vertex],
+    pub indices: &'a [u32],
+    /// Coarse version over the same vertices, drawn when the object is small on screen; usually
+    /// `coarse_indices(vertices, indices)`. Empty = none.
+    pub low_indices: &'a [u32],
+    /// One per vertex for a mesh that bends with a skeleton. Empty = rigid.
+    pub skin: &'a [SkinVertex],
+}
+
 pub struct Mesh {
     pub(crate) first_vertex: u32,
     vertex_count: u32,
     pub(crate) first_index: u32,
     pub(crate) index_count: u32,
+    /// The coarse level follows the full one in the index buffer. 0 = there is none.
+    pub(crate) low_count: u32,
+    pub(crate) skin: Option<MeshSkin>,
     pub(crate) sort_id: u16,
     pub(crate) sphere_center: Vec3,
     pub(crate) sphere_radius: f32,
@@ -121,10 +148,73 @@ pub struct Mesh {
     pub(crate) box_max: Vec3,
 }
 
+pub(crate) struct MeshSkin {
+    pub first: u32,
+    /// Box around the vertices of each joint, in the pose the mesh was made in. Unused joints have none.
+    pub boxes: Vec<Option<(Vec3, Vec3)>>,
+}
+
+impl Mesh {
+    /// Checks the data. Places in the shared buffers count from 0.
+    pub(crate) fn new(d: &MeshDesc<'_>) -> Result<Self, AngineError> {
+        let bad = |what: &str, measured: String, limit: String| {
+            Err(AngineError::new(error::INVALID_MESH_DATA, what, measured, limit))
+        };
+        let MeshDesc { vertices, indices, low_indices, skin } = *d;
+        let whole = indices.len() >= 3 && indices.len().is_multiple_of(3) && low_indices.len().is_multiple_of(3);
+        if vertices.is_empty() || !whole {
+            let measured = format!("vertices={}, indices={}", vertices.len(), indices.len());
+            return bad("create_mesh", measured, "vertices >= 1, indices >= 3 and divisible by 3".into());
+        }
+        let count = vertices.len() as u32;
+        if let Some(i) = indices.iter().chain(low_indices).find(|&&i| i >= count) {
+            return bad("create_mesh index out of bounds", format!("index {i}"), format!("< {count}"));
+        }
+        let mut boxes = Vec::new();
+        if !skin.is_empty() {
+            if skin.len() != vertices.len() {
+                return bad("create_mesh skin", format!("{} skin vertices", skin.len()), format!("{count}"));
+            }
+            for (i, (v, s)) in vertices.iter().zip(skin).enumerate() {
+                let sum: u32 = s.weights.iter().map(|&w| u32::from(w)).sum();
+                if sum != 255 {
+                    return bad("create_mesh skin", format!("vertex {i} has weight {sum}"), "a sum of 255".into());
+                }
+                let p = Vec3::from_array(v.pos);
+                for (&j, _) in s.joints.iter().zip(s.weights).filter(|(_, w)| *w > 0) {
+                    let j = usize::from(j);
+                    if j >= MAX_BONES {
+                        return bad("create_mesh skin", format!("vertex {i}: bone {j}"), format!("< {MAX_BONES}"));
+                    }
+                    if boxes.len() <= j {
+                        boxes.resize(j + 1, None);
+                    }
+                    let (min, max) = boxes[j].get_or_insert((p, p));
+                    (*min, *max) = (min.min(p), max.max(p));
+                }
+            }
+        }
+        let (box_min, box_max, sphere_radius) = bounds(vertices);
+        Ok(Self {
+            first_vertex: 0,
+            vertex_count: count,
+            first_index: 0,
+            index_count: indices.len() as u32,
+            low_count: low_indices.len() as u32,
+            skin: (!skin.is_empty()).then_some(MeshSkin { first: 0, boxes }),
+            sort_id: 0,
+            sphere_center: (box_min + box_max) * 0.5,
+            sphere_radius,
+            box_min,
+            box_max,
+        })
+    }
+}
+
 pub type MeshHandle = Handle<Mesh>;
 
 /// Bounding box, and the radius of a sphere around its center that holds all vertices.
-fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3, f32) {
+pub(crate) fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3, f32) {
     let points = || vertices.iter().map(|v| Vec3::from_array(v.pos));
     let min = points().fold(Vec3::INFINITY, Vec3::min);
     let max = points().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -200,6 +290,10 @@ pub struct Lightmap {
 pub struct Cubemap(pub(crate) GpuImage);
 pub struct SkyTexture(pub(crate) GpuImage);
 
+/// 3D image that maps output colors to graded ones.
+pub struct ColorTable(pub(crate) GpuImage);
+
+pub type ColorTableHandle = Handle<ColorTable>;
 pub type LightmapHandle = Handle<Lightmap>;
 pub type CubemapHandle = Handle<Cubemap>;
 pub type SkyTextureHandle = Handle<SkyTexture>;
@@ -211,8 +305,12 @@ pub(crate) struct ResourceStore {
     pub lightmaps: Pool<Lightmap>,
     pub cubemaps: Pool<Cubemap>,
     pub skies: Pool<SkyTexture>,
+    pub color_tables: Pool<ColorTable>,
     pub vertex_buf: GpuBuffer,
     pub index_buf: GpuBuffer,
+    /// `SkinVertex` of all skinned meshes.
+    pub skin_buf: GpuBuffer,
+    skin_ranges: RangeAllocator,
     vertex_ranges: RangeAllocator,
     index_ranges: RangeAllocator,
     /// `GpuMaterial` by `Material::slot`, always mapped.
@@ -227,6 +325,7 @@ pub(crate) struct ResourceStore {
     pub white: GpuImage,
     pub black_cube: GpuImage,
     pub black_sky: GpuImage,
+    pub black_table: GpuImage,
     custom_shaders: usize,
     next_mesh_id: u16,
 }
@@ -255,6 +354,13 @@ impl ResourceStore {
             "shared_index_buffer",
         )?;
 
+        let skin_buf = allocator.create_buffer(
+            &ctx.device,
+            u64::from(caps.max_skin_vertices.max(1)) * size_of::<SkinVertex>() as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_DST,
+            MemoryKind::DeviceLocal,
+            "skin vertices",
+        )?;
         let material_buf = allocator.create_buffer(
             &ctx.device,
             (caps.max_materials.max(1) * size_of::<GpuMaterial>()) as u64,
@@ -269,6 +375,7 @@ impl ResourceStore {
         let white = fallback("white", 1, vk::ImageViewType::TYPE_2D_ARRAY, vk::Format::R8G8B8A8_UNORM, !0)?;
         let black_cube = fallback("black cube", 6, vk::ImageViewType::CUBE, HDR_FORMAT, 0)?;
         let black_sky = fallback("black sky", 1, vk::ImageViewType::TYPE_2D, HDR_FORMAT, 0)?;
+        let black_table = fallback("black table", 1, vk::ImageViewType::TYPE_3D, vk::Format::R8G8B8A8_UNORM, 0)?;
         let max_tex = caps.max_texture_arrays;
 
         Ok(Self {
@@ -277,11 +384,14 @@ impl ResourceStore {
             materials: Pool::new(caps.max_materials, WhenFull::Reject),
             vertex_buf,
             index_buf,
+            skin_buf,
+            skin_ranges: RangeAllocator::new(caps.max_skin_vertices.into()),
             vertex_ranges: RangeAllocator::new(caps.max_vertices as u64),
             index_ranges: RangeAllocator::new(caps.max_indices as u64),
             lightmaps: Pool::new(caps.max_lightmaps, WhenFull::Reject),
             cubemaps: Pool::new(caps.max_lightmaps, WhenFull::Reject),
             skies: Pool::new(caps.max_lightmaps, WhenFull::Reject),
+            color_tables: Pool::new(caps.max_lightmaps, WhenFull::Reject),
             material_buf,
             free_materials: (0..caps.max_materials as u32).rev().collect(),
             texture_views: vec![white.view; max_tex + 1],
@@ -290,9 +400,66 @@ impl ResourceStore {
             white,
             black_cube,
             black_sky,
+            black_table,
             custom_shaders: caps.custom_shaders.len(),
             next_mesh_id: 0,
         })
+    }
+
+    /// Whether so many more texture arrays and materials fit.
+    pub fn check_room(&self, textures: usize, materials: usize) -> Result<(), AngineError> {
+        for (what, more, free, capacity) in [
+            ("texture arrays", textures, self.free_texture_slots.len(), self.textures.stats().capacity),
+            ("materials", materials, self.free_materials.len(), self.materials.stats().capacity),
+        ] {
+            if more > free {
+                let measured = format!("{} + {more}", capacity - free);
+                return Err(AngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes a filled image known. `check_room` must have been asked.
+    pub fn add_texture(&mut self, image: GpuImage) -> TextureArrayHandle {
+        let slot = self.free_texture_slots.pop().expect("`check_room` was asked");
+        self.texture_views[slot as usize] = image.view;
+        self.textures_version += 1;
+        self.textures.spawn(TextureArray { image, slot }).expect("as many slots as pool places")
+    }
+
+    /// Shows the texture as white from the next frame on.
+    pub fn unlist_texture(&mut self, handle: TextureArrayHandle) {
+        if let Some(tex) = self.textures.get(handle) {
+            self.texture_views[tex.slot as usize] = self.white.view;
+            self.textures_version += 1;
+        }
+    }
+
+    // The three below need a GPU that is done with the resource.
+
+    pub fn remove_texture(&mut self, ctx: &VkContext, allocator: &mut GpuAllocator, handle: TextureArrayHandle) {
+        self.unlist_texture(handle);
+        if let Some(tex) = self.textures.despawn(handle) {
+            self.free_texture_slots.push(tex.slot);
+            allocator.destroy_image(&ctx.device, &tex.image);
+        }
+    }
+
+    pub fn remove_material(&mut self, handle: MaterialHandle) {
+        if let Some(m) = self.materials.despawn(handle) {
+            self.free_materials.push(m.slot);
+        }
+    }
+
+    pub fn remove_mesh(&mut self, handle: MeshHandle) {
+        if let Some(m) = self.meshes.despawn(handle) {
+            self.free_mesh(&m);
+        }
+    }
+
+    pub fn texture_slot(&self, texture: TextureArrayHandle) -> Option<u16> {
+        self.textures.get(texture).map(|t| t.slot)
     }
 
     /// Mesh and material of a draw, or `None` when a handle on the way is stale.
@@ -306,92 +473,90 @@ impl ResourceStore {
         &mut self,
         ctx: &VkContext,
         staging: &mut Staging,
-        vertices: &[Vertex],
-        indices: &[u32],
+        d: &MeshDesc<'_>,
     ) -> Result<MeshHandle, AngineError> {
-        if vertices.is_empty() || indices.len() < 3 || !indices.len().is_multiple_of(3) {
-            return Err(AngineError::new(
-                error::INVALID_MESH_DATA,
-                "create_mesh",
-                format!("vertices={}, indices={}", vertices.len(), indices.len()),
-                "vertices >= 1, indices >= 3 and divisible by 3",
-            ));
-        }
-        let vlen = vertices.len() as u32;
-        if let Some(&bad) = indices.iter().find(|&&idx| idx >= vlen) {
-            return Err(AngineError::new(
-                error::INVALID_MESH_DATA,
-                "create_mesh index out of bounds",
-                format!("index {bad}"),
-                format!("< {vlen}"),
-            ));
-        }
-        if self.meshes.len() >= self.meshes.stats().capacity {
-            return Err(AngineError::new(
-                error::RESOURCE_POOL_FULL,
-                "meshes",
-                self.meshes.len().to_string(),
-                self.meshes.stats().capacity.to_string(),
-            ));
-        }
-
-        let v_start = self.vertex_ranges.alloc(vertices.len() as u64, 1).ok_or_else(|| {
-            AngineError::new(
-                error::GPU_OUT_OF_MEMORY,
-                "shared_vertex_buffer",
-                format!("used {} + request {} vertices", self.vertex_ranges.used(), vertices.len()),
-                format!("{} vertices", self.vertex_ranges.capacity()),
-            )
-        })?;
-        let i_start = match self.index_ranges.alloc(indices.len() as u64, 1) {
-            Some(s) => s,
-            None => {
-                self.vertex_ranges.free(v_start, vertices.len() as u64);
-                return Err(AngineError::new(
-                    error::GPU_OUT_OF_MEMORY,
-                    "shared_index_buffer",
-                    format!("used {} + request {} indices", self.index_ranges.used(), indices.len()),
-                    format!("{} indices", self.index_ranges.capacity()),
-                ));
-            }
-        };
-
-        // SAFETY: `Vertex` and `u32` have no padding.
-        let (v_bytes, i_bytes) = unsafe { (as_bytes(vertices), as_bytes(indices)) };
+        let mut mesh = Mesh::new(d)?;
+        self.reserve(std::slice::from_mut(&mut mesh))?;
+        // SAFETY: `Vertex`, `u32` and `SkinVertex` have no padding.
+        let (vertices, indices, low, skin) =
+            unsafe { (as_bytes(d.vertices), as_bytes(d.indices), as_bytes(d.low_indices), as_bytes(d.skin)) };
+        let first_skin = mesh.skin.as_ref().map_or(0, |s| u64::from(s.first));
         let uploaded = staging
-            .upload_buffer(ctx, self.vertex_buf.raw, v_start * size_of::<Vertex>() as u64, v_bytes)
-            .and_then(|()| staging.upload_buffer(ctx, self.index_buf.raw, i_start * 4, i_bytes));
+            .upload_buffer(ctx, self.vertex_buf.raw, u64::from(mesh.first_vertex) * 24, vertices)
+            .and_then(|()| staging.upload_buffer(ctx, self.index_buf.raw, u64::from(mesh.first_index) * 4, indices))
+            .and_then(|()| {
+                let at = u64::from(mesh.first_index + mesh.index_count) * 4;
+                staging.upload_buffer(ctx, self.index_buf.raw, at, low)
+            })
+            .and_then(|()| staging.upload_buffer(ctx, self.skin_buf.raw, first_skin * 8, skin));
         if let Err(e) = uploaded {
-            self.vertex_ranges.free(v_start, vertices.len() as u64);
-            self.index_ranges.free(i_start, indices.len() as u64);
+            self.free_mesh(&mesh);
             return Err(e);
         }
+        Ok(self.add_mesh(mesh))
+    }
 
-        let (box_min, box_max, sphere_radius) = bounds(vertices);
-        let sort_id = self.next_mesh_id;
+    /// Finds room for the geometry of new meshes, in one piece each for vertices, indices and skin, and sets
+    /// their places. On an error nothing is taken.
+    pub fn reserve(&mut self, meshes: &mut [Mesh]) -> Result<(), AngineError> {
+        let capacity = self.meshes.stats().capacity;
+        if self.meshes.len() + meshes.len() > capacity {
+            let measured = format!("{} + {}", self.meshes.len(), meshes.len());
+            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "meshes", measured, capacity.to_string()));
+        }
+        let sum = |count: fn(&Mesh) -> u32| meshes.iter().map(|m| u64::from(count(m))).sum::<u64>();
+        let needs = [
+            sum(|m| m.vertex_count),
+            sum(|m| m.index_count + m.low_count),
+            sum(|m| if m.skin.is_some() { m.vertex_count } else { 0 }),
+        ];
+        let mut ranges = [&mut self.vertex_ranges, &mut self.index_ranges, &mut self.skin_ranges];
+        let mut first = [0u32; 3];
+        for i in (0..3).filter(|&i| needs[i] > 0) {
+            let Some(at) = ranges[i].alloc(needs[i], 1) else {
+                let what = ["vertices", "indices", "skin vertices"][i];
+                let measured = format!("used {} + request {}", ranges[i].used(), needs[i]);
+                let e = AngineError::new(error::GPU_OUT_OF_MEMORY, what, measured, ranges[i].capacity().to_string());
+                (0..i).for_each(|k| ranges[k].free(first[k].into(), needs[k]));
+                return Err(e);
+            };
+            first[i] = at as u32;
+        }
+        for m in meshes {
+            (m.first_vertex, m.first_index) = (first[0], first[1]);
+            first[0] += m.vertex_count;
+            first[1] += m.index_count + m.low_count;
+            if let Some(s) = &mut m.skin {
+                s.first = first[2];
+                first[2] += m.vertex_count;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes a reserved mesh known.
+    pub fn add_mesh(&mut self, mut mesh: Mesh) -> MeshHandle {
+        mesh.sort_id = self.next_mesh_id;
         self.next_mesh_id = self.next_mesh_id.wrapping_add(1);
-        let mesh = Mesh {
-            first_vertex: v_start as u32,
-            vertex_count: vlen,
-            first_index: i_start as u32,
-            index_count: indices.len() as u32,
-            sort_id,
-            sphere_center: (box_min + box_max) * 0.5,
-            sphere_radius,
-            box_min,
-            box_max,
-        };
-        Ok(self.meshes.spawn(mesh).expect("mesh capacity checked above"))
+        self.meshes.spawn(mesh).expect("`reserve` checked the capacity")
+    }
+
+    /// Gives the ranges back. The GPU must not read them any more.
+    pub fn free_mesh(&mut self, m: &Mesh) {
+        self.vertex_ranges.free(m.first_vertex.into(), m.vertex_count.into());
+        self.index_ranges.free(m.first_index.into(), (m.index_count + m.low_count).into());
+        if let Some(s) = &m.skin {
+            self.skin_ranges.free(s.first.into(), m.vertex_count.into());
+        }
     }
 
     pub fn destroy_mesh(&mut self, ctx: &VkContext, handle: MeshHandle) -> Result<bool, AngineError> {
-        let Some(m) = self.meshes.despawn(handle) else {
+        if !self.meshes.contains(handle) {
             return Ok(false);
-        };
+        }
         // The next mesh may be written to this range while a frame in flight still reads it.
         ctx.wait_idle()?;
-        self.vertex_ranges.free(u64::from(m.first_vertex), u64::from(m.vertex_count));
-        self.index_ranges.free(u64::from(m.first_index), u64::from(m.index_count));
+        self.remove_mesh(handle);
         Ok(true)
     }
 
@@ -402,27 +567,16 @@ impl ResourceStore {
         staging: &mut Staging,
         desc: &TextureArrayDesc<'_>,
     ) -> Result<TextureArrayHandle, AngineError> {
-        let Some(slot) = self.free_texture_slots.pop() else {
-            return Err(pool_full("texture arrays", self.textures.stats().capacity));
-        };
-        let created = match desc.data {
+        self.check_room(1, 0)?;
+        let image = match desc.data {
             TextureData::Rgba8 { layers, pixels, generate_mips } => {
                 create_rgba8(ctx, allocator, staging, desc, layers, pixels, generate_mips)
             }
             TextureData::Blocks { format, mips, layers } => {
                 create_blocks(ctx, allocator, staging, desc, format, mips, layers)
             }
-        };
-        let image = match created {
-            Ok(image) => image,
-            Err(e) => {
-                self.free_texture_slots.push(slot);
-                return Err(e);
-            }
-        };
-        self.texture_views[slot as usize] = image.view;
-        self.textures_version += 1;
-        Ok(self.textures.spawn(TextureArray { image, slot }).expect("as many slots as pool places"))
+        }?;
+        Ok(self.add_texture(image))
     }
 
     pub fn destroy_texture_array(
@@ -431,14 +585,11 @@ impl ResourceStore {
         allocator: &mut GpuAllocator,
         handle: TextureArrayHandle,
     ) -> Result<bool, AngineError> {
-        let Some(tex) = self.textures.despawn(handle) else {
+        if !self.textures.contains(handle) {
             return Ok(false);
-        };
+        }
         ctx.wait_idle()?;
-        self.texture_views[tex.slot as usize] = self.white.view;
-        self.textures_version += 1;
-        self.free_texture_slots.push(tex.slot);
-        allocator.destroy_image(&ctx.device, &tex.image);
+        self.remove_texture(ctx, allocator, handle);
         Ok(true)
     }
 
@@ -459,9 +610,8 @@ impl ResourceStore {
             }
             Ok(u32::from(array.slot) << 16 | t.layer)
         };
-        let Some(&slot) = self.free_materials.last() else {
-            return Err(pool_full("materials", self.materials.stats().capacity));
-        };
+        self.check_room(0, 1)?;
+        let slot = *self.free_materials.last().expect("`check_room` was asked");
         let (material, gpu) = desc.build(slot, self.custom_shaders, resolve)?;
         self.free_materials.pop();
         // SAFETY: the buffer is mapped and holds `max_materials` items. The GPU does not read `slot`: it was
@@ -471,11 +621,11 @@ impl ResourceStore {
     }
 
     pub fn destroy_material(&mut self, ctx: &VkContext, handle: MaterialHandle) -> Result<bool, AngineError> {
-        let Some(m) = self.materials.despawn(handle) else {
+        if !self.materials.contains(handle) {
             return Ok(false);
-        };
+        }
         ctx.wait_idle()?;
-        self.free_materials.push(m.slot);
+        self.remove_material(handle);
         Ok(true)
     }
 
@@ -605,17 +755,58 @@ impl ResourceStore {
         Ok(true)
     }
 
+    pub fn create_color_table(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        staging: &mut Staging,
+        grade: impl Fn(Vec3) -> Vec3,
+    ) -> Result<ColorTableHandle, AngineError> {
+        const N: u32 = 32;
+        if self.color_tables.len() == self.color_tables.stats().capacity {
+            return Err(pool_full("color tables", self.color_tables.len()));
+        }
+        let texel = |i: u32| {
+            let c = Vec3::new((i % N) as f32, (i / N % N) as f32, (i / N / N) as f32) / (N - 1) as f32;
+            let [r, g, b] = grade(c).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            [r, g, b, 255]
+        };
+        let data: Vec<u8> = (0..N * N * N).flat_map(texel).collect();
+        let desc = ImageDesc {
+            view_type: vk::ImageViewType::TYPE_3D,
+            ..sampled("color table", N, N, vk::Format::R8G8B8A8_UNORM)
+        };
+        let region = copy_region(0, 0, 0..1, (N, N)).image_extent(vk::Extent3D { width: N, height: N, depth: N });
+        let image = upload_new(ctx, allocator, staging, &desc, &data, &[region])?;
+        Ok(self.color_tables.spawn(ColorTable(image)).expect("checked above"))
+    }
+
+    pub fn destroy_color_table(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        handle: ColorTableHandle,
+    ) -> Result<bool, AngineError> {
+        let Some(t) = self.color_tables.despawn(handle) else {
+            return Ok(false);
+        };
+        ctx.wait_idle()?;
+        allocator.destroy_image(&ctx.device, &t.0);
+        Ok(true)
+    }
+
     /// The device must be idle.
     pub fn destroy(&self, device: &Device, allocator: &mut GpuAllocator) {
         let textures = self.textures.as_slice().iter().map(|t| &t.image);
         let lightmaps = self.lightmaps.as_slice().iter().flat_map(|l| [Some(&l.color), l.direction.as_ref()]).flatten();
         let cubemaps = self.cubemaps.as_slice().iter().map(|c| &c.0);
         let skies = self.skies.as_slice().iter().map(|s| &s.0);
-        let fallbacks = [&self.white, &self.black_cube, &self.black_sky];
-        for image in textures.chain(lightmaps).chain(cubemaps).chain(skies).chain(fallbacks) {
+        let tables = self.color_tables.as_slice().iter().map(|t| &t.0);
+        let fallbacks = [&self.white, &self.black_cube, &self.black_sky, &self.black_table];
+        for image in textures.chain(lightmaps).chain(cubemaps).chain(skies).chain(tables).chain(fallbacks) {
             allocator.destroy_image(device, image);
         }
-        for buffer in [&self.vertex_buf, &self.index_buf, &self.material_buf] {
+        for buffer in [&self.vertex_buf, &self.index_buf, &self.skin_buf, &self.material_buf] {
             allocator.destroy_buffer(device, buffer);
         }
     }
@@ -643,7 +834,7 @@ fn check_size(ctx: &VkContext, what: &str, (w, h, layers): (u32, u32, u32), texe
     Ok(())
 }
 
-fn sampled(label: &str, width: u32, height: u32, format: vk::Format) -> ImageDesc<'_> {
+pub(crate) fn sampled(label: &str, width: u32, height: u32, format: vk::Format) -> ImageDesc<'_> {
     let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
     ImageDesc::target(label, vk::Extent2D { width, height }, format, usage)
 }
@@ -675,6 +866,18 @@ fn create_rgba8(
     create_texture(ctx, allocator, staging, &image, &texels, generate_mips.then_some(average))
 }
 
+/// `None` for a normal map that claims to be a color.
+pub(crate) fn block_format(format: BlockFormat, srgb: bool) -> Option<vk::Format> {
+    Some(match (format, srgb) {
+        (BlockFormat::Bc1, true) => vk::Format::BC1_RGB_SRGB_BLOCK,
+        (BlockFormat::Bc1, false) => vk::Format::BC1_RGB_UNORM_BLOCK,
+        (BlockFormat::Bc3, true) => vk::Format::BC3_SRGB_BLOCK,
+        (BlockFormat::Bc3, false) => vk::Format::BC3_UNORM_BLOCK,
+        (BlockFormat::Bc5, false) => vk::Format::BC5_UNORM_BLOCK,
+        (BlockFormat::Bc5, true) => return None,
+    })
+}
+
 fn create_blocks(
     ctx: &VkContext,
     allocator: &mut GpuAllocator,
@@ -696,13 +899,8 @@ fn create_blocks(
     if !(1..=most).contains(&mips) {
         return bad(format!("{mips} mips"), format!("1..={most} for {w}x{h}"));
     }
-    let vk_format = match (format, desc.srgb) {
-        (BlockFormat::Bc1, true) => vk::Format::BC1_RGB_SRGB_BLOCK,
-        (BlockFormat::Bc1, false) => vk::Format::BC1_RGB_UNORM_BLOCK,
-        (BlockFormat::Bc3, true) => vk::Format::BC3_SRGB_BLOCK,
-        (BlockFormat::Bc3, false) => vk::Format::BC3_UNORM_BLOCK,
-        (BlockFormat::Bc5, false) => vk::Format::BC5_UNORM_BLOCK,
-        (BlockFormat::Bc5, true) => return bad("BC5 with srgb: true".into(), "srgb: false".into()),
+    let Some(vk_format) = block_format(format, desc.srgb) else {
+        return bad("BC5 with srgb: true".into(), "srgb: false".into());
     };
     let mut regions = Vec::with_capacity(layers.len() * mips as usize);
     let mut start = 0;
@@ -732,7 +930,12 @@ fn create_blocks(
     upload_new(ctx, allocator, staging, &image, &layers.concat(), &regions)
 }
 
-fn copy_region(offset: usize, mip: u32, layers: Range<u32>, (width, height): (u32, u32)) -> vk::BufferImageCopy {
+pub(crate) fn copy_region(
+    offset: usize,
+    mip: u32,
+    layers: Range<u32>,
+    (width, height): (u32, u32),
+) -> vk::BufferImageCopy {
     vk::BufferImageCopy::default()
         .buffer_offset(offset as u64)
         .image_subresource(vk::ImageSubresourceLayers {
@@ -744,7 +947,7 @@ fn copy_region(offset: usize, mip: u32, layers: Range<u32>, (width, height): (u3
         .image_extent(vk::Extent3D { width, height, depth: 1 })
 }
 
-fn upload_new(
+pub(crate) fn upload_new(
     ctx: &VkContext,
     allocator: &mut GpuAllocator,
     staging: &mut Staging,

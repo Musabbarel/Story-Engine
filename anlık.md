@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 23:12. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 00:17. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. Kullanıcı 22:00'de ayrıldı ve "ben gelene kadar gece modu" dedi: dönünce modu sor.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -19,11 +19,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (kota durdurdu, 21:33'te sürdürüldü): F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (23:32): F2d-2 saydam yüzey (cam), `load_level` ışık bölümü, parçacık ışığı, 1080p GPU 5,5 ms -> 5 ms. F2d\'yi teslim etti |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta, bilerek bekletiliyor: Claude kotası çizim işine kalsın. Sıradaki işi: F2d bitince `game/` pencere döngüsü. Motordaki 13 uyumsuzluğu teslim etti (12 düzeltildi; iskelet yükleyici Opus-1\'de) |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (23:32): `game/` pencere programı `test-dunyasi` (çizim, girdi, duraklatma menüsü, `--headless --input`), ölçüm |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F8b commit edildi (overseer düzeltmesiyle, sınır 64) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | DURDU, Codex kotası (23:57). Test dünyası varlıkları bitmişti, yalnızca son denetimi kalmıştı; overseer denetledi ve commit etti, sürdürmeye gerek yok |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (00:04): `Bodies` durum kaydı ve `game/src/save.rs` yeniden oynatmanın kaldırılması. Test dünyası varlıklarını teslim etti |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (00:40): yarım kaldı, F7 araba, tekne, dönen yol |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (00:40): yarım kaldı, F2b parçacık hızlandırma |
@@ -71,12 +71,11 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 - Carbon-2'ye söyle: `Particles::pack` içinde `let f = &self.emitters.get(id).unwrap().effect;` satırı değişti.
 - Boş makinede ölç: oyun adımı `e660d52` ile karşılaştır (Sonnet-2 yoğun adımlarda %10 yavaşlama ihtimali yazdı).
-- 00:04 alarmı: Astra-1'e `Bodies` durum kaydı ver (oyun kaydı şimdilik girdiyi yeniden oynatıyor, 30 dakika sınırı var).
-- F2d bitince: `game/` çizime bağlanacak (pencere döngüsü, `Game` API'si Sonnet-2 raporunda ve `game/src/lib.rs` içinde), sonra kullanıcının ekranında açılacak.
+- `test-dunyasi` bitince: overseer pencerede duman testi yapar, kullanıcı dönünce ekranında açar.
 
 ## Açık sorunlar
 
-- Gece sokağı hepsi açık: 720p GPU %1 kare 4,9 ms; 1080p 5,0-5,25 ms (sınır 5). LOD ile F2d'de düşecek.
+- Gece sokağı hepsi açık (LOD ve yeni özelliklerle): 720p GPU %1 4,7-4,8 ms; 1080p 5,4-5,6 ms (sınır 5). Opus-1 F2d-2'de bakıyor.
 - CPU %1 kare ve kare takılmaları yalnızca ajanlar derlerken ölçüldü. Boş makinede yeniden ölç.
 - Testler uzun: fizik (F5b'de kısalacak), `engine/tests/save.rs` 17-35 s.
 - Fizik: 128 uyanık cisim yük altında 0,78-1,52 ms. Boş makinede yeniden ölç (hedef 1 ms).

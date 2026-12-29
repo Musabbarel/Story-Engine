@@ -40,7 +40,9 @@ pub(crate) struct RangeAllocator {
 
 impl RangeAllocator {
     pub fn new(capacity: u64) -> Self {
-        let free = if capacity > 0 { vec![FreeRange { offset: 0, size: capacity }] } else { Vec::new() };
+        // Reserved, so that unloading a level during play does not allocate.
+        let mut free = Vec::with_capacity(256);
+        free.extend((capacity > 0).then_some(FreeRange { offset: 0, size: capacity }));
         Self { capacity, used: 0, free }
     }
 
@@ -134,7 +136,7 @@ struct Slab {
 pub(crate) struct GpuBuffer {
     pub raw: vk::Buffer,
     pub memory: GpuAlloc,
-    size: u64,
+    pub size: u64,
 }
 
 pub(crate) struct GpuImage {
@@ -156,6 +158,7 @@ pub(crate) struct ImageDesc<'a> {
     pub usage: vk::ImageUsageFlags,
     pub aspect: vk::ImageAspectFlags,
     pub view_type: vk::ImageViewType,
+    pub swizzle: vk::ComponentMapping,
 }
 
 impl<'a> ImageDesc<'a> {
@@ -170,6 +173,7 @@ impl<'a> ImageDesc<'a> {
             usage,
             aspect: vk::ImageAspectFlags::COLOR,
             view_type: vk::ImageViewType::TYPE_2D,
+            swizzle: vk::ComponentMapping::default(),
         }
     }
 }
@@ -182,7 +186,7 @@ pub(crate) struct GpuAllocator {
 
 impl GpuAllocator {
     pub fn new(mem_props: vk::PhysicalDeviceMemoryProperties) -> Self {
-        Self { mem_props, slabs: Vec::new(), slab_bytes: 0 }
+        Self { mem_props, slabs: Vec::with_capacity(32), slab_bytes: 0 }
     }
 
     /// Bytes taken from the driver, used or not. Slabs live until shutdown.
@@ -236,11 +240,17 @@ impl GpuAllocator {
     pub fn create_image(&mut self, device: &Device, d: &ImageDesc<'_>) -> Result<GpuImage, AngineError> {
         let ImageDesc { extent, layers, mips, format, .. } = *d;
         let cube = d.view_type == vk::ImageViewType::CUBE;
+        // A 3D image has as many slices as it is wide.
+        let solid = d.view_type == vk::ImageViewType::TYPE_3D;
         let ici = vk::ImageCreateInfo::default()
             .flags(if cube { vk::ImageCreateFlags::CUBE_COMPATIBLE } else { vk::ImageCreateFlags::empty() })
-            .image_type(vk::ImageType::TYPE_2D)
+            .image_type(if solid { vk::ImageType::TYPE_3D } else { vk::ImageType::TYPE_2D })
             .format(format)
-            .extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 })
+            .extent(vk::Extent3D {
+                width: extent.width,
+                height: extent.height,
+                depth: if solid { extent.width } else { 1 },
+            })
             .mip_levels(mips)
             .array_layers(layers)
             .samples(vk::SampleCountFlags::TYPE_1)
@@ -271,6 +281,7 @@ impl GpuAllocator {
         let vci = vk::ImageViewCreateInfo::default()
             .image(raw)
             .view_type(d.view_type)
+            .components(d.swizzle)
             .format(format)
             .subresource_range(range);
         // SAFETY: `raw` is bound to valid device memory above.
@@ -444,7 +455,7 @@ impl Staging {
         unsafe { ptr::copy_nonoverlapping(data.as_ptr(), self.buf.memory.mapped, data.len()) };
     }
 
-    /// Uploads to a vertex or index buffer, in pieces when `data` is larger than the staging buffer.
+    /// Uploads to a vertex, index or skin buffer, in pieces when `data` is larger than the staging buffer.
     pub fn upload_buffer(
         &mut self,
         ctx: &VkContext,
@@ -459,8 +470,8 @@ impl Staging {
             let visible = [vk::MemoryBarrier2::default()
                 .src_stage_mask(vk::PipelineStageFlags2::COPY)
                 .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_INPUT)
-                .dst_access_mask(vk::AccessFlags2::VERTEX_ATTRIBUTE_READ | vk::AccessFlags2::INDEX_READ)];
+                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .dst_access_mask(vk::AccessFlags2::MEMORY_READ)];
             // SAFETY: the caller allocated `dst_offset..dst_offset + data.len()` in `dst`; the GPU does not read it yet.
             ctx.submit_oneshot(|d, cmd| unsafe {
                 d.cmd_copy_buffer(cmd, self.buf.raw, dst, &copy);

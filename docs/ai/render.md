@@ -1,25 +1,27 @@
 # Rendering
 
-`angine_engine::render`. The 3D scene is drawn at 427x240 into an HDR target. A second pass of that size does
-exposure, tone curve, ordered dither and color reduction. A third scales the result up, nearest, to the
-output. A shadow map is drawn first when it is needed.
+`angine_engine::render`. The 3D scene is drawn at 427x240 into an HDR target, with particles in a second pass. A
+pass of that size does bloom, exposure, tone curve, color table, ordered dither and color reduction. The next one
+scales the result up, nearest, to the output and draws the UI over it in full resolution. A shadow map is drawn
+first when it is needed.
 
 Lights, shadows, fog, sky, lightmaps: `docs/ai/lighting.md`. Material options and custom shaders:
 `docs/ai/materials.md`.
 
-Not built yet: transparency, particles, bloom, color LUT, UI, skinning, asset loading into the renderer.
+Not built yet: transparent surfaces such as window glass; only particles and the UI blend.
 
-Compiled example: `engine/examples/render.rs` (`cargo run -p angine-engine --example render`).
+Compiled examples: `render` for the basics, `layers` for characters, held items, UI, bloom and color table
+(`cargo run -p angine-engine --example layers`).
 
 ## See a frame
 
     angine run --scene night                                     # window, moving camera, live timings in the title
     angine run --headless --frames 60 --screenshot out.png --at 30 [--scene sample|stress|night]
 
-In the window: Escape closes, Space stops the camera, 1 to 9 and 0 switch groups of features of the night scene
-(the list is printed at start). A switch builds the scene again, which takes a moment.
+In the window: Escape closes, Space stops the camera, number and letter keys switch groups of features of the
+night scene (the list is printed at start). A switch builds the scene again, which takes a moment.
 
-Headless uses a fixed camera, writes frame 30 as a 1280x720 PNG and prints JSON: draw counts, GPU memory,
+Headless uses a fixed camera, writes frame 30 as a 1280x720 PNG (`--size 1920x1080` for another size) and prints JSON: draw counts, GPU memory,
 validation messages, allocations. It holds no timings, so two equal runs print equal reports. No display server
 is needed, only a Vulkan 1.3 driver. `--features none|all|fog,sky,...` picks features of the night scene.
 
@@ -41,14 +43,18 @@ let mut renderer = Renderer::new(&window, &config)?;          // winit window; d
 | `max_texture_arrays` | 64 | |
 | `max_materials` | 2048 | |
 | `max_vertices`, `max_indices` | 524288, 1572864 | sum over all live meshes |
+| `max_skin_vertices` | 65536 | sum over all live skinned meshes |
 | `max_instances` | 8192 | visible draw items per frame |
-| `max_lightmaps` | 8 | each for lightmaps, cubemaps, sky textures |
+| `max_lightmaps` | 8 | each for lightmaps, cubemaps, sky textures, color tables |
 | `shadow_size` | 512 | pixels per side of the shadow map |
+| `max_ui_quads` | 4096 | per frame |
+| `upload_bytes_per_frame` | 1 MiB | of a loading level |
 | `custom_shaders` | none | compiled material shaders, at most 8 |
 
 ## Load resources
 
-These calls allocate and wait for the GPU. Use them while loading, never per frame.
+These calls allocate and wait for the GPU. Use them while loading, never per frame. Whole packages load during play:
+see [levels](#levels).
 
 ```rust
 let mesh = renderer.create_mesh(&vertices, &indices)?;
@@ -62,7 +68,14 @@ let material = renderer.create_material(&MaterialDesc {
 - **Mesh**: triangle list, counter-clockwise front faces, back faces are not drawn. All meshes share
   one vertex and one index buffer.
 - **Vertex**: `Vertex::new(pos, normal, uv, uv2)`, 24 bytes. `uv` is stored as half floats and may leave
-  0..1 to tile. `uv2` is for lightmaps, 0..1; it is stored but not used yet.
+  0..1 to tile. `uv2` is for lightmaps, 0..1.
+- **More than a plain mesh**: `create_mesh_with(&MeshDesc { vertices, indices, low_indices, skin })`.
+- **Coarse level**: `low_indices: &coarse_indices(&vertices, &indices)`. It is drawn when the object is smaller on
+  screen than `renderer.lod_pixels` (50 internal pixels; 0 = never). `coarse_indices` returns an empty list when a
+  coarse version is not worth it, and that means none. The choice depends on distance only, and is made again when
+  the eye has moved 25 cm, so neither turning nor a swaying head makes objects flicker. Leave it out for objects made
+  of several touching meshes, such as lamps in a car body: a coarse body can cover the lamp.
+- **Skin**: one `SkinVertex` (4 bones, 4 weights that sum to 255) per vertex.
 - **Texture array**: layers of one size. uv (0, 0) is the top left texel, nearest filter, repeats.
   `srgb: true` for colors, `false` for normal and flow maps.
   - `Rgba8`: layer after layer, rows top to bottom; mips can be built for you.
@@ -102,11 +115,86 @@ After a frame:
 
 | Call | Gives |
 |---|---|
-| `stats()` | `submitted`, `culled`, `rejected`, `instances`, `draw_calls`, `triangles`, shadow casters, blobs |
-| `take_gpu_times()` | total, shadow, forward, custom, sky and post ms of the newest finished frame, two frames late |
+| `stats()` | `submitted`, `culled`, `rejected`, `instances`, `draw_calls`, `triangles`, `low_detail`, `poses`, `particles`, shadow casters, blobs |
+| `take_gpu_times()` | total, shadow, forward, custom, sky (with blobs and particles), post (with bloom) and UI ms of the newest finished frame, two frames late |
 | `gpu_memory()` | bytes reserved from the driver, and used |
 | `late_pipelines()` | must be 0 |
 | `read_pixels()`, `save_png(path)` | last frame, headless only |
+
+## Characters
+
+```rust
+player.render(alpha, &mut palette);                  // docs/ai/animation.md
+let pose = Some(draws.push_pose(&palette)?);         // at most 16 per frame
+draws.push(DrawItem { pose, casts_shadow: true, ..DrawItem::new(body, clothes, world) })?;
+draws.push(DrawItem { pose, casts_shadow: true, ..DrawItem::new(hat, felt, world) })?;
+```
+
+- A `PoseId` is valid for the list it came from, until `clear`.
+- Culling, light picking and shadows follow the pose. Skinned meshes combine with every material.
+- Bones must turn and scale evenly, or normals are wrong.
+- A mesh that uses more bones than the palette has, or a pose on a rigid mesh, counts in `rejected`. A skinned mesh
+  without a pose is drawn as it was modelled.
+- `render::models` has a person with `idle` and `walk`, hands and a car, built in code. Use them until real ones exist.
+
+## Hands and held items
+
+`DrawItem { held: true, .. }` draws in front of the whole scene, so the item never sticks in a wall.
+`transform` stays in world space: place it relative to the camera. It gets the light and the shadow of that place
+and never casts a shadow itself.
+
+`camera.with_held_fov(0.9)` gives held items a field of view of their own. Then a held item is not on screen exactly
+where its world position is: particles from the muzzle of a gun start beside it. Leave the field of view alone when
+that matters. Things closer than 2 cm or farther than 5 m are cut off.
+
+## UI and particles
+
+```rust
+renderer.set_ui_textures(&ui.font, &[image])?;       // once, and after loading the font for another height
+let layers = Layers { ui: Some(&ui), particles: Some(ParticleLayer { batches: &batches, sprites }) };
+renderer.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes)?;   // instead of `draw`
+```
+
+- UI: `docs/ai/ui.md`. Build it for the output size. Same picture as `Ui::raster`, within 1/255.
+- Particles: `docs/ai/particles.md`. `sprites` is a texture array; `Instance::layer` picks the layer. They fade where they cut into a surface and
+  close to the eye. Nothing lights them, so choose dark colors at night. Fog applies. Held items cover them.
+
+## Bloom and color table
+
+```rust
+renderer.post.bloom = Some(Bloom { threshold: 1.0, intensity: 0.35 });
+let table = renderer.create_color_table(|c| c * Vec3::new(0.9, 1.0, 1.1))?;   // load time
+renderer.post.color_table = Some(table);
+```
+
+Both are `None` at first and cost nothing then. Bloom starts where a color times `exposure` is above `threshold`. The
+function of a color table gets the color as on screen (0..1, sRGB encoded) and returns the wanted one.
+
+## Levels
+
+```rust
+renderer.load_level("game/levels/street.pak")?;      // returns at once
+// every frame, before drawing:
+if let Some(level) = renderer.take_level() { self.street = Some(level?); }
+for item in &street.items { draws.push(DrawItem { baked, ..*item })?; }
+renderer.unload_level(street);                       // the memory is free some frames later
+```
+
+- A thread reads, checks and prepares the package. Each `draw` copies up to `upload_bytes_per_frame`. No frame
+  waits or allocates, except in `load_level` itself (the path).
+- Levels arrive only while you draw. For a loading screen, draw an empty list with a UI.
+- `Level`: `items` in the order of `package.instances`, `meshes`, `materials`, `skins`, and `package` with
+  everything else (colliders, volumes, clips), without geometry and textures.
+- Animate: `let clip = level.package.clip(0, &level.skins[0])?`, then as in `docs/ai/animation.md`.
+- Meshes from 64 triangles on get a coarse level by themselves.
+- Textures of equal size and format share an array: use few sizes. Materials become `reflective` with roughness
+  below 0.5, or with any metal and roughness below 1.
+- Not loaded: the lighting section. Use `angine_pack::bake::lighting` and `create_lightmap`, which waits.
+- Measured by `cargo run --release -p angine-pack --example stream` (100k triangles, 50 textures, 4.7 MB, into the
+  running night street, i7-1165G7):
+  150 ms from request to `Level`; CPU work of a frame at most 4.8 ms while loading against 2.5 ms without; longest
+  frame 17.05 ms, one of 513, all others below 16.73. Under heavy load of other programs frames are late with and
+  without loading.
 
 ## Upscale
 
@@ -128,18 +216,40 @@ Every draw is a different material, so nothing is instanced: the worst case for 
 Frames are paced to 60 FPS and the GPU lowers its clock when it has little to do, so a light scene
 looks relatively more expensive than it is.
 
+GPU p99 in ms, Iris Xe, night street, each feature added to the 16 of `lighting.md`. Highest of 3 runs of 300 frames:
+the p99 is the cost at the lowest clock, which not every run reaches. Load of the machine 6 to 20.
+
+| Feature | 1280x720 | 1920x1080 |
+|---|---|---|
+| the 16 features, 100k triangles | 4.81 | 5.40 |
+| with `lod` (coarse levels, 53k triangles) | 4.34 | 4.92 |
+| `walk` (6 skinned people of 1352 triangles) | +0.12 | +0.13 |
+| `held` | +0.01 | 0 |
+| `particles` (1059) | +0.20 | +0.20 |
+| `bloom` | +0.21 | +0.17 |
+| `table` | +0.06 | +0.01 |
+| `ui` (key list, subtitle, prompt) | +0.14 | +0.24 |
+| all of it | 4.87 | 5.56 |
+
+The upscale alone takes 0.6 ms more at 1080p. It is bound by memory, not by its shader, and gets slower when
+other programs use the memory. With everything on at 1080p the 5 ms budget is not always kept: turn off
+bloom or particles there, or keep UI panels small.
+
 ## Errors
 
 | Code | When |
 |---|---|
 | E0400 | shared vertex/index buffer or GPU memory full |
 | E0401 E0402 E0403 | bad mesh, texture or material data |
-| E0404 | a pool or the draw list is full |
+| E0404 | a pool, the draw list, the poses, the UI quads or the queue of levels is full |
 | E0405 | a pipeline was created after loading |
 | E0406 | screenshot failed (windowed renderer, no frame yet, path not writable) |
 | E0407 | `--frames`, `--screenshot` or `--at` without `--headless` |
 | E0408 | bad shadow source, see `lighting.md` |
 | E0410 to E0413 | custom shaders, see `materials.md` |
+| E0430 | the joints of a skin in a package are no plain hierarchy |
+| E0431 | the loader thread did not start |
+| E0700, E0711, E0712, E0715 | package unreadable, damaged, of another version, too large |
 
 ## Change the renderer
 
@@ -153,6 +263,11 @@ looks relatively more expensive than it is.
     bindings.rs   the one descriptor set of the scene shaders, one copy per frame in flight
     pipeline.rs   the fixed pipeline list, pipeline cache file
     pass.rs       targets, upscale rectangle, recording of all passes
+    grade.rs      bloom images, color table, inputs of the tone pass
+    overlay.rs    UI pass
+    level.rs      loader thread, upload per frame, `Level`
+    lod.rs        `coarse_indices`
+    models.rs     person, hands and car built in code
     swapchain.rs  window output
     scene.rs      sample and stress scenes        night.rs   the night street
     mod.rs        Renderer: startup, one frame, read back, teardown
@@ -163,8 +278,12 @@ looks relatively more expensive than it is.
 - **New shader**: add the file to `SHADERS` in `engine/build.rs`.
 - **New pipeline**: add an entry to the list in `Pipelines::load` and to `PipelineId`. Nothing may
   create one later: `Pipelines::create` refuses with E0405.
-- **Bloom, color LUT**: marked places in `tone.frag`; bindings 1 and 2 of the set in `InternalTargets::new`.
+- Skin vertices and bones are read from storage buffers in `vertex.glsl`, so skinned meshes need no pipelines of their
+  own.
+- The stored depth is split: 0 to 0.02 for held items, the rest for the scene (`HELD_DEPTH`).
+- An image may only be destroyed when no frame in flight has a descriptor set that names it, used or not. That is why
+  `unload_level` takes textures out of the list first and frees them later.
 - The output format is UNORM and `tone.frag` writes sRGB-encoded values, because it quantizes in that
   space. Do not switch the output to an sRGB format.
-- Uploads wait for the GPU one by one. Loading many assets during play needs a batched path first.
+- `create_*` uploads wait for the GPU one by one. During play use a package.
 - After a change run with validation (AGENTS.md): `validation_messages` must be 0.

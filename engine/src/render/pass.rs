@@ -3,14 +3,18 @@
 use ash::{Device, vk};
 
 use crate::core::error::{AngineError, VkCtx};
-use crate::render::PostSettings;
 use crate::render::alloc::{GpuAllocator, GpuImage, ImageDesc, as_bytes};
 use crate::render::context::VkContext;
+use crate::render::grade::Grade;
+use crate::render::level::Levels;
 use crate::render::light::Environment;
 use crate::render::material::FORWARD_VARIANTS;
-use crate::render::pipeline::{Pipelines, PostPush};
+use crate::render::overlay::UiPass;
+use crate::render::pipeline::{Pipelines, PostPush, TONE_BLOOM, TONE_TABLE};
 use crate::render::resource::ResourceStore;
-use crate::render::submit::{Batch, Batcher};
+use crate::render::submit::{Batch, Batcher, HELD_DEPTH};
+use crate::render::{Bloom, PostSettings};
+use crate::ui::Ui;
 
 /// Where the internal image lands in the output, in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,8 +87,8 @@ pub(crate) struct InternalTargets {
     sampler: vk::Sampler,
     pub set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
-    /// Reads `color`, and reads `toned`.
-    sets: [vk::DescriptorSet; 2],
+    /// Reads `toned`.
+    upscale_set: vk::DescriptorSet,
 }
 
 impl InternalTargets {
@@ -115,7 +119,7 @@ impl InternalTargets {
                     "internal depth",
                     extent,
                     vk::Format::D32_SFLOAT,
-                    vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
+                    vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
                 )
             },
         )?;
@@ -130,11 +134,10 @@ impl InternalTargets {
             ),
         )?;
 
-        // The shader uses texelFetch; the sampler only completes the descriptor.
+        // Nearest filter by default.
         // SAFETY: valid device and create info.
         let sampler =
             unsafe { device.create_sampler(&vk::SamplerCreateInfo::default(), None) }.ctx("vkCreateSampler")?;
-        // Bloom and the color LUT become bindings 1 and 2 of this set.
         let bindings = [vk::DescriptorSetLayoutBinding::default()
             .binding(0)
             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -144,28 +147,26 @@ impl InternalTargets {
         // SAFETY: valid device and bindings.
         let set_layout =
             unsafe { device.create_descriptor_set_layout(&layout_ci, None) }.ctx("vkCreateDescriptorSetLayout")?;
-        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 2 }];
-        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(2).pool_sizes(&sizes);
+        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 1 }];
+        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes);
         // SAFETY: valid device and pool sizes.
         let pool = unsafe { device.create_descriptor_pool(&pool_ci, None) }.ctx("vkCreateDescriptorPool")?;
-        let layouts = [set_layout; 2];
+        let layouts = [set_layout];
         let set_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts);
-        // SAFETY: `pool` holds exactly these two sets.
-        let sets = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?;
-        for (&set, image) in sets.iter().zip([&color, &toned]) {
-            let info = [vk::DescriptorImageInfo::default()
-                .sampler(sampler)
-                .image_view(image.view)
-                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-            let write = [vk::WriteDescriptorSet::default()
-                .dst_set(set)
-                .dst_binding(0)
-                .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                .image_info(&info)];
-            // SAFETY: the set is new and all handles are live.
-            unsafe { device.update_descriptor_sets(&write, &[]) };
-        }
-        Ok(Self { color, depth, toned, sampler, set_layout, pool, sets: [sets[0], sets[1]] })
+        // SAFETY: `pool` holds exactly this set.
+        let upscale_set = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?[0];
+        let info = [vk::DescriptorImageInfo::default()
+            .sampler(sampler)
+            .image_view(toned.view)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let write = [vk::WriteDescriptorSet::default()
+            .dst_set(upscale_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .image_info(&info)];
+        // SAFETY: the set is new and all handles are live.
+        unsafe { device.update_descriptor_sets(&write, &[]) };
+        Ok(Self { color, depth, toned, sampler, set_layout, pool, upscale_set })
     }
 
     /// The device must be idle.
@@ -207,9 +208,9 @@ pub(crate) fn shadow_map(ctx: &VkContext, allocator: &mut GpuAllocator, size: u3
     Ok(image)
 }
 
-/// Timestamps of a frame: start, shadow, engine materials, one per custom shader, sky and blobs, post.
+/// Timestamps of a frame: start, shadow, engine materials, one per custom shader, sky and blobs, post, UI.
 pub(crate) const fn queries_per_frame(custom_shaders: usize) -> u32 {
-    5 + custom_shaders as u32
+    6 + custom_shaders as u32
 }
 
 pub(crate) struct FrameRecord<'a> {
@@ -230,6 +231,14 @@ pub(crate) struct FrameRecord<'a> {
     pub pipelines: &'a Pipelines,
     pub resources: &'a ResourceStore,
     pub batcher: &'a Batcher,
+    pub levels: &'a Levels,
+    pub grade: &'a Grade,
+    /// Input of the tone pass, and whether it has a color table.
+    pub tone_set: (vk::DescriptorSet, bool),
+    pub ui_pass: &'a UiPass,
+    pub ui: Option<&'a Ui<'a>>,
+    /// Particles written for this slot.
+    pub particles: u32,
 }
 
 pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), AngineError> {
@@ -256,12 +265,13 @@ pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), A
         device.cmd_bind_index_buffer(cmd, r.resources.index_buf.raw, 0, vk::IndexType::UINT32);
     }
     stamp(0, vk::PipelineStageFlags2::TOP_OF_PIPE);
+    r.levels.record(device, cmd);
     if !r.batcher.shadow().is_empty() {
         record_shadow(device, r);
     }
     stamp(1, vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS);
     record_forward(device, r, |i| stamp(2 + i, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
-    record_post(device, r);
+    record_post(device, r, || stamp(count as usize - 2, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
     stamp(count as usize - 1, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
     // SAFETY: `cmd` is recording and no render pass is open.
     unsafe { device.end_command_buffer(cmd) }.ctx("vkEndCommandBuffer")
@@ -274,8 +284,10 @@ const DEPTH_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     base_array_layer: 0,
     layer_count: 1,
 };
-const FRAGMENT_READ: Sync = (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_SAMPLED_READ);
-const COLOR_WRITE: Sync = (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
+pub(crate) const FRAGMENT_READ: Sync =
+    (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_SAMPLED_READ);
+pub(crate) const COLOR_WRITE: Sync =
+    (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
 const DEPTH_WRITE: Sync = (
     vk::PipelineStageFlags2::from_raw(
         vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw() | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.as_raw(),
@@ -295,14 +307,14 @@ fn depth_attachment(view: vk::ImageView, store: vk::AttachmentStoreOp) -> vk::Re
         .clear_value(vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 } })
 }
 
-fn set_area(device: &Device, cmd: vk::CommandBuffer, extent: vk::Extent2D) {
+fn set_area(device: &Device, cmd: vk::CommandBuffer, extent: vk::Extent2D, (min_depth, max_depth): (f32, f32)) {
     let viewport = [vk::Viewport {
         x: 0.0,
         y: 0.0,
         width: extent.width as f32,
         height: extent.height as f32,
-        min_depth: 0.0,
-        max_depth: 1.0,
+        min_depth,
+        max_depth,
     }];
     // SAFETY: `cmd` is recording.
     unsafe {
@@ -382,7 +394,7 @@ fn record_shadow(device: &Device, r: &FrameRecord<'_>) {
         device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_write));
         device.cmd_begin_rendering(cmd, &rendering);
     }
-    set_area(device, cmd, map.extent);
+    set_area(device, cmd, map.extent, (0.0, 1.0));
     let mut batches = r.batcher.shadow();
     for (p, &pipeline) in r.pipelines.shadow.iter().enumerate() {
         let now = take_pipeline(&mut batches, p);
@@ -396,6 +408,19 @@ fn record_shadow(device: &Device, r: &FrameRecord<'_>) {
         device.cmd_end_rendering(cmd);
         device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
     }
+}
+
+/// Batches of forward pipeline `p`.
+fn draw_forward(device: &Device, r: &FrameRecord<'_>, p: usize, batches: &[Batch]) {
+    if batches.is_empty() {
+        return;
+    }
+    if FORWARD_VARIANTS.get(p).is_some_and(|v| v.depth_first) {
+        bind(device, r.cmd, r.pipelines.alpha_depth);
+        draw_batches(device, r.cmd, batches, true);
+    }
+    bind(device, r.cmd, r.pipelines.forward[p]);
+    draw_batches(device, r.cmd, batches, true);
 }
 
 /// 3D scene at internal resolution. Calls `done(i)` after the engine materials (0), after each custom
@@ -417,7 +442,8 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
         image_barrier(
             r.internal.depth.raw,
             DEPTH_RANGE,
-            DEPTH_WRITE,
+            // The fragment shader of the particles read it.
+            (DEPTH_WRITE.0 | vk::PipelineStageFlags2::FRAGMENT_SHADER, DEPTH_WRITE.1),
             DEPTH_WRITE,
             vk::ImageLayout::UNDEFINED,
             vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
@@ -430,7 +456,8 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
         .load_op(vk::AttachmentLoadOp::CLEAR)
         .store_op(vk::AttachmentStoreOp::STORE)
         .clear_value(vk::ClearValue { color: clear })];
-    let depth = depth_attachment(r.internal.depth.view, vk::AttachmentStoreOp::DONT_CARE);
+    let keep = if r.particles > 0 { vk::AttachmentStoreOp::STORE } else { vk::AttachmentStoreOp::DONT_CARE };
+    let depth = depth_attachment(r.internal.depth.view, keep);
     let rendering = vk::RenderingInfo::default()
         .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent })
         .layer_count(1)
@@ -441,19 +468,18 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
         device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
         device.cmd_begin_rendering(cmd, &rendering);
     }
-    set_area(device, cmd, extent);
-    let mut batches = r.batcher.forward();
-    let engine_pipelines = FORWARD_VARIANTS.len();
-    for (p, &pipeline) in r.pipelines.forward.iter().enumerate() {
-        let now = take_pipeline(&mut batches, p);
-        if !now.is_empty() {
-            if FORWARD_VARIANTS.get(p).is_some_and(|v| v.depth_first) {
-                bind(device, cmd, r.pipelines.alpha_depth);
-                draw_batches(device, cmd, now, true);
-            }
-            bind(device, cmd, pipeline);
-            draw_batches(device, cmd, now, true);
+    let (held, mut batches) = r.batcher.forward().split_at(r.batcher.forward().partition_point(|b| b.held));
+    if !held.is_empty() {
+        set_area(device, cmd, extent, (0.0, HELD_DEPTH));
+        let mut held = held;
+        for p in 0..r.pipelines.forward.len() {
+            draw_forward(device, r, p, take_pipeline(&mut held, p));
         }
+    }
+    set_area(device, cmd, extent, (HELD_DEPTH, 1.0));
+    let engine_pipelines = FORWARD_VARIANTS.len();
+    for p in 0..r.pipelines.forward.len() {
+        draw_forward(device, r, p, take_pipeline(&mut batches, p));
         if p + 1 >= engine_pipelines {
             done(p + 1 - engine_pipelines);
         }
@@ -471,64 +497,145 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
     }
     // SAFETY: the render pass opened above is still open.
     unsafe { device.cmd_end_rendering(cmd) };
+    if r.particles > 0 {
+        record_particles(device, r);
+    }
     done(r.pipelines.forward.len() - engine_pipelines + 1);
 }
 
-/// Fullscreen triangle into `target`, reading one image.
-fn draw_fullscreen(
-    device: &Device,
-    r: &FrameRecord<'_>,
-    pipeline: vk::Pipeline,
-    set: vk::DescriptorSet,
-    target: (vk::ImageView, vk::Extent2D),
-    rect: UpscaleRect,
-) {
-    let (cmd, out) = (r.cmd, target.1);
-    // Clearing gives the black letterbox bars.
+/// A pass of its own, because it reads the depth that the pass before wrote.
+fn record_particles(device: &Device, r: &FrameRecord<'_>) {
+    let (cmd, extent) = (r.cmd, r.internal.color.extent);
+    let read_only = vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL;
+    let read = (DEPTH_WRITE.0 | FRAGMENT_READ.0, vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | FRAGMENT_READ.1);
+    let attachment = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
+    let blend = (COLOR_WRITE.0, COLOR_WRITE.1 | vk::AccessFlags2::COLOR_ATTACHMENT_READ);
+    let from = vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL;
+    let barriers = [
+        image_barrier(r.internal.depth.raw, DEPTH_RANGE, DEPTH_WRITE, read, from, read_only),
+        image_barrier(r.internal.color.raw, color_range(1, 1), COLOR_WRITE, blend, attachment, attachment),
+    ];
     let color = [vk::RenderingAttachmentInfo::default()
-        .image_view(target.0)
-        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-        .load_op(vk::AttachmentLoadOp::CLEAR)
-        .store_op(vk::AttachmentStoreOp::STORE)
-        .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] } })];
+        .image_view(r.internal.color.view)
+        .image_layout(attachment)
+        .load_op(vk::AttachmentLoadOp::LOAD)
+        .store_op(vk::AttachmentStoreOp::STORE)];
+    let depth = vk::RenderingAttachmentInfo::default()
+        .image_view(r.internal.depth.view)
+        .image_layout(read_only)
+        .load_op(vk::AttachmentLoadOp::LOAD)
+        .store_op(vk::AttachmentStoreOp::NONE);
     let rendering = vk::RenderingInfo::default()
-        .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent: out })
+        .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent })
         .layer_count(1)
-        .color_attachments(&color);
-    let viewport = [vk::Viewport {
-        x: rect.x as f32,
-        y: rect.y as f32,
-        width: rect.width as f32,
-        height: rect.height as f32,
-        min_depth: 0.0,
-        max_depth: 1.0,
-    }];
-    let scissor = [vk::Rect2D {
-        offset: vk::Offset2D { x: rect.x as i32, y: rect.y as i32 },
-        extent: vk::Extent2D { width: rect.width.min(out.width), height: rect.height.min(out.height) },
-    }];
-    let push = PostPush {
-        exposure: r.post.exposure,
-        color_steps: (r.post.color_levels.max(2) - 1) as f32,
-        dither: r.post.dither,
-    };
-    let layout = r.pipelines.post_layout;
-    bind(device, cmd, pipeline);
-    // SAFETY: `cmd` is recording outside a render pass, every handle outlives the frame, and `PostPush` has
-    // no padding.
+        .color_attachments(&color)
+        .depth_attachment(&depth);
+    // SAFETY: `cmd` is recording outside a render pass, the images outlive the frame, the pipeline matches, and
+    // `draw_layers` wrote the particles of this slot. The viewport of the 3D pass still holds.
     unsafe {
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
         device.cmd_begin_rendering(cmd, &rendering);
-        device.cmd_set_viewport(cmd, 0, &viewport);
-        device.cmd_set_scissor(cmd, 0, &scissor);
-        device.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, layout, 0, &[set], &[]);
-        device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::FRAGMENT, 0, as_bytes(&[push]));
-        device.cmd_draw(cmd, 3, 1, 0, 0);
+        bind(device, cmd, r.pipelines.particles);
+        device.cmd_draw(cmd, 6, r.particles, 0, 0);
         device.cmd_end_rendering(cmd);
     }
 }
 
-/// Tone, dither and color reduction at internal resolution, then nearest upscale into the output.
-fn record_post(device: &Device, r: &FrameRecord<'_>) {
+/// Triangle over the whole of an image, in a render pass of its own.
+pub(crate) struct Fullscreen {
+    pub pipeline: vk::Pipeline,
+    pub set: vk::DescriptorSet,
+    pub view: vk::ImageView,
+    pub extent: vk::Extent2D,
+    /// Part to fill; the rest becomes black. `None` = everything.
+    pub rect: Option<UpscaleRect>,
+    /// Keeps what is in the image.
+    pub keep: bool,
+}
+
+impl Fullscreen {
+    /// `after` records into the same render pass.
+    pub fn record(&self, device: &Device, r: &FrameRecord<'_>, after: impl FnOnce()) {
+        let (cmd, out) = (r.cmd, self.extent);
+        // Every pixel is written once: clearing the image first would double the writes.
+        let load = if self.keep { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::DONT_CARE };
+        let color = [vk::RenderingAttachmentInfo::default()
+            .image_view(self.view)
+            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .load_op(load)
+            .store_op(vk::AttachmentStoreOp::STORE)];
+        let rendering = vk::RenderingInfo::default()
+            .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent: out })
+            .layer_count(1)
+            .color_attachments(&color);
+        let whole = UpscaleRect { x: 0, y: 0, width: out.width, height: out.height, integer_scale: None };
+        let rect = self.rect.unwrap_or(whole);
+        let viewport = [vk::Viewport {
+            x: rect.x as f32,
+            y: rect.y as f32,
+            width: rect.width as f32,
+            height: rect.height as f32,
+            min_depth: 0.0,
+            max_depth: 1.0,
+        }];
+        let scissor = [vk::Rect2D {
+            offset: vk::Offset2D { x: rect.x as i32, y: rect.y as i32 },
+            extent: vk::Extent2D { width: rect.width.min(out.width), height: rect.height.min(out.height) },
+        }];
+        let bloom = r.post.bloom.unwrap_or(Bloom { threshold: 0.0, intensity: 0.0 });
+        let push = PostPush {
+            exposure: r.post.exposure,
+            color_steps: (r.post.color_levels.max(2) - 1) as f32,
+            dither: r.post.dither,
+            bloom_threshold: bloom.threshold,
+            bloom_intensity: bloom.intensity,
+        };
+        let tone = r.pipelines.tone.contains(&self.pipeline);
+        let layout = if tone { r.pipelines.tone_layout } else { r.pipelines.post_layout };
+        bind(device, cmd, self.pipeline);
+        // SAFETY: `cmd` is recording outside a render pass, every handle outlives the frame, and `PostPush` has
+        // no padding.
+        unsafe {
+            device.cmd_begin_rendering(cmd, &rendering);
+            device.cmd_set_viewport(cmd, 0, &viewport);
+            device.cmd_set_scissor(cmd, 0, &scissor);
+            device.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, layout, 0, &[self.set], &[]);
+            device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::FRAGMENT, 0, as_bytes(&[push]));
+            device.cmd_draw(cmd, 3, 1, 0, 0);
+        }
+        clear_bars(device, cmd, out, rect);
+        after();
+        // SAFETY: the render pass opened above is still open.
+        unsafe { device.cmd_end_rendering(cmd) };
+    }
+}
+
+/// Blackens what `rect` leaves free: bars above and below over the whole width, bars at the sides between them.
+fn clear_bars(device: &Device, cmd: vk::CommandBuffer, out: vk::Extent2D, rect: UpscaleRect) {
+    let (right, bottom) = ((rect.x + rect.width).min(out.width), (rect.y + rect.height).min(out.height));
+    let height = bottom - rect.y;
+    let bars = [
+        (0, 0, out.width, rect.y),
+        (0, bottom, out.width, out.height - bottom),
+        (0, rect.y, rect.x, height),
+        (right, rect.y, out.width - right, height),
+    ];
+    let black = vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] };
+    let clear = [vk::ClearAttachment {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        color_attachment: 0,
+        clear_value: vk::ClearValue { color: black },
+    }];
+    for (x, y, width, height) in bars.into_iter().filter(|b| b.2 > 0 && b.3 > 0) {
+        let (offset, extent) = (vk::Offset2D { x: x as i32, y: y as i32 }, vk::Extent2D { width, height });
+        let area = [vk::ClearRect { rect: vk::Rect2D { offset, extent }, base_array_layer: 0, layer_count: 1 }];
+        // SAFETY: a render pass is open and the area lies inside its color attachment.
+        unsafe { device.cmd_clear_attachments(cmd, &clear, &area) };
+    }
+}
+
+/// Bloom, tone, dither and color reduction at internal resolution, nearest upscale into the output, `done`, UI.
+fn record_post(device: &Device, r: &FrameRecord<'_>, done: impl FnOnce()) {
     let internal = r.internal.color.extent;
     let size = (internal.width, internal.height);
     let barrier = |image, src, dst, old, new| image_barrier(image, color_range(1, 1), src, dst, old, new);
@@ -554,8 +661,13 @@ fn record_post(device: &Device, r: &FrameRecord<'_>) {
             target,
         ),
     ]);
-    let whole = upscale_rect(size, size);
-    draw_fullscreen(device, r, r.pipelines.tone, r.internal.sets[0], (r.internal.toned.view, internal), whole);
+    let (set, has_table) = r.tone_set;
+    if r.post.bloom.is_some() {
+        r.grade.record_bloom(device, r);
+    }
+    let options = usize::from(r.post.bloom.is_some()) * TONE_BLOOM + usize::from(has_table) * TONE_TABLE;
+    let (view, pipeline) = (r.internal.toned.view, r.pipelines.tone[options]);
+    Fullscreen { pipeline, set, view, extent: internal, rect: None, keep: false }.record(device, r, || {});
     pipeline_barrier(&[
         barrier(r.internal.toned.raw, COLOR_WRITE, FRAGMENT_READ, target, readable),
         // COLOR_ATTACHMENT_OUTPUT chains with the acquire semaphore, COPY with a previous screenshot.
@@ -567,8 +679,20 @@ fn record_post(device: &Device, r: &FrameRecord<'_>) {
             target,
         ),
     ]);
-    let rect = upscale_rect(size, (r.output_extent.width, r.output_extent.height));
-    draw_fullscreen(device, r, r.pipelines.upscale, r.internal.sets[1], (r.output_view, r.output_extent), rect);
+    let upscale = Fullscreen {
+        pipeline: r.pipelines.upscale,
+        set: r.internal.upscale_set,
+        view: r.output_view,
+        extent: r.output_extent,
+        rect: Some(upscale_rect(size, (r.output_extent.width, r.output_extent.height))),
+        keep: false,
+    };
+    upscale.record(device, r, || {
+        done();
+        if let Some(ui) = r.ui {
+            r.ui_pass.record(device, r.cmd, r.slot, r.pipelines, r.output_extent, ui);
+        }
+    });
     let output_dst = if r.output_final == vk::ImageLayout::TRANSFER_SRC_OPTIMAL {
         (vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ)
     } else {

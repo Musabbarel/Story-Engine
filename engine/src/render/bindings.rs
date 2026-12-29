@@ -18,13 +18,15 @@ struct Written {
     sky: Option<SkyTextureHandle>,
 }
 
-/// Buffers behind bindings 0 and 1, cut into one part per frame slot.
+/// Buffers behind bindings 0, 1, 9 and 11, cut into one part per frame slot.
 pub(crate) struct SlotBuffers<'a> {
     pub frame: &'a GpuBuffer,
     /// Bytes from one slot to the next.
     pub frame_stride: u64,
     pub instances: &'a GpuBuffer,
     pub instances_stride: u64,
+    pub bones: &'a GpuBuffer,
+    pub particles: &'a GpuBuffer,
 }
 
 pub(crate) struct SceneBindings {
@@ -44,6 +46,11 @@ pub(crate) struct SceneBindings {
 const TEXTURES: u32 = 3;
 /// Bindings 4 to 8: lightmap, its direction, shadow map, reflection, sky.
 const SINGLE_IMAGES: u32 = 5;
+const BONES: u32 = 9;
+const SKIN: u32 = 10;
+const PARTICLES: u32 = 11;
+/// Depth of the 3D pass, for soft particles.
+const DEPTH: u32 = 12;
 
 impl SceneBindings {
     pub fn new(
@@ -52,6 +59,7 @@ impl SceneBindings {
         buffers: &SlotBuffers<'_>,
         shadow_view: vk::ImageView,
         shadow_format: vk::Format,
+        depth_view: vk::ImageView,
     ) -> Result<Self, AngineError> {
         let device = &ctx.device;
         let texture_count = resources.texture_views.len() as u32;
@@ -76,11 +84,15 @@ impl SceneBindings {
             // The vertex shader reads the sky for the fog color.
             bindings.push(binding(TEXTURES + i, image, 1, both));
         }
+        for i in [BONES, SKIN, PARTICLES] {
+            bindings.push(binding(i, storage, 1, vk::ShaderStageFlags::VERTEX));
+        }
+        bindings.push(binding(DEPTH, image, 1, vk::ShaderStageFlags::FRAGMENT));
         let layout_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
         let sizes = [
             vk::DescriptorPoolSize { ty: uniform, descriptor_count: slots },
-            vk::DescriptorPoolSize { ty: storage, descriptor_count: 2 * slots },
-            vk::DescriptorPoolSize { ty: image, descriptor_count: (texture_count + SINGLE_IMAGES) * slots },
+            vk::DescriptorPoolSize { ty: storage, descriptor_count: 5 * slots },
+            vk::DescriptorPoolSize { ty: image, descriptor_count: (texture_count + SINGLE_IMAGES + 1) * slots },
         ];
         let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(slots).pool_sizes(&sizes);
         // SAFETY: valid device and create infos; the pool holds exactly these sets.
@@ -92,20 +104,6 @@ impl SceneBindings {
             (layout, pool, device.allocate_descriptor_sets(&set_ci).ctx("vkAllocateDescriptorSets")?)
         };
         let sets = [sets[0], sets[1]];
-
-        for (slot, &set) in sets.iter().enumerate() {
-            let slot = slot as u64;
-            let part = |b: &GpuBuffer, offset, range| [vk::DescriptorBufferInfo { buffer: b.raw, offset, range }];
-            let frame = part(buffers.frame, slot * buffers.frame_stride, size_of::<FrameUniform>() as u64);
-            let instances = part(buffers.instances, slot * buffers.instances_stride, buffers.instances_stride);
-            let materials = part(&resources.material_buf, 0, vk::WHOLE_SIZE);
-            let write = |i, ty, info| {
-                vk::WriteDescriptorSet::default().dst_set(set).dst_binding(i).descriptor_type(ty).buffer_info(info)
-            };
-            let writes = [write(0, uniform, &frame), write(1, storage, &instances), write(2, storage, &materials)];
-            // SAFETY: the set is new and the buffers live as long as the renderer.
-            unsafe { device.update_descriptor_sets(&writes, &[]) };
-        }
 
         let (near, lin) = (vk::Filter::NEAREST, vk::Filter::LINEAR);
         let (repeat, clamp) = (vk::SamplerAddressMode::REPEAT, vk::SamplerAddressMode::CLAMP_TO_EDGE);
@@ -123,6 +121,40 @@ impl SceneBindings {
             // SAFETY: valid device and create info.
             unsafe { device.create_sampler(&ci, None) }.ctx("vkCreateSampler")
         };
+        let nearest = sampler(near, repeat, repeat, false)?;
+        for (slot, &set) in sets.iter().enumerate() {
+            let slot = slot as u64;
+            let part = |b: &GpuBuffer, offset, range| [vk::DescriptorBufferInfo { buffer: b.raw, offset, range }];
+            let frame = part(buffers.frame, slot * buffers.frame_stride, size_of::<FrameUniform>() as u64);
+            let instances = part(buffers.instances, slot * buffers.instances_stride, buffers.instances_stride);
+            let materials = part(&resources.material_buf, 0, vk::WHOLE_SIZE);
+            let write = |i, ty, info| {
+                vk::WriteDescriptorSet::default().dst_set(set).dst_binding(i).descriptor_type(ty).buffer_info(info)
+            };
+            let half = |b: &GpuBuffer| part(b, slot * (b.size / slots as u64), b.size / slots as u64);
+            let (bones, particles) = (half(buffers.bones), half(buffers.particles));
+            let skin = part(&resources.skin_buf, 0, vk::WHOLE_SIZE);
+            let depth = [vk::DescriptorImageInfo::default()
+                .sampler(nearest)
+                .image_view(depth_view)
+                .image_layout(vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL)];
+            let writes = [
+                write(0, uniform, &frame),
+                write(1, storage, &instances),
+                write(2, storage, &materials),
+                write(BONES, storage, &bones),
+                write(SKIN, storage, &skin),
+                write(PARTICLES, storage, &particles),
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(DEPTH)
+                    .descriptor_type(image)
+                    .image_info(&depth),
+            ];
+            // SAFETY: the set is new and the buffers live as long as the renderer.
+            unsafe { device.update_descriptor_sets(&writes, &[]) };
+        }
+
         // Filtering a shadow map blends four comparisons, which softens its edge for free where supported.
         let soft = ctx.format_supports(shadow_format, vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR);
         Ok(Self {
@@ -131,7 +163,7 @@ impl SceneBindings {
             sets,
             written: [None; FRAMES_IN_FLIGHT],
             infos: Vec::with_capacity((texture_count + SINGLE_IMAGES) as usize),
-            nearest: sampler(near, repeat, repeat, false)?,
+            nearest,
             linear: sampler(lin, clamp, clamp, false)?,
             sky: sampler(lin, repeat, clamp, false)?,
             shadow: sampler(if soft { lin } else { near }, clamp, clamp, true)?,

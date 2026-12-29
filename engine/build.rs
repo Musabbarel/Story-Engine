@@ -13,11 +13,17 @@ const SHADERS: &[&str] = &[
     "shadow_alpha.frag",
     "sky.vert",
     "sky.frag",
+    "particle.vert",
+    "particle.frag",
     "blob.vert",
     "blob.frag",
     "fullscreen.vert",
     "tone.frag",
+    "bloom_down.frag",
+    "bloom_up.frag",
     "upscale.frag",
+    "ui.vert",
+    "ui.frag",
 ];
 /// Material functions that ship with the engine, in shaders/materials.
 const MATERIALS: &[&str] = &["wet_asphalt"];

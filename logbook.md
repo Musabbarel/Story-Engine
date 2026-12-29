@@ -402,3 +402,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Sonnet-2'nin 12 motor uyumsuzluğu düzeltmesi temiz kopyada GEÇTİ (tüm testler, clippy, fmt, `angine check` 0 uyarı), commit edildi. Oyun adımı 0,040 ms ortalama, %1 0,158 ms (yük 7-11). Karar: Sonnet-2 F2d bitene kadar bekliyor, Claude kotası çizime kalsın.
+
+## 2026-12-29 23:29
+- Ajan: F2d çizim bağlama alt ajanı (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Arayüz geçişi (CPU çizimle fark en çok 1/255), skinned karakter (kare başına 16 poz, CPU referansıyla aynı), el katmanı, arka planda paket yükleme (`load_level`), bloom, renk tablosu, 2 LOD, parçacık çizimi eklendi. Paket okuyucu `pack`'ten `engine/src/package.rs`'e taşındı. Gece sahnesine kodla yapılmış insan, araba, el modelleri kondu, ay küçültüldü. GPU %1 kare, 3 çalıştırmanın en yükseği: eski 16 özellik + LOD 720p 4,34, 1080p 4,92 ms; yeni özelliklerin hepsi açık 720p 4,87, 1080p 5,56 ms (1080p'de bütçeyi aşıyor). 100k üçgen + 50 doku oyun çalışırken 150 ms'de yüklendi, en uzun kare 17,05 ms, ayırma 0. E0430, E0431 eklendi. Kaza: ayrı çalışma kopyasında kaydedilmemiş değişikliklerin üstüne yazıldı, komut geçmişinden geri kuruldu; canlı ağaç etkilenmedi.
+
+## 2026-12-30 00:04
+- Ajan: Sonnet-2 (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: game/ çizici ve pencereye bağlandı (test-dunyasi): winit döngüsü app.rs::run_program, paket yükleme, sky bake, güneş gölgesi, duraklatma menüsü, ayarlar, ses, gamepad, headless tekrar/ekran görüntüsü/ölçüm. İçerik yükleyici Package::skin/clip kullanıyor. Doğrulama katmanı 0 mesaj. Release headless 68 sn yürüyüş, yük 5-8: GPU p99 720p 3,5-3,7 ms, 1080p 4,3-4,5 ms; kayıt noktası karesinde 32 ayırma, diğerlerinde 0. Pencere açılmadı.
+
+## 2026-12-30 00:17
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F2d temiz kopyada GEÇTİ (455 test, clippy, fmt, Vulkan doğrulama 0 ileti), commit edildi. Ölçüm (yük 7-11, 3 deneme): 720p GPU %1 4,74-4,84 ms, 1080p 5,39-5,59 ms. Bozuk paket testi 4 s'den 829 s'ye çıkmıştı: paket okuyucu optimize edilmeyen `engine`'e taşınmış, elle yazılmış crc32 yavaş kalmış. Ağaçta zaten olan `crc32fast` kullanıldı, 15 s. (`engine` opt-level 1 denendi: test 4,8 s ama derleme 81 s'den 231 s'ye çıktı, vazgeçildi.)

@@ -127,6 +127,7 @@ dependencies = [
  "ash",
  "ash-window",
  "cpal",
+ "crc32fast",
  "gilrs",
  "glam 0.34.4",
  "png",

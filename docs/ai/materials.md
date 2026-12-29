@@ -26,7 +26,7 @@ Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 | `snap`, `affine` | PS1 look: jumping vertices, warping textures |
 | `custom` | your own shader, below |
 
-- All options combine, except `custom` with the texture options.
+- All options combine, except `custom` with the texture options. Skinned and held items take every material.
 - Vertices carry no tangents and no color. Tangents come from the uv, so a normal map needs a uv without
   zero-size areas.
 - Trunk and crown of a tree sway together when both have their origin at the root.

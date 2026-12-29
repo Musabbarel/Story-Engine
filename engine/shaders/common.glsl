@@ -31,6 +31,9 @@ struct Light {
 layout(set = 0, binding = 0, std140) uniform Frame {
     mat4 view_proj;
     mat4 shadow_view_proj;
+    mat4 held_view_proj;      // first-person hands and items
+    // Stored depth to meters: x / (y - (stored - w) * z).
+    vec4 depth;
     vec3 eye;
     float time;
     // View ray of a pixel = forward + ndc.x * right + ndc.y * down.
@@ -59,7 +62,8 @@ layout(set = 0, binding = 0, std140) uniform Frame {
     uint lightmap_pages;
     uint flags;
     vec2 half_size;           // internal resolution / 2
-    vec2 pad1;
+    uint particle_texture;
+    int particle_alpha_count; // particles from here on add light
     Light lights[16];
 } frame;
 
@@ -70,7 +74,8 @@ struct Instance {
     uint light_index;         // 4 x 8 bit
     uint light_weight;        // 4 x unorm8
     uint probe[6];            // rgb9e5 for +x -x +y -y +z -z, or lightmap scale and offset (unorm 2x16)
-    uint pad[2];
+    uint pose;                // bit 0 = held layer, the rest = 1 + first bone, or 0 = not skinned
+    int skin_offset;          // from vertex index to skin index
 };
 layout(set = 0, binding = 1, std430) readonly buffer Instances { Instance instances[]; };
 

@@ -361,6 +361,8 @@ struct GpuLight {
 pub(crate) struct FrameUniform {
     view_proj: [f32; 16],
     shadow_view_proj: [f32; 16],
+    held_view_proj: [f32; 16],
+    depth: [f32; 4],
     eye: Vec3,
     time: f32,
     ray_right: [f32; 4],
@@ -386,10 +388,11 @@ pub(crate) struct FrameUniform {
     lightmap_pages: u32,
     flags: u32,
     half_size: [f32; 2],
-    pad: [f32; 2],
+    particle_texture: u32,
+    particle_alpha_count: u32,
     lights: [GpuLight; MAX_LIGHTS],
 }
-const _: () = assert!(size_of::<FrameUniform>() == 368 + 48 * MAX_LIGHTS);
+const _: () = assert!(size_of::<FrameUniform>() == 448 + 48 * MAX_LIGHTS);
 
 /// What `FrameUniform` needs to know about the textures of the frame.
 #[derive(Clone, Copy, Default)]
@@ -409,6 +412,7 @@ impl FrameUniform {
         shadow: Option<&ShadowView>,
         textures: EnvTextures,
         internal: (u32, u32),
+        (particle_texture, particle_alpha_count): (u32, u32),
     ) -> Self {
         let off = GpuLight {
             position: Vec3::ZERO,
@@ -454,6 +458,8 @@ impl FrameUniform {
         Self {
             view_proj: camera.view_proj.to_cols_array(),
             shadow_view_proj: shadow.map_or(Mat4::IDENTITY, |s| s.view_proj).to_cols_array(),
+            held_view_proj: camera.held_view_proj.to_cols_array(),
+            depth: camera.depth_to_meters(),
             eye: camera.eye,
             time: env.time,
             ray_right: wide(camera.ray_right),
@@ -486,7 +492,8 @@ impl FrameUniform {
                 | flag(env.sky.is_some(), S_SKY)
                 | flag(textures.sky_max_lod.is_some(), S_SKY_TEXTURE),
             half_size: [internal.0 as f32 / 2.0, internal.1 as f32 / 2.0],
-            pad: [0.0; 2],
+            particle_texture,
+            particle_alpha_count,
             lights,
         }
     }

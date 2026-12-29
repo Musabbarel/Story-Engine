@@ -10,6 +10,7 @@ use crate::core::error::{self, AngineError, VkCtx};
 use crate::render::RenderConfig;
 use crate::render::context::VkContext;
 use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, FORWARD_VARIANTS};
+use crate::render::overlay::UI_ATTRIBUTES;
 use crate::render::resource::Vertex;
 
 macro_rules! spv {
@@ -24,7 +25,13 @@ pub(crate) struct PostPush {
     pub exposure: f32,
     pub color_steps: f32,
     pub dither: f32,
+    pub bloom_threshold: f32,
+    pub bloom_intensity: f32,
 }
+
+/// Options of the tone pass; their sum is the position in `Pipelines::tone`.
+pub(crate) const TONE_BLOOM: usize = 1;
+pub(crate) const TONE_TABLE: usize = 2;
 
 /// How a pipeline writes color.
 #[derive(Clone, Copy, PartialEq)]
@@ -36,6 +43,21 @@ pub(crate) enum Color {
     Keep(vk::Format),
     /// Multiplies the target by 1 - alpha.
     Darken(vk::Format),
+    /// Source over, straight alpha.
+    Over(vk::Format),
+    /// Source over, premultiplied alpha.
+    Add(vk::Format),
+}
+
+/// What the vertex buffer holds.
+#[derive(Clone, Copy)]
+pub(crate) enum Vertices<'a> {
+    /// The shader makes its own.
+    None,
+    /// `Vertex`; the locations that the shader reads.
+    Mesh(&'a [u32]),
+    /// `ui::Vertex`
+    Ui,
 }
 
 pub(crate) struct PipelineDesc<'a> {
@@ -43,8 +65,7 @@ pub(crate) struct PipelineDesc<'a> {
     pub vert: &'a [u8],
     pub frag: Option<&'a [u8]>,
     pub layout: vk::PipelineLayout,
-    /// Locations of `Vertex` that the shader reads; empty = no vertex buffer.
-    pub attributes: &'a [u32],
+    pub vertices: Vertices<'a>,
     /// Specialization constants 0 and 1: material features, texture slots.
     pub constants: [u32; 2],
     pub color: Color,
@@ -68,7 +89,11 @@ pub(crate) struct Formats {
 pub(crate) struct Pipelines {
     cache: vk::PipelineCache,
     pub scene_layout: vk::PipelineLayout,
+    /// One image.
     pub post_layout: vk::PipelineLayout,
+    /// Three images.
+    pub tone_layout: vk::PipelineLayout,
+    pub ui_layout: vk::PipelineLayout,
     /// Depth of alpha-tested surfaces, for the variants with `depth_first`.
     pub alpha_depth: vk::Pipeline,
     /// One per `FORWARD_VARIANTS`, then one per custom shader; `Material::pipeline` is the position.
@@ -77,8 +102,13 @@ pub(crate) struct Pipelines {
     pub shadow: [vk::Pipeline; 2],
     pub sky: vk::Pipeline,
     pub blob: vk::Pipeline,
-    pub tone: vk::Pipeline,
+    pub particles: vk::Pipeline,
+    pub tone: [vk::Pipeline; 4],
+    /// The first step, and the others.
+    pub bloom_down: [vk::Pipeline; 2],
+    pub bloom_up: vk::Pipeline,
     pub upscale: vk::Pipeline,
+    pub ui: vk::Pipeline,
     /// Set once loading is done: any later `create` is refused and counted.
     locked: bool,
     pub late_attempts: u64,
@@ -89,6 +119,7 @@ impl Pipelines {
         ctx: &VkContext,
         scene_set: vk::DescriptorSetLayout,
         post_set: vk::DescriptorSetLayout,
+        tone_set: vk::DescriptorSetLayout,
         texture_slots: u32,
         formats: &Formats,
         config: &RenderConfig,
@@ -109,19 +140,28 @@ impl Pipelines {
         let size = size_of::<PostPush>() as u32;
         let post_push = [vk::PushConstantRange { stage_flags: vk::ShaderStageFlags::FRAGMENT, offset: 0, size }];
         let post_layout = layout(post_set, &post_push)?;
+        let tone_layout = layout(tone_set, &post_push)?;
+        let ui_push = [vk::PushConstantRange { stage_flags: vk::ShaderStageFlags::VERTEX, offset: 0, size: 8 }];
+        let ui_layout = layout(post_set, &ui_push)?;
 
         let null = vk::Pipeline::null();
         let mut this = Self {
             cache,
             scene_layout,
             post_layout,
+            tone_layout,
+            ui_layout,
             forward: Vec::with_capacity(FORWARD_VARIANTS.len() + config.custom_shaders.len()),
             alpha_depth: null,
             shadow: [null; 2],
             sky: null,
             blob: null,
-            tone: null,
+            particles: null,
+            tone: [null; 4],
+            bloom_down: [null; 2],
+            bloom_up: null,
             upscale: null,
+            ui: null,
             locked: false,
             late_attempts: 0,
         };
@@ -132,7 +172,7 @@ impl Pipelines {
             vert: spv!("forward.vert"),
             frag: Some(spv!("forward.frag")),
             layout: scene_layout,
-            attributes: &[0, 1, 2, 3],
+            vertices: Vertices::Mesh(&[0, 1, 2, 3]),
             constants: [features, texture_slots],
             color: Color::Replace(formats.internal_color),
             depth: Some(formats.internal_depth),
@@ -170,7 +210,7 @@ impl Pipelines {
             name: "shadow",
             vert: spv!("shadow.vert"),
             frag,
-            attributes: &[0, 2],
+            vertices: Vertices::Mesh(&[0, 2]),
             color: Color::None,
             depth: Some(formats.shadow),
             depth_bias: true,
@@ -184,7 +224,7 @@ impl Pipelines {
                 name: "sky",
                 vert: spv!("sky.vert"),
                 frag: Some(spv!("sky.frag")),
-                attributes: &[],
+                vertices: Vertices::None,
                 depth_write: false,
                 ..scene(!0)
             },
@@ -195,8 +235,20 @@ impl Pipelines {
                 name: "blob",
                 vert: spv!("blob.vert"),
                 frag: Some(spv!("blob.frag")),
-                attributes: &[],
+                vertices: Vertices::None,
                 color: Color::Darken(formats.internal_color),
+                depth_write: false,
+                ..scene(!0)
+            },
+        )?;
+        this.particles = this.create(
+            device,
+            &PipelineDesc {
+                name: "particles",
+                vert: spv!("particle.vert"),
+                frag: Some(spv!("particle.frag")),
+                vertices: Vertices::None,
+                color: Color::Add(formats.internal_color),
                 depth_write: false,
                 ..scene(!0)
             },
@@ -206,14 +258,42 @@ impl Pipelines {
             vert: spv!("fullscreen.vert"),
             frag: Some(frag),
             layout: post_layout,
-            attributes: &[],
+            vertices: Vertices::None,
             color: Color::Replace(target),
             depth: None,
             depth_write: false,
             ..scene(!0)
         };
-        this.tone = this.create(device, &fullscreen("tone", spv!("tone.frag"), formats.toned))?;
+        for options in 0..this.tone.len() {
+            let desc = PipelineDesc {
+                layout: tone_layout,
+                constants: [options as u32, 0],
+                ..fullscreen("tone", spv!("tone.frag"), formats.toned)
+            };
+            this.tone[options] = this.create(device, &desc)?;
+        }
+        for (i, first) in [1, 0].into_iter().enumerate() {
+            let down = fullscreen("bloom down", spv!("bloom_down.frag"), formats.internal_color);
+            this.bloom_down[i] = this.create(device, &PipelineDesc { constants: [first, 0], ..down })?;
+        }
+        this.bloom_up = this.create(
+            device,
+            &PipelineDesc {
+                color: Color::Add(formats.internal_color),
+                ..fullscreen("bloom up", spv!("bloom_up.frag"), formats.internal_color)
+            },
+        )?;
         this.upscale = this.create(device, &fullscreen("upscale", spv!("upscale.frag"), formats.output))?;
+        this.ui = this.create(
+            device,
+            &PipelineDesc {
+                vert: spv!("ui.vert"),
+                layout: ui_layout,
+                vertices: Vertices::Ui,
+                color: Color::Over(formats.output),
+                ..fullscreen("ui", spv!("ui.frag"), formats.output)
+            },
+        )?;
         this.locked = true;
 
         if let Some(path) = cache_path {
@@ -258,18 +338,27 @@ impl Pipelines {
         }
         let attribute =
             |location, format, offset| vk::VertexInputAttributeDescription { location, binding: 0, format, offset };
-        let bindings = [vk::VertexInputBindingDescription {
-            binding: 0,
-            stride: size_of::<Vertex>() as u32,
-            input_rate: vk::VertexInputRate::VERTEX,
-        }];
-        let attributes = [
+        let mesh = [
             attribute(0, vk::Format::R32G32B32_SFLOAT, 0),
             attribute(1, vk::Format::R8G8B8A8_SNORM, 12),
             attribute(2, vk::Format::R16G16_SFLOAT, 16),
             attribute(3, vk::Format::R16G16_UNORM, 20),
         ];
-        let attributes: Vec<_> = attributes.into_iter().filter(|a| d.attributes.contains(&a.location)).collect();
+        let (stride, attributes): (_, Vec<_>) = match d.vertices {
+            Vertices::None => (0, Vec::new()),
+            Vertices::Mesh(used) => {
+                (size_of::<Vertex>(), mesh.into_iter().filter(|a| used.contains(&a.location)).collect())
+            }
+            Vertices::Ui => {
+                let all = UI_ATTRIBUTES.iter().enumerate();
+                (size_of::<crate::ui::Vertex>(), all.map(|(i, &(f, at))| attribute(i as u32, f, at as u32)).collect())
+            }
+        };
+        let bindings = [vk::VertexInputBindingDescription {
+            binding: 0,
+            stride: stride as u32,
+            input_rate: vk::VertexInputRate::VERTEX,
+        }];
         let mut vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
         if !attributes.is_empty() {
             vertex_input =
@@ -291,22 +380,31 @@ impl Pipelines {
             .depth_compare_op(if d.depth_equal { vk::CompareOp::EQUAL } else { vk::CompareOp::LESS_OR_EQUAL });
         let (formats, blend_att) = match d.color {
             Color::None => (vec![], vec![]),
-            Color::Replace(f) | Color::Darken(f) | Color::Keep(f) => {
+            Color::Replace(f) | Color::Darken(f) | Color::Keep(f) | Color::Over(f) | Color::Add(f) => {
                 let mask = match d.color {
                     Color::Keep(_) => vk::ColorComponentFlags::empty(),
                     _ => vk::ColorComponentFlags::RGBA,
                 };
+                let (one, rest) = (vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_ALPHA);
+                let (source, dest) = match d.color {
+                    Color::Darken(_) => (vk::BlendFactor::ZERO, rest),
+                    Color::Over(_) => (vk::BlendFactor::SRC_ALPHA, rest),
+                    Color::Add(_) => (one, rest),
+                    _ => (one, vk::BlendFactor::ZERO),
+                };
                 let blend = vk::PipelineColorBlendAttachmentState::default()
                     .color_write_mask(mask)
-                    .blend_enable(matches!(d.color, Color::Darken(_)))
-                    .src_color_blend_factor(vk::BlendFactor::ZERO)
-                    .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA);
+                    .blend_enable(dest == rest)
+                    .src_color_blend_factor(source)
+                    .dst_color_blend_factor(dest)
+                    .src_alpha_blend_factor(one)
+                    .dst_alpha_blend_factor(rest);
                 (vec![f], vec![blend])
             }
         };
         let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend_att);
         let mut dynamic_states = vec![vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
-        if !attributes.is_empty() {
+        if matches!(d.vertices, Vertices::Mesh(_)) {
             // Per batch: double-sided materials and mirrored objects need no pipelines of their own.
             dynamic_states.extend([vk::DynamicState::CULL_MODE, vk::DynamicState::FRONT_FACE]);
         }
@@ -341,16 +439,21 @@ impl Pipelines {
     pub fn destroy(&mut self, device: &Device) {
         // SAFETY: device is idle and these handles are not used again.
         unsafe {
-            for &p in self.forward.iter().chain(&self.shadow).chain([
+            let many = self.forward.iter().chain(&self.shadow).chain(&self.tone).chain(&self.bloom_down);
+            for &p in many.chain([
                 &self.alpha_depth,
                 &self.sky,
                 &self.blob,
-                &self.tone,
+                &self.particles,
+                &self.bloom_up,
                 &self.upscale,
+                &self.ui,
             ]) {
                 device.destroy_pipeline(p, None);
             }
             device.destroy_pipeline_layout(self.post_layout, None);
+            device.destroy_pipeline_layout(self.ui_layout, None);
+            device.destroy_pipeline_layout(self.tone_layout, None);
             device.destroy_pipeline_layout(self.scene_layout, None);
             device.destroy_pipeline_cache(self.cache, None);
         }
@@ -462,9 +565,9 @@ mod tests {
         let desc = PipelineDesc {
             name: "late",
             vert: spv!("fullscreen.vert"),
-            frag: Some(spv!("tone.frag")),
+            frag: Some(spv!("upscale.frag")),
             layout: r.pipelines.post_layout,
-            attributes: &[],
+            vertices: Vertices::None,
             constants: [0; 2],
             color: Color::Replace(vk::Format::R8G8B8A8_UNORM),
             depth: None,

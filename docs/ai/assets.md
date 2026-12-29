@@ -137,8 +137,7 @@ Displacement and scatter exceeding that budget fail with E0719.
 PNG or JPEG. Base colour: BC1, or BC3 when it has alpha or the material is alpha tested.
 Emissive: BC1. Normal: BC5 (X and Y; rebuild Z). Mips are averaged in linear light; alpha-tested
 textures keep their coverage. Metal/roughness and occlusion textures are ignored (factors are
-kept). `tex::decode_bc(data, format, w, h)` gives RGBA8 back, which the current renderer needs
-because `create_texture_array` takes no BC data yet.
+kept). `tex::decode_bc(data, format, w, h)` gives RGBA8 back, for checking.
 
 ## Package file
 
@@ -148,9 +147,13 @@ names, vertices, skin vertices, indices, meshes, textures, texture data, materia
 instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats, pieces, hull points, lighting, light data. See [static lighting](baking.md).
 
 `Package` mirrors them field by field. `vertices`, `skin_vertices`, `indices` and `texture_data`
-are GPU-ready bytes; `mesh_vertices(m)` and `mesh_indices(m)` give one mesh for
-`Renderer::create_mesh`. Indices are relative to the mesh's first vertex. Record layouts:
-`pack/src/package.rs`. Nodes are parent-first with local TRS; animation channels and skin joints
+are GPU-ready bytes; `mesh_vertices(m)` and `mesh_indices(m)` give one mesh. Indices are relative to the mesh's first
+vertex. Load a package into the renderer, also during play, with `Renderer::load_level` (`docs/ai/render.md`).
+`skin(i)` and `clip(i, &skin)` give `anim` types. A plain node `socket_NAME` directly below a joint becomes the
+socket `NAME`.
+
+The format and its reader are in the engine, `engine/src/package.rs`, because the game reads packages without glTF
+and image code. `angine_pack::package` is the same module. Nodes are parent-first with local TRS; animation channels and skin joints
 refer to nodes.
 
 Loading checks every checksum, offset, size and reference: a damaged file gives E0711, E0712 or
@@ -189,5 +192,4 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 
 ## Not built
 
-Tangents, morph targets, sparse accessors,
-streaming thread, GPU upload of BC data.
+Tangents, morph targets, sparse accessors, several levels uploading at once.

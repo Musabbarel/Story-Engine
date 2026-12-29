@@ -7,7 +7,8 @@ angles radians.
 Compiled example: `engine/examples/lighting.rs` (`cargo run -p angine-engine --example lighting`).
 See it live: `angine run --scene night`; number keys switch the features.
 
-Not built yet: the lightmap baker, bloom, color LUT, particles, more than one live shadow.
+Lightmaps come from the baker in `docs/ai/baking.md`. Bloom, color table and particles: `docs/ai/render.md`.
+Not built yet: more than one live shadow.
 
 | Field | Meaning |
 |---|---|

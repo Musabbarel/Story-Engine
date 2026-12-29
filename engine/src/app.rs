@@ -23,8 +23,8 @@ use crate::render::{
     validation_messages,
 };
 
-/// Output size of headless runs, and the window size asked for.
-const OUTPUT_SIZE: (u32, u32) = (1280, 720);
+/// Default output size of headless runs, and the window size asked for.
+pub const OUTPUT_SIZE: (u32, u32) = (1280, 720);
 const ALLOC_SCOPE: &str = "rust heap allocations on the main thread inside the frame; driver/C allocations not counted";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,7 +62,8 @@ enum Content {
 }
 
 impl Stage {
-    fn new(kind: SceneKind, window: Option<&Window>) -> Result<Self, AngineError> {
+    /// `size` counts without a window.
+    fn new(kind: SceneKind, window: Option<&Window>, size: (u32, u32)) -> Result<Self, AngineError> {
         let mut config = match kind {
             SceneKind::Night { .. } => NightScene::config(),
             _ => RenderConfig::default(),
@@ -76,7 +77,7 @@ impl Stage {
         }
         let mut renderer = match window {
             Some(w) => Renderer::new(w, &config)?,
-            None => Renderer::headless(OUTPUT_SIZE, &config)?,
+            None => Renderer::headless(size, &config)?,
         };
         let r = &mut renderer;
         let (content, draws) = match kind {
@@ -93,7 +94,9 @@ impl Stage {
                 (Content::Stress(s.camera), s.draws)
             }
             SceneKind::Night { features } => {
-                (Content::Night(Box::new(NightScene::build(r, features)?)), DrawList::with_capacity(NightScene::DRAWS))
+                let mut scene = Box::new(NightScene::build(r, features)?);
+                scene.prepare_ui(r, r.output_size())?;
+                (Content::Night(scene), DrawList::with_capacity(NightScene::DRAWS))
             }
         };
         Ok(Self { renderer, content, draws })
@@ -116,11 +119,17 @@ impl Stage {
             Content::Night(s) => (&s.camera, orbit.map(|a| s.orbit(a, aspect))),
         };
         let camera = moving.unwrap_or(*fixed);
-        let mut env = Environment::default();
-        match &self.content {
+        let env = Environment::default();
+        match &mut self.content {
             Content::Empty(_) | Content::Stress(_) => {}
             Content::Sample(s) => s.populate(frame, &mut self.draws)?,
-            Content::Night(s) => env = s.populate(frame as f32 / TARGET_FPS as f32, &camera, &mut self.draws)?,
+            Content::Night(s) => {
+                s.prepare_ui(&mut self.renderer, size)?;
+                let env = s.populate(frame as f32 / TARGET_FPS as f32, &camera, &mut self.draws)?;
+                return s.with_layers(&camera, |layers| {
+                    self.renderer.draw_layers(size, &camera, &env, &self.draws, layers, scopes)
+                });
+            }
         }
         self.renderer.draw(size, &camera, &env, &self.draws, scopes)
     }
@@ -130,8 +139,10 @@ pub struct BenchOptions {
     pub frames: u32,
     pub warmup: u32,
     pub scene: SceneKind,
-    /// No window; always 1280x720.
+    /// No window.
     pub headless: bool,
+    /// Output size without a window, and the window size asked for.
+    pub size: (u32, u32),
 }
 
 #[derive(Serialize)]
@@ -165,9 +176,11 @@ pub struct GpuPasses {
     pub forward: MeanP99Max,
     /// Custom material shaders by name.
     pub custom: BTreeMap<String, MeanP99Max>,
-    /// Sky and blob shadows.
+    /// Sky, blob shadows and particles.
     pub sky: MeanP99Max,
+    /// Bloom, tone and upscale.
     pub post: MeanP99Max,
+    pub ui: MeanP99Max,
 }
 
 #[derive(Serialize)]
@@ -240,6 +253,7 @@ impl BenchReport {
             passes.map_or(String::new(), |p| {
                 p.custom.iter().map(|(name, ms)| format!("    {name}: {}\n", ms.text())).collect()
             }) + &format!("  post:        {}", gpu(passes.map(|p| &p.post))),
+            format!("  ui:          {}", gpu(passes.map(|p| &p.ui))),
             format!(
                 "draw:          {} calls, {} instances, {} triangles, {} culled, {} rejected",
                 d.draw_calls, d.instances, d.triangles, d.culled, d.rejected
@@ -248,6 +262,7 @@ impl BenchReport {
                 "shadow map:    {} casters in {} calls, {} blob shadows",
                 d.shadow_casters, d.shadow_draw_calls, d.blobs
             ),
+            format!("               {} poses, {} coarse, {} particles", d.poses, d.low_detail, d.particles),
             format!(
                 "gpu memory:    {:.1} MiB used of {:.1} MiB reserved",
                 mib(self.gpu_memory.used_bytes),
@@ -383,6 +398,7 @@ impl Bench {
                 custom: custom.map(|(i, name)| (name.clone(), gpu(&|g| g.custom_ms[i]))).collect(),
                 sky: gpu(&|g| g.sky_ms),
                 post: gpu(&|g| g.post_ms),
+                ui: gpu(&|g| g.ui_ms),
             }),
             draw: r.stats(),
             gpu_memory: r.gpu_memory(),
@@ -412,8 +428,7 @@ impl View {
     fn title(&self, b: &Bench) -> String {
         let mut title = format!("angine {}", self.scene.to_string().split(' ').next().unwrap_or_default());
         if let SceneKind::Night { features } = self.scene {
-            let on: Vec<&str> =
-                NightFeatures::KEYS.iter().filter(|(_, g)| features.contains(*g)).map(|(name, _)| *name).collect();
+            let on: Vec<&str> = NightFeatures::KEYS.iter().filter(|k| features.contains(k.2)).map(|k| k.1).collect();
             title += &format!(" [{}]", on.join(", "));
         }
         if self.paused {
@@ -471,13 +486,14 @@ impl App {
             // Samples live from one title to the next. Twice the expected number leaves room.
             Mode::View(v) => (v.scene, 0, TARGET_FPS),
         };
-        self.bench = Some(Bench::new(Stage::new(scene, self.window.as_ref())?, warmup, frames));
+        self.bench = Some(Bench::new(Stage::new(scene, self.window.as_ref(), OUTPUT_SIZE)?, warmup, frames));
         Ok(())
     }
 
     fn key(&mut self, el: &ActiveEventLoop, key: KeyCode) {
         let Mode::View(view) = &mut self.mode else { return };
-        const DIGITS: [KeyCode; 10] = [
+        // In the order of `NightFeatures::KEYS`.
+        const SWITCHES: [KeyCode; NightFeatures::KEYS.len()] = [
             KeyCode::Digit1,
             KeyCode::Digit2,
             KeyCode::Digit3,
@@ -488,16 +504,24 @@ impl App {
             KeyCode::Digit8,
             KeyCode::Digit9,
             KeyCode::Digit0,
+            KeyCode::KeyB,
+            KeyCode::KeyC,
+            KeyCode::KeyH,
+            KeyCode::KeyL,
+            KeyCode::KeyP,
+            KeyCode::KeyU,
+            KeyCode::KeyW,
         ];
         match key {
             KeyCode::Escape => el.exit(),
             KeyCode::Space => view.paused = !view.paused,
             _ => {
-                let (Some(i), SceneKind::Night { features }) = (DIGITS.iter().position(|&d| d == key), &mut view.scene)
+                let (Some(i), SceneKind::Night { features }) =
+                    (SWITCHES.iter().position(|&d| d == key), &mut view.scene)
                 else {
                     return;
                 };
-                *features = features.toggled(NightFeatures::KEYS[i].1);
+                *features = features.toggled(NightFeatures::KEYS[i].2);
                 // Materials are fixed once made, so the scene is built again. The clock goes on.
                 let drawn = self.bench.as_ref().map_or(0, |b| b.drawn);
                 match self.start() {
@@ -518,7 +542,11 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let size = PhysicalSize::new(OUTPUT_SIZE.0, OUTPUT_SIZE.1);
+        let size = match &self.mode {
+            Mode::Bench(o) => o.size,
+            Mode::View(_) => OUTPUT_SIZE,
+        };
+        let size = PhysicalSize::new(size.0, size.1);
         match el.create_window(Window::default_attributes().with_title("angine").with_inner_size(size)) {
             Ok(w) => self.window = Some(w),
             Err(e) => {
@@ -606,8 +634,8 @@ pub fn run_view(scene: SceneKind) -> Result<(), AngineError> {
 pub fn view_keys(scene: SceneKind) -> String {
     let mut keys = "Escape  close\nSpace   stop or start the camera\n".to_owned();
     if let SceneKind::Night { .. } = scene {
-        for (i, (name, _)) in NightFeatures::KEYS.iter().enumerate() {
-            keys += &format!("{}       {name}\n", (i + 1) % 10);
+        for (key, name, _) in NightFeatures::KEYS {
+            keys += &format!("{key}       {name}\n");
         }
     }
     keys + "The window title shows what is on, FPS, CPU and GPU time."
@@ -617,9 +645,9 @@ pub fn view_keys(scene: SceneKind) -> String {
 pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
     let frames = opts.frames;
     if opts.headless {
-        let mut bench = Bench::new(Stage::new(opts.scene, None)?, opts.warmup, frames);
+        let mut bench = Bench::new(Stage::new(opts.scene, None, opts.size)?, opts.warmup, frames);
         while !bench.done(&opts) {
-            bench.frame(OUTPUT_SIZE, None)?;
+            bench.frame(opts.size, None)?;
         }
         return Ok(bench.report(&opts, None));
     }
@@ -632,6 +660,7 @@ pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
 pub struct RunOptions {
     pub scene: SceneKind,
     pub frames: u32,
+    pub size: (u32, u32),
     pub screenshot: Option<PathBuf>,
     /// Frame to capture, 1 to `frames`.
     pub at: u32,
@@ -669,13 +698,13 @@ impl RunReport {
 
 /// Renders a built-in scene without a window, as fast as possible. The scene clock runs at 60 frames per second.
 pub fn run_headless(opts: RunOptions) -> Result<RunReport, AngineError> {
-    let mut stage = Stage::new(opts.scene, None)?;
+    let mut stage = Stage::new(opts.scene, None, opts.size)?;
     let mut scopes = Scopes::default();
     let (mut per_frame_max, mut total) = (0, 0);
     let mut screenshot = None;
     for frame in 1..=opts.frames {
         measure::section_begin();
-        let drawn = stage.draw(OUTPUT_SIZE, frame, None, &mut scopes);
+        let drawn = stage.draw(opts.size, frame, None, &mut scopes);
         let allocs = measure::section_end();
         drawn?;
         per_frame_max = allocs.max(per_frame_max);

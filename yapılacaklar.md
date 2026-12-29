@@ -424,7 +424,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
 - [x] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
 - [~] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
-- [ ] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
+- [x] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
 - [x] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
 - [x] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
 - [x] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
@@ -432,6 +432,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - Kabul: stres sahnesinde GPU ≤ 5 ms. Tutmazsa bölüm 4 bütçesi yeniden belirlenir.
 - F2a sonucu (2026-12-29): GEÇTİ. 500 çağrı, ortalama GPU ms: 25k 0,6-0,8; 100k 1,1; 200k 1,4-1,5; 400k 2,0-2,1. En kötü %1: 100k 3,5; 200k 4,6; 400k 5,6-5,8. Üçgen bütçesi 100.000'de sabitlendi (ışık ve efektlere yer kalsın). CPU en kötü %1, diğer ajanlar derleme yaparken 4 ms'yi aşıyor; boş makinede tekrar ölçülecek.
 - F2c (2026-12-29): GEÇTİ. Hepsi açık gece sokağı 720p'de GPU %1 kare 4,88-4,90 ms (sınır 5), 1080p'de 4,99-5,25 ms: sınırı az aşıyor. Öneri: uzaktaki nesneye 2 LOD (R12), F2d'de yapılacak.
+- F2d (2026-12-30): GEÇTİ (455 test, doğrulama 0 ileti, ayırma 0). Arayüz, skinned karakter, el katmanı, paket yükleme thread'i, bloom, renk tablosu, 2 LOD, parçacık çizimi. Gece sokağı her şey açık GPU %1: 720p 4,7-4,8 ms; 1080p 5,4-5,6 ms (sınır 5, AÇIK). Saydam yüzey ve paket ışığı F2d-2'de.
 
 ### F3 Varlık hattı
 
@@ -440,7 +441,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Displacement'ı geometri/normal map'e çevirme, tohumlu serpiştirme. (Astra)
 - [x] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
 - [~] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
-- [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
+- [x] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
 - Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
 - F3b-1 (2026-12-29): `angine pack` ve `angine check` GEÇTİ. Kalan: `budgets.ron` değerleri yalnızca oyunda denetlenir; araç dosyaları F7 ile eklenecek; `--bake final` ve ışık önbelleği komutla denenmedi.
 - F3b-2 (2026-12-29): GEÇTİ. Örnek: 26 üçgenden 8.360 üçgen, 1.585 kopya. Sınır: kırılabilir ve iskeletli mesh'te geometrik displacement yok; gerçek Blender dışa aktarımıyla denenmedi.
@@ -476,7 +477,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F6 Karakter ve hikaye
 
-- [~] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
+- [x] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
 - [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
 - [ ] `angine preview` komutu. (Sonnet)
 - [x] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
