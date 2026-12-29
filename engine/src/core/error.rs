@@ -400,6 +400,12 @@ catalog! {
     SAVE_READ_FAILED = "E0960", "save_read_failed",
         "A save file or directory exists but cannot be read.",
         "Check permissions and the disk.";
+    CHECK_UNRECOGNISED = "E1200", "check_unrecognised",
+        "`angine check` cannot tell what a .ron file is from its name and folder, so nothing checked it.",
+        "Put it in the folder or give it the name listed in docs/ai/assets.md under `angine check`.";
+    CHECK_PATH = "E1201", "check_path_unreadable",
+        "A path given to `angine check` does not exist or cannot be read.",
+        "Check the path and permissions.";
 }
 
 pub struct AngineError {

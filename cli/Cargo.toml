@@ -11,3 +11,5 @@ path = "src/main.rs"
 [dependencies]
 angine-engine = { version = "0.1.0", path = "../engine" }
 serde_json = "1.0.157"
+angine-pack = { version = "0.1.0", path = "../pack" }
+glam = "0.34.4"

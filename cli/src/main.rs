@@ -1,8 +1,10 @@
-//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `explain`, `help`.
+//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `check`, `explain`, `help`.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+mod check;
 
 use angine_engine::app::{self, BenchOptions, RunOptions, SceneKind};
 use angine_engine::core::error::{self, AngineError};
@@ -19,7 +21,7 @@ const DEFAULT_TRIANGLES: u32 = 100_000;
 const DEFAULT_DRAWS: u32 = 500;
 /// Sort keys hold 16 bits per material, and the stress scene makes one material per draw.
 const MAX_DRAWS: u32 = 65_536;
-const COMMANDS: &str = "run, bench, shader, explain, help";
+const COMMANDS: &str = "run, bench, shader, pack, check, explain, help";
 
 const HELP: &str = "\
 angine - engine command for agents
@@ -44,6 +46,12 @@ USAGE
   angine shader FILE.glsl --out FILE.spv
       Compile a material shader (docs/ai/materials.md). Load the result with
       CustomShader::load. Needs glslc.
+  angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+      Build a package and report triangles, textures, size, time and warnings. On any
+      error nothing is written. --bake adds static lighting and reuses OUT.pak's cache.
+  angine check PATH... [--json]
+      Check .glb/.gltf files and game data (story, items, npcs, effects, characters,
+      input, budgets.ron) in files or folders. Layout: docs/ai/assets.md.
   angine explain <code> [--json]
       Print cause and fix for an error code such as E0101.
   angine help
@@ -60,6 +68,8 @@ enum Command {
     Run { scene: SceneKind, frames: u32, screenshot: Option<PathBuf>, at: u32 },
     Bench { frames: u32, warmup: u32, scene: SceneKind, headless: bool, json: bool },
     Explain { code: String, json: bool },
+    Pack { input: PathBuf, out: PathBuf, bake: Option<check::Bake>, json: bool },
+    Check { paths: Vec<PathBuf>, json: bool },
 }
 
 fn arg_err(
@@ -205,6 +215,8 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
             let out = out.ok_or_else(|| arg_err(error::MISSING_VALUE, "--out", "absent", "required, a .spv path"))?;
             Ok(Command::Shader { source, out })
         }
+        "pack" => check::parse_pack(&mut it),
+        "check" => check::parse_check(&mut it),
         "explain" => {
             let (mut code, mut json) = (None, false);
             for a in it {
@@ -243,6 +255,8 @@ fn run(args: &[String], out: &mut impl Write) -> Result<(), AngineError> {
                 say(&format!("{} {}\n  cause: {}\n  fix: {}", info.code, info.name, info.cause, info.fix));
             }
         }
+        Command::Pack { input, out, bake, json } => check::pack(&input, &out, bake, json, &mut say)?,
+        Command::Check { paths, json } => check::check(&paths, json, &mut say)?,
         Command::Shader { source, out } => {
             CustomShader::compile(&source)?.save(&out)?;
             say(&format!("compiled {}", out.display()));

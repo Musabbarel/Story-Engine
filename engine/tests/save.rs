@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use angine_engine::core::input::{Button, InputConfig, Key};
 use angine_engine::core::measure::{CountingAlloc, section_begin, section_end};
 use angine_engine::save::{SaveStore, Settings, SubtitleSize, Target};
-use angine_engine::story::{Space, Story, play};
+use angine_engine::story::{SaveState, Space, Story, play};
 use serde::{Deserialize, Serialize};
 
 #[global_allocator]
@@ -515,4 +515,55 @@ fn a_save_request_does_not_allocate() {
     println!("Story::save: {}, {snapshot_allocs} allocations", stats(&mut snapshot));
     println!("SaveStore::save: {}, {request_allocs} allocations", stats(&mut request));
     assert_eq!(request_allocs, 0);
+}
+
+#[test]
+fn repeated_checkpoint_allocates_nothing() {
+    let tmp = Temp::new();
+    let store = tmp.store();
+    let mut story = passport();
+    let put = |story: &Story| {
+        section_begin();
+        store.checkpoint("auto", "gate", 61, story, game(7)).unwrap();
+        let allocs = section_end();
+        store.flush();
+        assert!(store.poll().unwrap().result.is_ok());
+        allocs
+    };
+    assert!(put(&story) > 0, "the first checkpoint grows the buffer");
+    for _ in 0..100 {
+        assert_eq!(put(&story), 0);
+    }
+    let mut state = story.save();
+    let mut times: Vec<Duration> = (0..300)
+        .map(|_| {
+            let start = Instant::now();
+            story.save_into(&mut state);
+            start.elapsed()
+        })
+        .collect();
+    times.sort();
+    println!("Story::save_into: median {:?}, max {:?}", times[150], times[299]);
+    assert_eq!(store.load("auto").unwrap().story, story.save());
+    // Changed state is written, not the stale buffer.
+    let name = story.id(Space::Text, "player").unwrap();
+    story.set_text(name, "Ali");
+    assert_eq!(put(&story), 0);
+    assert_eq!(store.load("auto").unwrap().story, story.save());
+}
+
+/// A reused snapshot must equal a fresh one while lists grow and shrink.
+#[test]
+fn save_into_matches_save_through_a_playthrough() {
+    let mut reused = SaveState::default();
+    let script = fs::read_to_string(format!("{PASSPORT}/play/script.ron")).unwrap();
+    let commands: Vec<&str> = script.lines().map(str::trim).filter(|l| l.ends_with(',')).collect();
+    for cut in 1..=commands.len() {
+        let mut story = passport();
+        play(&mut story, &format!("[{}]", commands[..cut].concat())).unwrap();
+        story.save_into(&mut reused);
+        assert_eq!(reused, story.save(), "cut {cut}");
+    }
+    passport().save_into(&mut reused);
+    assert_eq!(reused, passport().save());
 }

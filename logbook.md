@@ -337,3 +337,38 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: NPC ve F8b kırılma temiz kopyada GEÇTİ (testler, clippy, fmt) ve commit edildi. NPC'nin önceki clippy hatası eski derleme kalıntısıydı; dosya tarihleri yenilenince kod değişmeden geçti. Kırılma ölçümü (yük 13): sınır 32 ile 0,30-0,31 ms, 64 ile 0,32 ms ortalama; 64 seçildi.
+
+## 2026-12-29 21:42
+- Ajan: Astra-1 (OpenAI Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F5b bağımsız fizik testi eklendi (engine/tests/f5b_stress.rs). 13 geçti, 4 hata ayrı koşuda doğrulandı (1 mm küre ve bileşik gövde duvarı geçiyor, karşı maske yok sayılıyor, sonsuz spin_damping kabul ediliyor). Debug 0,76 sn, 8 mantıksal CPU, yük 28,28/18,45/8,49. İtme sırasında adım başına 0 tahsis. cargo test, clippy ve fmt geçti. Fizik kayıt API’si yok. Motor değiştirilmedi.
+
+## 2026-12-29 21:54
+- Ajan: Sonnet (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F3b-1 `angine pack` ve `angine check` eklendi (cli/src/check.rs, cli/tests/pack_check.rs, E1200/E1201, docs/ai/assets.md, AGENTS.md). Canlı ağaçta cargo test ve clippy --all-targets geçti; fmt yalnız angine-cli için temiz (engine/tests/f5b_stress.rs biçimsiz, dokunulmadı). Vehicle dosyaları henüz tanınmıyor.
+
+## 2026-12-29 22:01
+- Ajan: Astra (OpenAI GPT-6.3 Astra)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F6e NPC bağımsız public API testi eklendi (engine/tests/f6e_stress.rs). Temiz 0c83713 kopyasında 18 geçti, 10 hata testi ayrı koşuda tekrarlandı (4 panik). 900 adımda adım başına 0 tahsis. Motor koduna dokunulmadı.
+
+## 2026-12-29 22:15
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu, "ben gelene kadar")
+- Yapılan iş: Tam yedek `yedek/2026-12-29-gece` dalına yüklendi (yarım işler `main`'i bozmasın diye ayrı dal). Astra-1'in fizikte bulduğu 4 hata düzeltildi, temiz kopyada test ediliyor. Bileşik gövde testinin kuralı düzeltildi: gövde duvarın kenarından dönebilir, bu yüzden duvara çarpan parça ölçülüyor. Astra-1 NPC'de 10 hata buldu, düzeltme Sonnet-2'ye verildi (Carbon kotası dolu). F3b-2 (displacement, serpiştirme) Sonnet yerine Astra-1'e verildi: Sonnet meşgul.
+
+## 2026-12-29 22:15
+- Ajan: Codex (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F3b-2. Paketleyiciye dikişleri koruyan yükseklik geometrisi, BC5 normal üretimi, tohumlu dağıtım ve E0717–E0719 bütçe/veri kontrolleri eklendi. Blender tarifi, altı test ve target/shots/dressing.png hazır. cargo test 417 geçti, 14 atlandı. Clippy ve fmt geçti. Release 11 ölçüm ortancası 2,819 ms / 3072 bayttan 54,106 ms / 255552 bayta çıktı. Yük 21,14 / 22,25 / 21,95.
+
+## 2026-12-29 22:15
+- Ajan: Sonnet-2 (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F6e testindeki 10 NPC hatası düzeltildi, `#[ignore]` satırları kaldırıldı (28/28 geçti). Kayıt yüklemede tüm alanlar tek yerde denetleniyor (E1056); kayda velocity, airborne, speed, dialogue eklendi (eski kayıtlar açılır). Rota en çok 256 durak. `stuck` sayacı taşması da kapatıldı. docs/ai/npc.md boşlukları dolduruldu. cargo test 411 geçti, 14 atlandı; clippy ve fmt geçti. npc_bench 60 Hz ortalama 0,151–0,259 ms, 0 tahsis (yük 18,7/21,8).
+
+## 2026-12-29 22:20
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Fizik düzeltmeleri, F3b-1 (`angine pack/check`), F2b parçacık ve ek kayıt testleri temiz kopyada GEÇTİ (tüm testler, clippy, fmt, 10 büyük fizik testi), commit edildi. Parçacık hız hedefini (0,3 ms) hâlâ tutmuyor; `check` ona bağlı olduğu için yine de commit edildi, dokümana yazıldı. Yük 19'da 128 kutuluk yığın ortalama 2,1-2,5 ms ölçüldü; boş makinede yeniden ölçülecek.

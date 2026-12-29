@@ -1,0 +1,5 @@
+(
+ emission: Burst(1800), shape: Weather((8.,5.,8.)), direction: (-0.13,-1.,0.), life: (2.,4.), speed: (9.,14.),
+ layer: 2, priority: 0, fade: (4.,10.), rotation: (-0.13,-0.13),
+ size: [(0.,0.46)], colour: [(0.,(0.58,0.78,1.,0.65))],
+)

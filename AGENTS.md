@@ -26,6 +26,8 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     angine run --headless --frames N [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
     angine bench --frames N [--warmup W] [--headless] [--scene empty|stress|night] [--json]
     angine shader FILE.glsl --out FILE.spv
+    angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+    angine check PATH... [--json]
     angine explain <code> [--json]
     angine help
 
@@ -36,10 +38,11 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
   mean/p99/max ms, GPU ms per pass, draw counts, GPU memory, allocations per frame, device, resolution, present mode,
   monitor refresh (null when unknown). `--scene stress` takes `--triangles T` and `--draws D`; `--scene night` takes `--features LIST`. `--headless` uses no window.
 - `shader` compiles a custom material shader (`docs/ai/materials.md`).
+- `pack` turns a glTF into a package, `check` validates models and game data; see `docs/ai/assets.md`.
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
-No other commands exist. `check`, `new` and the like are planned, not built.
+No other commands exist. `new` and the like are planned, not built.
 
 ## Repo map
 
@@ -64,7 +67,7 @@ No other commands exist. `check`, `new` and the like are planned, not built.
     engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
-    pack/                       glTF -> package library (no CLI yet)  docs/ai/assets.md
+    pack/                       glTF -> package library             docs/ai/assets.md
     bench/                      comparison with Rapier (`--example rapier`)
     game/                       empty stub
     yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
@@ -120,7 +123,8 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/npc.md`: NPC files, waypoint routes, states, story link, perception; example `--example npc`.
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
-- `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.
+- `docs/ai/particles.md`: CPU particles, effect files, GPU instance format. Run `--example particles`.
+- `docs/ai/assets.md`: glTF extras, budgets, package format; `angine pack`, `angine check` and its folder layout.
 - `docs/ai/fracture.md`: offline cutting (`--example fracture` in angine-pack), runtime breaking, debris, saves (`--example break`).
 - `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.
 

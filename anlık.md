@@ -1,8 +1,9 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 21:50. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-29 22:20. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
-- Aktif modlar: gece modu + geniş mod
+- Aktif modlar: gece modu + geniş mod. Kullanıcı 22:00'de ayrıldı ve "ben gelene kadar gece modu" dedi: dönünce modu sor.
+- Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 5 çalışır.
 
 ## İlk yapılacaklar (/clear sonrası)
@@ -10,7 +11,7 @@ Son güncelleme: 2026-12-29 21:50. `/clear` sonrası önce bu dosyanın tamamın
 1. Çalışan 4 ajanın durumuna `t3_thread_list` (`includeSubagents: true`) ile BİR kez bak. Bitenin raporunu `t3_thread_read` ile oku. Çalışanları yoklama, biterken bildirim gelir.
 2. Bitenleri aşağıdaki "Teslim döngüsü" ile test et, commit et, yeni iş ver.
 3. Gemini kotası yaklaşık 00:40'ta (30 Aralık) açılır. O zaman Carbon-1 (F7) ve Carbon-2 (F2b) yarım işini `mode: "auto"` ile sürdür; biri bitince Neon-1'e bağımsız test ver. Kendiliğinden bildirim gelmez.
-4. Parçacık sistemi commit edilmedi: testleri geçiyor ama hızı hedefin altında (aşağıda).
+4. `error.rs` içindeki `VEHICLE_*` satırları Carbon-1'in, commit edilmedi.
 
 ## Ajan havuzu
 
@@ -20,9 +21,9 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (kota durdurdu, 21:33'te sürdürüldü): F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (kota durdurdu, 21:33'te sürdürüldü): F3b-1 `angine pack` ve `angine check`. F6e NPC commit edildi |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: bağımsız testin bulduğu 10 NPC hatası (`f6e_stress.rs`). F3b-1 commit edildi |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F8b commit edildi (overseer düzeltmesiyle, sınır 64) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR: F5b fiziğin bağımsız testi (Neon kotası dolu olduğu için) |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR: F3b-2 displacement ve serpiştirme (yalnızca `pack/`). Fizik ve NPC bağımsız testlerini bitirdi |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (00:40): yarım kaldı, F7 araba, tekne, dönen yol |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (00:40): yarım kaldı, F2b parçacık hızlandırma |
@@ -64,7 +65,8 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 ## Commit edilmeyen teslim
 
-- F2b parçacık (Astra-1): `engine/src/particles/`, `engine/examples/particles*`, `docs/ai/particles.md`. 6 testi temiz kopyada geçti, görseller iyi. 4096 parçacık ortalama 1,25 ms (yük 19), hedef 0,3 ms: TUTMUYOR. Şüpheli yer: `pack()` içinde parçacık başına renk/boyut anahtarı örnekleme ve sıralama. Önce boş makinede ölç, sonra Carbon-2'ye (Gemini kotası açılınca) veya Astra-1'e hızlandırt (efekt başına önceden hesaplı 32-64 basamaklı tablo). Biçim sabit: 28 bayt.
+- F2b parçacık commit edildi, hız işi açık (Carbon-2, dosyalara henüz dokunmadı): `engine/src/particles/`, `engine/examples/particles*`, `docs/ai/particles.md`. 6 testi temiz kopyada geçti, görseller iyi. 4096 parçacık ortalama 1,25 ms (yük 19), hedef 0,3 ms: TUTMUYOR. Şüpheli yer: `pack()` içinde parçacık başına renk/boyut anahtarı örnekleme ve sıralama. Önce boş makinede ölç, sonra Carbon-2'ye (Gemini kotası açılınca) veya Astra-1'e hızlandırt (efekt başına önceden hesaplı 32-64 basamaklı tablo). Biçim sabit: 28 bayt.
+
 
 ## Açık sorunlar
 

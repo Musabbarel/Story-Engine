@@ -422,7 +422,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
 - [x] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
 - [x] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
-- [ ] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
+- [~] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
 - [ ] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
 - [x] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
 - [x] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
@@ -441,6 +441,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [~] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
 - [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
 - Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
+- F3b-1 (2026-12-29): `angine pack` ve `angine check` GEÇTİ. Kalan: `budgets.ron` değerleri yalnızca oyunda denetlenir; araç dosyaları F7 ile eklenecek; `--bake final` ve ışık önbelleği komutla denenmedi.
 - F3a (2026-12-29): GEÇTİ. 100k üçgen + 50 doku: paketleme 1,4-4,2 s, yükleme 10-28 ms (makine yüklüyken), 120.000 bozuk dosya denemesinde çökme yok. Kalan F3b: CLI komutları, yükleyici thread, displacement, serpiştirme, gerçek kemik adları.
 
 ### F4 Işık
@@ -469,6 +470,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - F5a (2026-12-29): GEÇTİ. 110.000 ışın ve 22.000 süpürme kaba kuvvetle aynı. 100k üçgende ışın ortalama 4,8 µs, karakter adımı 27 µs (yük 4).
 - F5b (2026-12-29): GEÇTİ. 10 kutuluk kule 60 s durdu: 6,4 mm oturma, 0,4 mm yana kayma. Enerji büyümesi adım başına en fazla %0,0001. 10.000 adım iki kez aynı. 128 uyanık cisim: ajanın düşük yükteki (5-8) ölçümü 0,58-0,87 ms; overseer yük yaklaşık 20'de 0,78-1,52 ms ölçtü. Boş makinede yeniden ölçülecek. Aynı sahnede Rapier ortalaması 0,69-1,51 ms; bizim kule Rapier'den 4 kat az çöküyor.
 - F5b bilinen sınırlar: serbest dönen cisim takla atmaz, iki ayrı kutunun birleşim yerinde takılma olabilir, `fast` işaretsiz hızlı cisim ince duvardan geçebilir, karakter dönen platformla dönmez.
+- Bağımsız F5b testi (2026-12-29, Astra): 17 test, 4 hata (1 mm hızlı küre ve bileşik gövde duvardan geçiyordu, tarama karşı maskeyi atlıyordu, sonsuz sönüm kabul ediliyordu). Hepsi düzeltildi.
 
 ### F6 Karakter ve hikaye
 
@@ -485,6 +487,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
 - F6b animasyon (2026-12-29): GEÇTİ, işlemci tarafı bitti: 12 karakter x 48 kemik, olay, bağlama noktası, bakış. Ajanın ölçümü ortalama 0,095 ms. Kalan: GPU'da çizme ve glTF'ten doldurma.
 - F6e NPC (2026-12-29): GEÇTİ. 16 NPC, 60 Hz'de ortalama 0,154 ms, %1 0,223 ms (yük 11); 10 Hz'de 0,013 ms; ayırma 0. Kalan: çizim (F2d) ve bağımsız test.
+- Bağımsız NPC testi (2026-12-29, Astra): 28 test, 10 hata; Sonnet düzeltiyor.
 - Bağımsız F6 testi (2026-12-29, Neon): yalnızca dokümanla yazılan program 3. denemede derlendi. 19 zorlama testi; 2 küçük hata bulundu ve düzeltildi. Denenmedi: gerçek ses cihazı, ses akışı, yakın dövüş taraması.
 
 ### F7 Araç ve uzun yol

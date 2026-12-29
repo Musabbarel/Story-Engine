@@ -7,6 +7,7 @@ pub mod combat;
 pub mod core;
 pub mod fracture;
 pub mod npc;
+pub mod particles;
 pub mod physics;
 pub mod render;
 pub mod save;

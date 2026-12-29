@@ -1,7 +1,7 @@
 # Assets (`angine_pack`)
 
-One glTF 2.0 file (`.glb` or `.gltf`) in, one binary package out. The `angine pack` and
-`angine check` commands are **not wired yet**; call the library.
+One glTF 2.0 file (`.glb` or `.gltf`) in, one binary package out. Use the `angine pack` and
+`angine check` commands, or call the library.
 
 ```rust
 let report = angine_pack::check(Path::new("street.glb"));             // writes nothing
@@ -12,6 +12,42 @@ let package = angine_pack::Package::load(Path::new("street.pak"))?;
 
 `report.errors` holds every problem of the run; nothing is written when it is not empty.
 `report.warnings` never block. `report.stats` has counts, quantisation error, PSNR and size.
+
+## `angine pack`
+
+    angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+
+Prints triangles, textures, package size, warnings and time. `--json` puts the same on stdout,
+also when it fails. On any error nothing is written, the old OUT.pak stays, exit code 1.
+`--bake` adds [static lighting](baking.md); unchanged zones are copied from the old OUT.pak.
+Without `--bake` the new package has no lighting.
+
+## `angine check`
+
+    angine check PATH... [--json]
+
+PATH is a file or a folder (searched recursively; hidden and `target` folders are skipped).
+Every file goes through the engine's own reader and all errors are printed at once.
+
+| Recognised by (first match) | Checked as |
+|---|---|
+| `*.glb`, `*.gltf` | model, same checks as pack |
+| `budgets.ron` | budgets |
+| `input.ron`, `bindings.ron`, `menu.ron`, `*.input.ron` | input bindings |
+| file in `lang/` or `play/`, a folder with `lang/`, or `story.ron` | story folder; `play/*.ron` scripts are played |
+| file in `items/`, `npcs/`, or next to `points.ron` | items / npcs folder |
+| file in `effects/`, `characters/`, `input/` | particle effect / character / input bindings |
+
+A file of a folder kind loads its whole folder. Any other `.ron` gives warning E1200 (an error
+when you name the file itself). Vehicle files are not recognised yet.
+
+Names across files: the character name is the file stem of `characters/<name>.ron`. NPC
+`character` and actions, and item clips, are checked against those files. Character clip names
+and event times are checked against the animations of the models in the same run. A missing
+source means those names are not checked. Never checked, because only the game has the lists:
+noises, item models, sockets, sounds, damage kinds and events, character event names, and budget
+system names and values (only the syntax of `budgets.ron`). The report lists these under
+`not checked` (`not_checked` in JSON).
 
 ## Custom properties (glTF `extras`)
 
@@ -106,6 +142,7 @@ character source is chosen.
 | E0711 / E0712 / E0715 | corrupt package / other version / over 512 MB |
 | E0713 | package not writable |
 | E0714 / E0716 | feature ignored / scene over 100000 triangles (warnings) |
+| E1200 / E1201 | `check`: unrecognised `.ron` / unreadable path |
 
 `angine explain <code>` prints cause and fix.
 
@@ -118,5 +155,5 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 
 ## Not built
 
-CLI commands, tangents, morph targets, sparse accessors, displacement, scattering,
+Tangents, morph targets, sparse accessors, displacement, scattering,
 streaming thread, GPU upload of BC data.
