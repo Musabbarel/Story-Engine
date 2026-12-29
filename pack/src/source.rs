@@ -15,6 +15,7 @@ const MAX_INPUT: u64 = 256 << 20;
 
 #[derive(Default)]
 pub struct Model {
+    pub lights: Vec<(usize, crate::bake::Light)>,
     pub meshes: Vec<SrcMesh>,
     /// Parents before children.
     pub nodes: Vec<Node>,
@@ -24,11 +25,13 @@ pub struct Model {
     pub clips: Vec<Clip>,
 }
 
+#[derive(Clone)]
 pub struct SrcMesh {
     pub name: String,
     pub prims: Vec<Prim>,
 }
 
+#[derive(Clone)]
 pub struct Prim {
     pub positions: Vec<[f32; 3]>,
     /// Empty when the file has none.
@@ -399,6 +402,7 @@ pub fn read(path: &Path, report: &mut Report) -> Option<Model> {
             report.error(error::GEOMETRY_INVALID, &name, "non-finite transform", "finite values");
         }
         let extras = extras(node.extras(), report, &name);
+        crate::bake::read_light(&doc, node.index(), world, &mut model, report, &name);
         model.nodes.push(Node {
             parent: *parent,
             t,

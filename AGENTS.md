@@ -128,3 +128,4 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 4. Every `unsafe` block gets a one-line SAFETY comment. Comments say why, not what.
 5. Smallest change that does the job. No dependency beyond what the plan allows.
 6. Do not document a command here until it exists.
+- `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.

@@ -73,10 +73,10 @@ because `create_texture_array` takes no BC data yet.
 
 ## Package file
 
-Little endian. 32-byte header (`ANGPAK01`, version 2, section count, file length, table CRC),
-20 entries of (CRC32, count, offset, length), then the sections on 64-byte boundaries:
+Little endian. 32-byte header (`ANGPAK01`, version 3, section count, file length, table CRC),
+22 entries of (CRC32, count, offset, length), then the sections on 64-byte boundaries:
 names, vertices, skin vertices, indices, meshes, textures, texture data, materials, nodes,
-instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats, pieces, hull points.
+instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats, pieces, hull points, lighting, light data. See [static lighting](baking.md).
 
 `Package` mirrors them field by field. `vertices`, `skin_vertices`, `indices` and `texture_data`
 are GPU-ready bytes; `mesh_vertices(m)` and `mesh_indices(m)` give one mesh for
@@ -118,5 +118,5 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 
 ## Not built
 
-CLI commands, tangents, morph targets, sparse accessors, displacement, scattering, lightmaps,
+CLI commands, tangents, morph targets, sparse accessors, displacement, scattering,
 streaming thread, GPU upload of BC data.

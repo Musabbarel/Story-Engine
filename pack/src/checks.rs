@@ -7,7 +7,7 @@ use crate::Report;
 use crate::source::{Model, Node};
 
 /// Extras the packer understands.
-pub const EXTRAS: [&str; 16] = [
+pub const EXTRAS: [&str; 19] = [
     "breakable",
     "break_grain",
     "break_material",
@@ -18,6 +18,9 @@ pub const EXTRAS: [&str; 16] = [
     "collider",
     "trigger",
     "light_static",
+    "light_layer",
+    "light_size",
+    "texels_per_metre",
     "spawn",
     "zone",
     "kind",
@@ -114,6 +117,9 @@ fn check_extras(object: &str, e: &Map<String, Value>, report: &mut Report) {
         let kinds: Vec<&str> = TRIANGLE_BUDGETS.iter().map(|k| k.0).collect();
         let one_of = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
         let (ok, want) = match key.as_str() {
+            "light_layer" => (v.as_str().is_some_and(|s| !s.is_empty()), "nonempty name".into()),
+            "light_size" => (v.as_f64().is_some_and(|x| (0.0..=1000.0).contains(&x)), "0..1000".into()),
+            "texels_per_metre" => (v.as_f64().is_some_and(|x| (0.01..=256.0).contains(&x)), "0.01..256".into()),
             "breakable" | "light_static" | "detail_texture" => (boolean(v).is_some(), "true or false".into()),
             "break_grain" => (one_of(&["x", "y", "z"]), "x, y or z".into()),
             "break_anchor" => (boolean(v).is_some() || v.is_string(), "true, false or a name".into()),

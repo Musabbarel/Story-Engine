@@ -247,3 +247,8 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (`/clear` hazırlığı)
 - Yapılan iş: Tüm durum `anlık.md` dosyasına yazıldı, yardımcı betikler `.tools/overseer/` içine taşındı. F2b parçacık testleri geçti ama hız hedefini tutmadı (1,25 ms, hedef 0,3), commit edilmedi. F4a ışık pişirici Astra-2'de sürüyor.
+
+## 2026-12-29 19:26
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F4a ışık pişiriciyi temiz kopyada test etti: 23 paket testi geçti, ama sokak görüntüsünde sarı lekeler gördü ve kabul etmedi. Kod yedeklendi, düzeltme Astra-2'ye verildi.

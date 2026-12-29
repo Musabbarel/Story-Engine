@@ -445,15 +445,16 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F4 Işık
 
-- [ ] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
-- [ ] Probe ızgarası. (Carbon)
-- [ ] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
-- [ ] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
+- [~] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
+- [~] Probe ızgarası. (Carbon)
+- [~] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
+- [~] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
 - [x] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
 - [ ] Referans kareyle görsel karşılaştırma. (Astra)
 - [ ] Bölüm 8.6'daki tüm tekniklerin birlikte açık olduğu sahne; her birinin ayrı GPU maliyeti. (Neon)
 - Kabul: 40 sabit lambalı gece sokağı ve "hepsi açık" sahnesi GPU ≤ 5 ms. Tutmazsa sığmayan seçenek varsayılan kapalı kalır ve maliyeti yazılır.
 - Canlı ışık ve gölge F2c ile bitti. Pişirici (F4a) Codex kotasını bekliyor.
+- F4a (2026-12-29): kod ve 12 yeni test geçti, KABUL EDİLMEDİ: deneme sokağında sarı lekeler var. Önizleme 3,5 s, final 13,7 s. Düzeltme Astra-2'de.
 
 ### F5 Fizik
 

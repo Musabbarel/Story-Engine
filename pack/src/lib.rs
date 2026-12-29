@@ -3,6 +3,7 @@
 //! Steps: [`source::read`] → [`checks::run`] → [`geom::build`] → [`tex::build`] →
 //! [`Package::save`]. [`check`] and [`pack`] run them for the CLI.
 
+pub mod bake;
 pub mod checks;
 pub mod fracture;
 pub mod geom;

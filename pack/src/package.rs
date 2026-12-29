@@ -7,6 +7,7 @@
 //!
 //! Vertex, skin, index and texture sections are copied as they are into GPU buffers.
 
+pub mod lighting;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
@@ -15,7 +16,7 @@ use angine_engine::core::error::{self, AngineError};
 use angine_engine::render::Vertex;
 
 pub const MAGIC: [u8; 8] = *b"ANGPAK01";
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const ALIGN: usize = 64;
 /// Largest package that is written or read.
 pub const MAX_FILE: usize = 512 << 20;
@@ -25,7 +26,7 @@ pub const NONE: u32 = u32::MAX;
 
 const HEADER: usize = 32;
 const ENTRY: usize = 24;
-pub const SECTIONS: usize = 20;
+pub const SECTIONS: usize = 22;
 const SECTION: [&str; SECTIONS] = [
     "names",
     "vertices",
@@ -47,6 +48,8 @@ const SECTION: [&str; SECTIONS] = [
     "anim",
     "pieces",
     "hulls",
+    "lighting",
+    "light_data",
 ];
 
 trait Word: Sized {
@@ -117,6 +120,7 @@ macro_rules! records {
 }
 
 records! {
+    ZoneRec { zone:u32, switches:[u32;2], side:u32, origin:[f32;3], spacing:f32, counts:[u32;3], offset:u32, key:[u32;2] }
     /// Indices are relative to `first_vertex`. `first_skin` is `NONE` for rigid meshes.
     MeshRec { name: u32, first_vertex: u32, vertex_count: u32, first_index: u32, index_count: u32,
         material: u32, skin: u32, first_skin: u32, min: [f32; 3], max: [f32; 3] }
@@ -176,6 +180,8 @@ pub struct Package {
     pub anim: Vec<f32>,
     pub pieces: Vec<PieceRec>,
     pub hulls: Vec<[f32; 3]>,
+    pub lighting: Vec<ZoneRec>,
+    pub light_data: Vec<u32>,
 }
 
 /// IEEE CRC-32, eight bytes at a time.
@@ -324,6 +330,8 @@ impl Package {
             words(&self.anim),
             words(&self.pieces),
             words(&self.hulls),
+            words(&self.lighting),
+            words(&self.light_data),
         ];
         let mut out = vec![0; (HEADER + SECTIONS * ENTRY).next_multiple_of(ALIGN)];
         let mut table = Vec::with_capacity(SECTIONS * ENTRY);
@@ -460,6 +468,8 @@ impl Package {
             anim: table_of(&data, 17)?,
             pieces: table_of(&data, 18)?,
             hulls: table_of(&data, 19)?,
+            lighting: table_of(&data, 20)?,
+            light_data: table_of(&data, 21)?,
         };
         if p.joints.last().map_or(0, |j| u64::from(j.skin) + 1) != data[15].0 as u64
             || p.channels.last().map_or(0, |c| u64::from(c.clip) + 1) != data[16].0 as u64
@@ -475,6 +485,7 @@ impl Package {
         let check = |ok: bool, section: &str, i: usize| {
             if ok { Ok(()) } else { Err(corrupt(section, format!("record {i} points outside"), "references in range")) }
         };
+        check(lighting::valid(self), "lighting", 0)?;
         let within = |first: u32, count: u32, len: usize| u64::from(first) + u64::from(count) <= len as u64;
         let name = |n: u32| (n as usize) < self.names.len();
         let opt = |n: u32, len: usize| n == NONE || (n as usize) < len;
