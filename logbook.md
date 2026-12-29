@@ -282,3 +282,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F5b temiz kopyada dev testlerini geçti (ölçüm sürüyor). F4a yeni sokak görüntüsü incelendi: sarı lekeler gitti, görüntü kabul edildi; testleri sırada. Gemini kotası açıldı: Carbon-2'ye F2b hızlandırma, Neon-1'e hikaye/silah/kayıt/animasyon/ses/arayüz bağımsız testi verildi.
+
+## 2026-12-29 19:50
+- Ajan: overseer (Opus 5.6), `/clear` öncesi eski oturum
+- Çalıştıran: eski oturumdan kalan 19:48 alarmı
+- Yapılan iş: Yeni oturumun Carbon-2'ye zaten verdiği parçacık işini yanlışlıkla ikinci kez sıraya koydu, fark edince yalnızca kendi bekleyen mesajını iptal etti. `anlık.md` ve `logbook.md` o anki haliyle push edildi (8a2a142), içerik değiştirilmedi. Eski oturum başka iş yapmayacak.
+
+## 2026-12-29 19:59
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F5b katı cisim fiziğini temiz kopyada test etti, GEÇTİ: dev testleri, 10 büyük release testi, clippy, fmt. Yük yaklaşık 20'de 128 cisim 0,78-1,52 ms, Rapier 0,69-1,51 ms. 1 ms sınırı düşük yükte ajan ölçümüyle tuttu; boş makinede yeniden ölçülecek.

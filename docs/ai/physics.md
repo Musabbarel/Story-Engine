@@ -1,12 +1,79 @@
 # Physics
 
-`engine/src/physics/`. Collision queries against a static world plus moving colliders, and a kinematic
-capsule character. Rigid bodies, joints and contact solving do not exist yet.
+`engine/src/physics/`. Rigid bodies with joints, collision queries, and a capsule character.
 
 Units: metres, seconds, radians. Y up, right-handed. Only building worlds and shapes allocates;
-queries and character steps never do (tested with the counting allocator).
+spawning and removing bodies, steps and queries never do (tested with the counting allocator).
 
-## API
+## Order of one 60 Hz step
+
+```rust
+bodies.move_kinematic(lift, pose);                   // doors and lifts that follow an animation
+bodies.step(&world, &mut impacts);                   // 1. bodies
+player.step(&world, &mut bodies, input);             // 2. characters
+let scene = Scene { world: &world, moving: bodies.colliders() };    // 3. queries
+```
+
+## Bodies
+
+```rust
+Bodies::new(BodiesConfig { bodies, joints, contacts, gravity, impact_speed })   // all memory, once
+BodyDesc::dynamic(shape, density, pose)? | kinematic(shape, pose) | fixed(shape, pose)
+desc.with(shape, local_pose)?           // compound body, at most 4 shapes
+bodies.spawn(&desc) -> Option<Handle<Body>>          // None: pool full, or a value is not finite
+bodies.despawn(h)                                    // removes its joints, wakes what rested on it
+bodies.get(h) -> Option<&Body>   bodies.iter()
+body.pose() pose_between(alpha) velocity() spin() center() velocity_at(point) mass() motion() is_asleep()
+bodies.apply_impulse(h, newton_seconds, world_point)
+bodies.set_velocity(h, velocity, spin)   bodies.move_kinematic(h, pose)   bodies.teleport(h, pose)
+bodies.set_material(surface, Material { friction, bounce })      // while loading; also for the world
+bodies.handle(object_id) -> Option<Handle<Body>>     Bodies::object(h) -> ObjectId
+bodies.wake(h)   bodies.set_awake(h)   bodies.stats() -> BodyStats
+```
+
+Public fields of `BodyDesc`: `pose`, `velocity`, `spin`, `layers`, `collides_with`, `surface`, `spin_damping`
+(0.5; stands in for rolling resistance), `fast`, `piece`. Keep a `BodyDesc` and reuse it.
+
+- Two bodies collide when each has a layer in the other's `collides_with`. The world's triangles and
+  solids only have layers. To let debris ignore debris, give it its own layer and leave that out.
+- `fast`: set it for thrown or shot bodies. The body then never passes through anything in one step. Others
+  can pass through a thin wall when they move farther than their own size in a step.
+- `Material::DEFAULT` is friction 0.6, bounce 0. A pair uses the geometric mean of friction and the larger bounce.
+- Read `stats().dropped_contacts` after a run: it must be 0, else raise `BodiesConfig::contacts`.
+- Bodies that touch and stay slower than 0.05 m/s for 0.5 s sleep as a group. They wake when something in
+  motion comes close, when what they rest on goes, and on every call that changes them.
+- Give `step` another `StaticWorld` when the zone changes: all bodies wake and look again.
+- Build floors from a triangle mesh or one large box. Bodies slide over seams inside a mesh without
+  tripping. They can catch on the seam between two separate boxes.
+- Triangles must share exact corner positions to count as neighbours.
+
+### Impacts
+
+`step` pushes an `Impact { body, other, impulse, speed, point, normal, surface, other_surface }` for each contact
+that closes faster than `impact_speed` (0.5 m/s). `other` is an `ObjectId`; `normal` points to `body`; `impulse` is
+in newton seconds. Resting weight is not reported.
+
+### Fracture pieces
+
+Set `piece = true` and the start velocity in each `BodyDesc`, then spawn up to 32 in one step. When the pool is
+full, the oldest piece at rest is removed. Other bodies are never removed. If no piece is at rest, `spawn`
+returns `None`.
+
+### Joints
+
+```rust
+bodies.join(a, Some(b) or None for the world, JointDesc) -> Result<Handle<Joint>, AngineError>
+JointDesc::hinge(anchor, axis).limits(Radians, Radians).friction(newton_metres)
+JointDesc::fixed(anchor)   JointDesc::ball(anchor)       // anchor and axis in the world, at the current poses
+bodies.hinge_angle(joint) -> Option<f32>                 // radians, 0 when joined
+bodies.set_motor(joint, radians_per_second, newton_metres)       // torque 0: motor off
+bodies.remove_joint(joint)
+```
+
+Joined bodies do not collide with each other. A door joined to the world does collide with the world: leave a gap of
+2 cm to floor and frame. Limits must contain 0 and stay within 175 degrees. Friction holds a door where it is left.
+
+## Shapes, world and queries
 
 ```rust
 Shape::sphere(radius) -> Result<Shape, AngineError>
@@ -20,7 +87,7 @@ Collider::new(id, shape, pose)          // pub id, layers, surface; set_pose() m
 StaticWorld::build(&triangles, &solids) -> StaticWorld   // while loading; solids are &[Collider]
 world.skipped_triangles()               // triangles without area or with NaN, left out
 
-let scene = Scene { world: &world, moving: &colliders };  // Copy; make one per step
+let scene = Scene { world: &world, moving: bodies.colliders() };  // Copy; make one per step
 scene.raycast(origin, dir, max, filter) -> Option<Hit>
 scene.sweep(&shape, pose, dir, max, filter) -> Option<Hit>
 scene.sweep_all(&shape, pose, dir, max, filter, &mut [Hit]) -> usize      // nearest first
@@ -59,9 +126,10 @@ A swept shape stops 0.005 mm to 0.01 mm short of contact.
 ## Character
 
 ```rust
-let mut player = Character::new(CharacterConfig::default(), feet_position)?;
-let events = player.step(scene, CharacterInput { walk, jump, crouch });   // once per 60 Hz step
-player.position   player.velocity   // pub; position is the lowest point of the capsule
+let mut player = Character::new(CharacterConfig::default(), feet_position, &mut bodies)?;
+let events = player.step(&world, &mut bodies, CharacterInput { walk, jump, crouch });   // once per 60 Hz step
+player.position   player.velocity   // pub; the lowest point of the capsule; relative to the ground under it
+player.body() -> Handle<Body>       // what others bump into and queries hit; despawn it with the character
 player.ground() -> Option<Ground { point, normal, object, surface }>      // None in the air
 player.is_crouching()   player.height()   player.shape()   player.pose()
 CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
@@ -74,7 +142,8 @@ CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
 | `gravity`, `air_acceleration` | 9.81, 10.0 m/s² |
 | `step_height` | 0.3 m |
 | `slope_limit` | `Radians::from_degrees(45.0)` |
-| `filter` | `Filter::ALL` |
+| `mass`, `push_force` | 75 kg, 300 N |
+| `layers`, `collides_with` | `DEFAULT`, `ALL` |
 
 - `walk` is the wanted direction in world X and Z; length 1 is full speed. Rotate it by the camera yaw yourself.
 - `jump` acts on the ground only and repeats while held. Pass the pressed edge, not the held state.
@@ -85,11 +154,12 @@ CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
 - Wedged between slopes that are all too steep, `ground()` is `Some`, so the character can jump out.
 - Steps up to `step_height` are climbed and walked down without leaving the ground. Stairs need treads of
   about 0.25 m or deeper at 0.3 m rise; steeper stairs block the capsule.
-- Moving colliders push the character out of the way. They do not carry it: standing on a moving
-  platform needs its velocity added to `position` by your code.
+- It pushes dynamic bodies up to its own speed with at most `push_force`: 300 N moves a crate of about 50 kg on
+  a floor with friction 0.6. Heavier bodies act as walls. Its weight rests on what it stands on.
+- Moving bodies push it aside but give it no speed. It rides on platforms and keeps their speed when it leaves.
+  It does not turn with them: turn the camera by the platform's `spin()` yourself.
 - Spawn and teleport into free space (check with `overlap`). Shallow overlaps are pushed out, but a character
   placed deep inside several objects can stay stuck.
-- If the player has its own collider in `moving`, set `filter.exclude` to it, or it collides with itself.
 - Same inputs give bit-identical results on the same machine and build.
 
 ## How it works
@@ -99,65 +169,93 @@ CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
   shapes. A sweep takes Newton steps on that gap: it is a convex function of distance, so a step cannot pass
   the first contact. EPA gives the depth of overlapping cores. A new shape needs only its points and radius.
 - Rays against triangles are the one special case.
+- Pairs of bodies come from sorting their bounds along x. Contacts hold up to four points, found by cutting one
+  face with the other. Points keep their impulse from step to step.
+- The solver is "TGS soft": 8 substeps, each with a soft pass that pulls overlaps apart and a second pass that takes
+  out the speed this added. It needs no tuning per scene and adds no energy. 8 substeps, not the usual 4, keep
+  a stack of 10 boxes within 1 cm. Friction acts in the second pass only; in both, stacks swayed.
+- A body that moved less than 4 mm since its contacts were made keeps them and only updates the gaps.
 
-## Measure
+## Measure and test
 
-    cargo run --release -p angine-engine --example physics_bench
-
-Prints mean and p99 microseconds per query against 100352 triangles, and allocations (must be 0).
+    cargo run --release -p angine-engine --example physics_bench    # queries, 100352 triangles
+    cargo run --release -p angine-engine --example bodies_bench     # 128 awake bodies, sleeping, spawning
+    cargo run --release -p angine-bench --example rapier            # the same scenes in Rapier
+    cargo test --release -p angine-engine --lib physics -- --ignored    # large random runs, run after changes here
 
 ## Errors
 
-`E0500 shape_invalid`, `E0501 hull_invalid`, `E0502 character_config_invalid`. Run `angine explain <code>`.
+`E0500 shape_invalid`, `E0501 hull_invalid`, `E0502 character_config_invalid`,
+`E0503 body_invalid`, `E0504 joint_invalid`. Run `angine explain <code>`.
 
 ## Example (compiled: `cargo run -p angine-engine --example physics`)
 
 ```rust
-//! Physics example: a bullet, a sword swing and a walking character. Run: cargo run -p angine-engine --example physics
+//! Physics example: falling crates, a door, a bullet, a sword and a walking character.
+//! Run: cargo run -p angine-engine --example physics
 use angine_engine::core::error::AngineError;
+use angine_engine::core::event::EventQueue;
+use angine_engine::core::pool::WhenFull;
 use angine_engine::physics::{
-    Character, CharacterConfig, CharacterInput, Collider, Filter, Hit, Layers, ObjectId, Pose, Scene, Shape,
-    StaticWorld, SurfaceId, Triangle,
+    Bodies, BodiesConfig, BodyDesc, Character, CharacterConfig, CharacterInput, Filter, Hit, JointDesc, Layers,
+    Material, Pose, Radians, Scene, Shape, StaticWorld, SurfaceId, Triangle,
 };
 use glam::{Vec2, Vec3};
 
 const ENEMY: Layers = Layers(1 << 1);
+const RUBBER: SurfaceId = SurfaceId(4);
 
 fn main() -> Result<(), AngineError> {
     // Loading: the only part that allocates.
     let [a, b, c, d] = [(-20.0, -20.0), (-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
-    let floor = [Triangle::new(a, b, c), Triangle::new(a, c, d)];
-    let mut step = Collider::new(0, Shape::cuboid(Vec3::new(1.0, 0.1, 1.0))?, Pose::at(Vec3::new(3.0, 0.1, 0.0)));
-    step.surface = SurfaceId(4);
-    let world = StaticWorld::build(&floor, &[step]);
+    let world = StaticWorld::build(&[Triangle::new(a, b, c), Triangle::new(a, c, d)], &[]);
+    let mut bodies = Bodies::new(BodiesConfig::default());
+    let mut impacts = EventQueue::new(64, WhenFull::RecycleOldest);
+    bodies.set_material(RUBBER, Material { friction: 0.9, bounce: 0.7 });
 
-    let mut enemy = Collider::new(77, Shape::capsule(0.4, 1.8)?, Pose::at(Vec3::new(0.0, 0.9, 5.0)));
+    let mut ball = BodyDesc::dynamic(Shape::sphere(0.2)?, 400.0, Pose::at(Vec3::new(-3.0, 2.0, 0.0)))?;
+    ball.surface = RUBBER;
+    let ball = bodies.spawn(&ball).expect("room in the pool");
+
+    // A door of 0.9 x 2 m that opens to 100 degrees and stays where it is left.
+    let door_shape = Shape::cuboid(Vec3::new(0.45, 1.0, 0.03))?;
+    let door = BodyDesc::dynamic(door_shape, 650.0, Pose::at(Vec3::new(0.45, 1.02, -4.0)))?;
+    let door = bodies.spawn(&door).expect("room in the pool");
+    let hinge = JointDesc::hinge(Vec3::new(0.0, 1.02, -4.0), Vec3::Y)
+        .limits(Radians::from_degrees(0.0), Radians::from_degrees(100.0))
+        .friction(3.0);
+    let hinge = bodies.join(door, None, hinge)?;
+    bodies.apply_impulse(door, Vec3::NEG_Z * 40.0, Vec3::new(0.9, 1.0, -4.0));
+
+    let mut enemy = BodyDesc::kinematic(Shape::capsule(0.4, 1.8)?, Pose::at(Vec3::new(0.0, 0.9, 5.0)));
     enemy.layers = ENEMY;
-    let moving = [enemy];
-    let scene = Scene { world: &world, moving: &moving };
+    let enemy = bodies.spawn(&enemy).expect("room in the pool");
+    let mut player = Character::new(CharacterConfig::default(), Vec3::ZERO, &mut bodies)?;
 
-    // Bullet: one ray from the old to the new position.
-    let hit = scene.raycast(Vec3::new(0.0, 1.2, 0.0), Vec3::Z, 400.0 / 60.0, Filter::ALL).expect("in range");
-    assert_eq!(hit.object, ObjectId::Moving(77));
-    println!("bullet hit {:?} after {:.2} m", hit.object, hit.distance);
+    // One pass per fixed 60 Hz step: bodies first, then characters.
+    for _ in 0..90 {
+        bodies.step(&world, &mut impacts);
+        for hit in impacts.drain() {
+            let what = if hit.body == ball { "ball" } else { "something" };
+            println!("{what} hit {:?} with {:.1} N s at {:.1} m/s", hit.other, hit.impulse, hit.speed);
+        }
+        player.step(&world, &mut bodies, CharacterInput { walk: Vec2::X, ..Default::default() });
+    }
+    println!("door open {:.0} degrees", bodies.hinge_angle(hinge).expect("a hinge").to_degrees());
+    println!("player at {:.2}, standing: {}", player.position, player.ground().is_some());
+
+    let scene = Scene { world: &world, moving: bodies.colliders() };
+    // Bullet: one ray from the old to the new position. Skip whoever fired it.
+    let filter = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(player.body())) };
+    let hit = scene.raycast(Vec3::new(0.0, 1.2, 0.0), Vec3::Z, 400.0 / 60.0, filter).expect("in range");
+    assert_eq!(bodies.handle(hit.object), Some(enemy));
+    println!("bullet hit the enemy after {:.2} m", hit.distance);
 
     // Sword: sweep the blade, see enemies only, collect up to 8 of them.
     let blade = Shape::capsule(0.05, 1.0)?;
     let mut hits = [Hit::NONE; 8];
     let n = scene.sweep_all(&blade, Pose::at(Vec3::new(-1.0, 1.0, 4.7)), Vec3::X, 2.0, ENEMY, &mut hits);
     assert_eq!(hits[..n].len(), 1);
-
-    // Character: one call per fixed 60 Hz step.
-    let mut player = Character::new(CharacterConfig::default(), Vec3::ZERO)?;
-    for _ in 0..40 {
-        let events = player.step(scene, CharacterInput { walk: Vec2::X, ..Default::default() });
-        if events.landed {
-            println!("landed");
-        }
-    }
-    let ground = player.ground().expect("standing on the step");
-    assert_eq!(ground.surface, SurfaceId(4));
-    println!("player at {:.2}, standing on {:?}", player.position, ground.object);
     Ok(())
 }
 ```

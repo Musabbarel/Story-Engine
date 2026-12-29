@@ -369,6 +369,33 @@ pub(super) fn overlap(a: Convex, b: Convex) -> Option<Contact> {
     Some(Contact { distance, normal, point, inside: true })
 }
 
+/// Vertex pairs that spanned the last answer of `separate` for a pair of shapes.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Warm {
+    pairs: [(u8, u8); 3],
+    len: u8,
+}
+
+/// Direction from core `b` to core `a`, the closest point of `b`, and a bit for each corner of `b`
+/// that carries that point (0 when the cores intersect). Faster with `warm` from the step before.
+pub(super) fn separate(a: Convex, b: Convex, warm: &mut Warm) -> (DVec3, DVec3, u32) {
+    let pair = Pair { a, b, offset: DVec3::ZERO };
+    let mut s = Simplex { len: warm.len as usize, ..Default::default() };
+    for (v, p) in s.v.iter_mut().zip(&warm.pairs[..s.len]) {
+        (v.a, v.b) = *p;
+    }
+    let gap = pair.closest(&mut s);
+    warm.len = s.len.min(3) as u8;
+    for (p, v) in warm.pairs.iter_mut().zip(&s.v) {
+        *p = (v.a, v.b);
+    }
+    if gap == DVec3::ZERO {
+        let (_, normal, on_b) = penetration(&pair, &s);
+        return (normal, on_b, 0);
+    }
+    (gap.normalize(), pair.on_b(&s), s.v[..s.len].iter().fold(0, |bits, v| bits | 1 << v.b))
+}
+
 /// Moves `a` along `dir` (unit, or zero for a test in place) by at most `max`.
 ///
 /// The gap between two convex shapes is a convex function of the distance travelled. Newton steps on

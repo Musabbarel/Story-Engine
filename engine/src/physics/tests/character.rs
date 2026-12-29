@@ -13,8 +13,19 @@ fn walk(x: f32, z: f32) -> CharacterInput {
     CharacterInput { walk: Vec2::new(x, z), ..Default::default() }
 }
 
+/// Its body lives in a world of its own: these tests look at the character alone.
+fn new_character(config: CharacterConfig, position: Vec3) -> Result<Character, crate::core::error::AngineError> {
+    Character::new(config, position, &mut Bodies::new(BodiesConfig { bodies: 1, contacts: 1, ..Default::default() }))
+}
+
+impl Character {
+    fn step_in(&mut self, scene: Scene, input: CharacterInput) -> CharacterEvents {
+        self.advance(scene, Vec3::ZERO, input).0
+    }
+}
+
 fn spawn(position: Vec3) -> Character {
-    Character::new(CharacterConfig::default(), position).unwrap()
+    new_character(CharacterConfig::default(), position).unwrap()
 }
 
 /// Floor made of 1 m squares, so walking always crosses seams.
@@ -71,7 +82,7 @@ fn stairs(rise: f32, run: f32, count: i32) -> Vec<Triangle> {
 /// Runs `steps` steps and returns the last position.
 fn run(c: &mut Character, scene: Scene, input: CharacterInput, steps: usize) -> Vec3 {
     for _ in 0..steps {
-        c.step(scene, input);
+        c.step_in(scene, input);
     }
     c.position
 }
@@ -92,7 +103,7 @@ fn walks_over_seams_at_full_speed() {
         settle(&mut c, scene(&world));
         let start = c.position;
         for i in 1..=120 {
-            let events = c.step(scene(&world), walk(dir.x, dir.y));
+            let events = c.step_in(scene(&world), walk(dir.x, dir.y));
             assert_eq!(events, CharacterEvents::default());
             let expected = start + v(dir.x, 0.0, dir.y) * (4.5 * DT * i as f32);
             assert!(c.position.distance(expected) < 2e-3, "step {i}: {} not {expected}", c.position);
@@ -112,7 +123,7 @@ fn climbs_and_descends_stairs() {
             if c.position.x > 3.0 + 10.0 * run_len {
                 break;
             }
-            c.step(scene(&mesh), walk(1.0, 0.0));
+            c.step_in(scene(&mesh), walk(1.0, 0.0));
             assert!(c.ground().is_some(), "fell while climbing at {}", c.position);
             assert!(c.position.y >= highest - 1e-3, "sank while climbing from {highest} to {}", c.position);
             highest = highest.max(c.position.y);
@@ -122,7 +133,7 @@ fn climbs_and_descends_stairs() {
             if c.position.x < 0.5 {
                 break;
             }
-            c.step(scene(&mesh), walk(-1.0, 0.0));
+            c.step_in(scene(&mesh), walk(-1.0, 0.0));
             assert!(c.ground().is_some(), "fell while descending at {}", c.position);
         }
         assert!(c.position.y.abs() < 1e-3 && c.position.x < 0.5, "bottom not reached: {}", c.position);
@@ -162,7 +173,7 @@ fn slope_limit_is_a_limit() {
     assert_eq!(before, run(&mut c, scene(&world), walk(0.0, 0.0), 600));
     // Down again without leaving the ground.
     for _ in 0..60 {
-        c.step(scene(&world), walk(-1.0, 0.0));
+        c.step_in(scene(&world), walk(-1.0, 0.0));
         assert!(c.ground().is_some());
     }
 
@@ -173,7 +184,7 @@ fn slope_limit_is_a_limit() {
     assert!(c.position.y < 0.05, "46 degrees must not be climbed: {}", c.position);
     // Not by jumping against it either.
     for _ in 0..600 {
-        c.step(scene(&world), CharacterInput { jump: true, ..walk(1.0, 0.0) });
+        c.step_in(scene(&world), CharacterInput { jump: true, ..walk(1.0, 0.0) });
         assert!(c.position.y < 1.5, "jumped up a steep slope to {}", c.position);
     }
     // Put high on it, the character slides to the floor, also when pushing uphill.
@@ -196,7 +207,7 @@ fn slides_along_walls() {
     run(&mut c, scene(&world), walk(dir.x, dir.y), 60);
     for _ in 0..120 {
         let before = c.position;
-        let events = c.step(scene(&world), walk(dir.x, dir.y));
+        let events = c.step_in(scene(&world), walk(dir.x, dir.y));
         assert!(events.hit_wall && c.ground().is_some());
         let moved = c.position - before;
         // Triangle seams may nudge it by a fraction of a millimetre, not more.
@@ -207,8 +218,18 @@ fn slides_along_walls() {
 
 #[test]
 fn still_in_corners_and_free_to_leave() {
+    check_still_in_corners_and_free_to_leave(&[0.7], &[0.2]);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_still_in_corners_and_free_to_leave() {
+    check_still_in_corners_and_free_to_leave(&[0.0, 0.3, 0.7, 1.0, 2.2], &[0.0, 0.2, -0.4]);
+}
+
+fn check_still_in_corners_and_free_to_leave(turns: &[f32], offsets: &[f32]) {
     for angle in [5.0f32, 15.0, 30.0, 60.0, 90.0, 120.0, 170.0] {
-        for turn in [0.0f32, 0.7] {
+        for &turn in turns {
             let half = (angle * 0.5).to_radians();
             let mut t = Vec::new();
             floor(&mut t, 25, 0.0);
@@ -217,7 +238,7 @@ fn still_in_corners_and_free_to_leave() {
             wall(&mut t, Vec2::ZERO, -Vec2::from_angle(turn + half) * 20.0);
             wall(&mut t, Vec2::ZERO, -Vec2::from_angle(turn - half) * 20.0);
             let world = StaticWorld::build(&t, &[]);
-            for off in [0.0, 0.2, -0.4] {
+            for &off in offsets {
                 let start = -dir * (0.5 / half.sin()).min(15.0);
                 let mut c = spawn(v(start.x, 0.0, start.y));
                 settle(&mut c, scene(&world));
@@ -226,7 +247,7 @@ fn still_in_corners_and_free_to_leave() {
                 let held = c.position;
                 for _ in 0..120 {
                     let before = c.position;
-                    c.step(scene(&world), walk(push.x, push.y));
+                    c.step_in(scene(&world), walk(push.x, push.y));
                     assert!(c.position.distance(before) < 1e-4, "jitter at {angle} degrees: {}", c.position - before);
                 }
                 assert!(c.position.distance(held) < 1e-3);
@@ -250,7 +271,7 @@ fn jumps_out_of_a_steep_valley() {
     run(&mut c, scene(&world), walk(0.0, 0.0), 120);
     let held = c.position;
     for _ in 0..60 {
-        c.step(scene(&world), walk(0.0, 0.0));
+        c.step_in(scene(&world), walk(0.0, 0.0));
         assert!(c.ground().is_some(), "wedged character must count as standing");
     }
     assert!(c.position.distance(held) < 1e-4);
@@ -269,11 +290,11 @@ fn jump_height_gravity_and_ceiling() {
 
     let mut c = spawn(Vec3::ZERO);
     settle(&mut c, scene(&open));
-    assert!(c.step(scene(&open), jump).jumped);
+    assert!(c.step_in(scene(&open), jump).jumped);
     let (mut top, mut steps) = (0.0f32, 1);
     loop {
         steps += 1;
-        let e = c.step(scene(&open), walk(0.0, 0.0));
+        let e = c.step_in(scene(&open), walk(0.0, 0.0));
         top = top.max(c.position.y);
         if e.landed {
             break;
@@ -284,10 +305,10 @@ fn jump_height_gravity_and_ceiling() {
 
     let mut c = spawn(Vec3::ZERO);
     settle(&mut c, scene(&low));
-    c.step(scene(&low), jump);
+    c.step_in(scene(&low), jump);
     let mut bumped = false;
     for _ in 0..60 {
-        let e = c.step(scene(&low), walk(0.0, 0.0));
+        let e = c.step_in(scene(&low), walk(0.0, 0.0));
         assert!(c.position.y <= 0.4 + 1e-4, "through the ceiling");
         if e.hit_ceiling {
             bumped = true;
@@ -318,11 +339,21 @@ fn stands_up_only_with_room() {
 
 #[test]
 fn never_tunnels_at_50_metres_per_second() {
+    check_never_tunnels_at_50_metres_per_second(150, 20);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_never_tunnels_at_50_metres_per_second() {
+    check_never_tunnels_at_50_metres_per_second(2000, 200);
+}
+
+fn check_never_tunnels_at_50_metres_per_second(falls: usize, runs: usize) {
     let mut t = Vec::new();
     floor(&mut t, 4, 0.0);
     let ground = StaticWorld::build(&t, &[]);
     let mut rng = Rng(11);
-    for i in 0..2000 {
+    for i in 0..falls {
         // Aim at corners, at edges, and anywhere.
         let grid = |x: f32| x.round();
         let p = rng.vec(3.0);
@@ -330,7 +361,7 @@ fn never_tunnels_at_50_metres_per_second() {
         let mut c = spawn(v(x, rng.range(1.0, 8.0), z));
         for _ in 0..60 {
             c.velocity = v(0.0, if c.ground().is_some() { 0.0 } else { -50.0 }, 0.0);
-            c.step(scene(&ground), walk(0.0, 0.0));
+            c.step_in(scene(&ground), walk(0.0, 0.0));
         }
         assert!(c.ground().is_some() && c.position.y.abs() < 1e-3, "fell through at {x} {z}: {}", c.position);
     }
@@ -339,8 +370,8 @@ fn never_tunnels_at_50_metres_per_second() {
     wall(&mut t, Vec2::new(5.0, -30.0), Vec2::new(5.0, 30.0));
     let world = StaticWorld::build(&t, &[]);
     let config = CharacterConfig { walk_speed: 50.0, ..Default::default() };
-    for i in 0..200 {
-        let mut c = Character::new(config, v(rng.range(-8.0, 4.0), 0.0, rng.range(-5.0, 5.0))).unwrap();
+    for i in 0..runs {
+        let mut c = new_character(config, v(rng.range(-8.0, 4.0), 0.0, rng.range(-5.0, 5.0))).unwrap();
         settle(&mut c, scene(&world));
         let dir = Vec2::from_angle(rng.range(-0.3, 0.3));
         c.velocity = v(dir.x, 0.0, dir.y) * 50.0;
@@ -364,7 +395,7 @@ fn walks_off_ledges_and_lands() {
     let mut air = 0;
     let mut landed = 0;
     for _ in 0..90 {
-        landed += usize::from(c.step(scene(&world), walk(1.0, 0.0)).landed);
+        landed += usize::from(c.step_in(scene(&world), walk(1.0, 0.0)).landed);
         air += usize::from(c.ground().is_none());
     }
     assert!((25..=45).contains(&air) && landed == 1 && c.position.y.abs() < 1e-3, "{air} {landed} {}", c.position);
@@ -381,7 +412,7 @@ fn moving_objects_push_the_character() {
     let mut door = [Collider::new(1, Shape::cuboid(v(0.05, 1.0, 0.5)).unwrap(), Pose::at(v(-0.5, 1.0, 0.0)))];
     for i in 0..120 {
         door[0].set_pose(Pose::at(v(-0.5 + i as f32 * 0.02, 1.0, 0.0)));
-        c.step(Scene { world: &world, moving: &door }, walk(0.0, 0.0));
+        c.step_in(Scene { world: &world, moving: &door }, walk(0.0, 0.0));
     }
     // Door centre ends at 1.88.
     assert!((c.position.x - (1.88 + 0.05 + 0.35)).abs() < 5e-3, "{}", c.position);
@@ -412,23 +443,23 @@ fn clutter() -> StaticWorld {
     StaticWorld::build(&t, &solids)
 }
 
-/// 10 000 steps of random input. Returns every state and checks the invariants on the way.
-fn random_run(world: &StaticWorld, seed: u64, walk_speed: f32) -> (Vec<[u32; 6]>, f32) {
+/// `steps` steps of random input. Returns every state and checks the invariants on the way.
+fn random_run(world: &StaticWorld, seed: u64, walk_speed: f32, steps: usize) -> (Vec<[u32; 6]>, f32) {
     let mut rng = Rng(seed);
     let config = CharacterConfig { walk_speed, ..Default::default() };
-    let mut c = Character::new(config, v(0.0, 0.5, 0.0)).unwrap();
-    let mut track = Vec::with_capacity(10_000);
+    let mut c = new_character(config, v(0.0, 0.5, 0.0)).unwrap();
+    let mut track = Vec::with_capacity(steps);
     let mut input = CharacterInput::default();
     let mut travelled = 0.0;
     section_begin();
-    for i in 0..10_000 {
+    for i in 0..steps {
         if i % 20 == 0 {
             input.walk = Vec2::from_angle(rng.range(0.0, 6.3));
             input.crouch = rng.next() % 4 == 0;
         }
         input.jump = rng.next() % 40 == 0;
         let before = c.position;
-        c.step(scene(world), input);
+        c.step_in(scene(world), input);
         travelled += c.position.distance(before);
         let [x, y, z] = c.position.to_array().map(f32::to_bits);
         let [a, b, d] = c.velocity.to_array().map(f32::to_bits);
@@ -446,28 +477,38 @@ fn random_run(world: &StaticWorld, seed: u64, walk_speed: f32) -> (Vec<[u32; 6]>
     (track, travelled)
 }
 
-#[test]
-fn ten_thousand_steps_are_bit_identical() {
+fn check_identical(steps: usize) {
     let (a, b) = (clutter(), clutter());
     for (seed, speed) in [(0, 4.5), (1, 4.5), (2, 50.0)] {
-        let (first, travelled) = random_run(&a, seed, speed);
-        assert!(first == random_run(&b, seed, speed).0, "runs differ");
-        assert!(travelled > 200.0, "got stuck: {travelled} m in 10 000 steps");
+        let (first, travelled) = random_run(&a, seed, speed, steps);
+        assert!(first == random_run(&b, seed, speed, steps).0, "runs differ");
+        assert!(travelled > 0.02 * steps as f32, "got stuck: {travelled} m in {steps} steps");
     }
 }
 
 #[test]
+fn steps_are_bit_identical() {
+    check_identical(500);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_steps_are_bit_identical() {
+    check_identical(10_000);
+}
+
+#[test]
 fn config_is_validated() {
-    let bad = |c: CharacterConfig| Character::new(c, Vec3::ZERO).unwrap_err().info.code;
+    let bad = |c: CharacterConfig| new_character(c, Vec3::ZERO).unwrap_err().info.code;
     let d = CharacterConfig::default();
     assert_eq!(bad(CharacterConfig { crouch_height: 0.5, ..d }), "E0502");
     assert_eq!(bad(CharacterConfig { crouch_height: 2.5, ..d }), "E0502");
     assert_eq!(bad(CharacterConfig { gravity: f32::NAN, ..d }), "E0502");
     assert_eq!(bad(CharacterConfig { slope_limit: Radians::from_degrees(95.0), ..d }), "E0502");
     assert_eq!(bad(CharacterConfig { radius: 0.0, ..d }), "E0500");
-    assert!(Character::new(d, Vec3::splat(f32::INFINITY)).is_err());
+    assert!(new_character(d, Vec3::splat(f32::INFINITY)).is_err());
     // Bad input does not spread.
-    let mut c = Character::new(d, Vec3::ZERO).unwrap();
-    c.step(scene(&StaticWorld::default()), walk(f32::NAN, 0.0));
+    let mut c = new_character(d, Vec3::ZERO).unwrap();
+    c.step_in(scene(&StaticWorld::default()), walk(f32::NAN, 0.0));
     assert!(c.position.is_finite());
 }

@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use angine_engine::core::measure::{CountingAlloc, mean, percentile, section_begin, section_end};
 use angine_engine::physics::{
-    Character, CharacterConfig, CharacterInput, Collider, Filter, Overlap, Pose, Scene, Shape, StaticWorld, Triangle,
+    Bodies, BodiesConfig, BodyDesc, Character, CharacterConfig, CharacterInput, Collider, Filter, Overlap, Pose, Scene,
+    Shape, StaticWorld, Triangle,
 };
 use glam::{Vec2, Vec3};
 
@@ -96,7 +97,11 @@ fn main() {
         empty.overlap(&capsule, Pose::at(from(i) - down), Filter::ALL, &mut [Overlap::NONE; 8]) > 0
     });
 
-    let mut character = Character::new(CharacterConfig::default(), from(0)).expect("valid config");
+    let mut bodies = Bodies::new(BodiesConfig::default());
+    for c in &moving {
+        bodies.spawn(&BodyDesc::fixed(c.shape().clone(), c.pose())).expect("room");
+    }
+    let mut character = Character::new(CharacterConfig::default(), from(0), &mut bodies).expect("valid config");
     let mut on_ground = 0;
     report("character step, 128 moving boxes", |i| {
         // A new heading every second, turned back towards the middle near the border.
@@ -104,7 +109,7 @@ fn main() {
         let home = p.x.abs().max(p.z.abs()) > 90.0;
         let heading = Vec2::from_angle(unit(i / 60, 2) * std::f32::consts::TAU);
         let walk = if home { -Vec2::new(p.x, p.z).normalize() } else { heading };
-        character.step(full, CharacterInput { walk, jump: i % 200 == 0, crouch: false });
+        character.step(&world, &mut bodies, CharacterInput { walk, jump: i % 200 == 0, crouch: false });
         on_ground += usize::from(character.ground().is_some());
         character.ground().is_some()
     });

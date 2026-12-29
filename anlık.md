@@ -19,7 +19,7 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR: F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b teslim etti; overseer temiz kopyada test ediyor (yol: `.tools/overseer/son_temiz`). Geçerse commit et: `engine/src/physics engine/examples/{physics,physics_bench,bodies_bench}.rs docs/ai/physics.md bench Cargo.lock AGENTS.md`. Ajan ölçümü: 128 uyanık cisim 0,58-0,87 ms (yük 5-8), Rapier 1,1-1,5 kat hızlı |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: Talk/React hatası düzeltildi; şimdi F6e F5b uyarlaması (`Bodies`) ve `lib.rs` satırı. Bitince F5b üstünde temiz kopyada test et, commit et |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F4a leke düzeltmesini teslim etti; görüntü kabul edildi (lekeler gitti, sokak biraz loş). Temiz kopyada test sürüyor; geçerse `pack docs/ai/baking.md` commit et (F5b'den sonra) |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F2b parçacık teslim etti |
@@ -71,12 +71,13 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 - Gece sokağı hepsi açık: 720p GPU %1 kare 4,9 ms; 1080p 5,0-5,25 ms (sınır 5). LOD ile F2d'de düşecek.
 - CPU %1 kare ve kare takılmaları yalnızca ajanlar derlerken ölçüldü. Boş makinede yeniden ölç.
 - Testler uzun: fizik (F5b'de kısalacak), `engine/tests/save.rs` 17-35 s.
+- Fizik: 128 uyanık cisim yük altında 0,78-1,52 ms. Boş makinede yeniden ölç (hedef 1 ms).
 - `pack` humanoid kemik listesi yer tutucu (Quaternius adayı).
 - F2d paket okuyucuyu taşıyabilir; F4a'nın yeni bölümleriyle birleşmeyi kontrol et.
 
 ## Sıradaki işler
 
-0. F5b ölçümü bitince gece sokağını kullanıcının ekranında aç. Test dünyasında F5b test sahnelerini de (10 kutuluk kule, 128 cisimlik yığın, menteşeli kapı, iten karakter) pencerede göster.
+0. F4a testi bitince gece sokağını kullanıcının ekranında aç. Test dünyasında F5b test sahnelerini de (10 kutuluk kule, 128 cisimlik yığın, menteşeli kapı, iten karakter) pencerede göster.
 1. **Test dünyası, ilk oynanabilir sürüm:** F5b + F2d bitince. `game/` içinde ana döngü (girdi, 60 Hz adım, fizik, hikaye, ses, çizim, arayüz) + düz alan: yürüme, basamak, rampa, kutular, kapı, atış hedefi, FPS paneli, tuş listesi, sıfırlama. Bitince kullanıcının ekranında aç.
 2. Neon-1 bağımsız test: hikaye, arayüz, kayıt, silah, animasyon, ses; önce yalnızca dokümanla temiz ajan testi, sonra zorlama.
 3. Carbon: F8b çalışırken kırılma (F5b sonrası). F7 araba ve tekne (F5b sonrası).

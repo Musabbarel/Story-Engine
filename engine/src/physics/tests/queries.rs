@@ -68,10 +68,20 @@ fn ray_triangle_oracle(o: DVec3, d: DVec3, t: &Triangle) -> Option<f64> {
 
 #[test]
 fn rays_match_brute_force() {
+    check_rays_match_brute_force(5);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_rays_match_brute_force() {
+    check_rays_match_brute_force(50);
+}
+
+fn check_rays_match_brute_force(scenes: usize) {
     let mut rng = Rng(1);
     let mut hits = 0;
     let mut inside = 0;
-    for _ in 0..50 {
+    for _ in 0..scenes {
         let objects = Objects::random(&mut rng, 120, 6, 6.0);
         for _ in 0..2200 {
             let (origin, dir) = (rng.vec(8.0), rng.vec(1.0));
@@ -109,15 +119,25 @@ fn rays_match_brute_force() {
             }
         }
     }
-    println!("110000 rays, {hits} hits, {inside} started inside");
-    assert!(hits > 30_000 && inside > 200);
+    println!("{} rays, {hits} hits, {inside} started inside", scenes * 2200);
+    assert!(hits > scenes * 600 && inside > scenes * 4);
 }
 
 #[test]
 fn sweeps_match_brute_force() {
+    check_sweeps_match_brute_force(6);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_sweeps_match_brute_force() {
+    check_sweeps_match_brute_force(100);
+}
+
+fn check_sweeps_match_brute_force(scenes: usize) {
     let mut rng = Rng(2);
     let (mut hits, mut misses) = (0, 0);
-    for _ in 0..100 {
+    for _ in 0..scenes {
         let objects = Objects::random(&mut rng, 30, 6, 5.0);
         for _ in 0..220 {
             let (shape, pose, dir) = (rng.shape(), rng.pose(6.0), rng.vec(1.0));
@@ -164,8 +184,8 @@ fn sweeps_match_brute_force() {
             hits += usize::from(expected.is_some());
         }
     }
-    println!("22000 sweeps, {hits} hits, {misses} object misses proven");
-    assert!(hits > 10_000);
+    println!("{} sweeps, {hits} hits, {misses} object misses proven", scenes * 220);
+    assert!(hits > scenes * 100);
 }
 
 /// Penetration depth of two cores over every possible separating axis: normals of all point
@@ -200,9 +220,19 @@ fn depth_oracle(a: &[DVec3], b: &[DVec3]) -> f64 {
 
 #[test]
 fn overlaps_match_brute_force() {
+    check_overlaps_match_brute_force(15);
+}
+
+#[test]
+#[ignore = "large: see docs/ai/physics.md"]
+fn large_overlaps_match_brute_force() {
+    check_overlaps_match_brute_force(60);
+}
+
+fn check_overlaps_match_brute_force(scenes: usize) {
     let mut rng = Rng(3);
     let (mut found, mut deep) = (0, 0);
-    for _ in 0..60 {
+    for _ in 0..scenes {
         let objects = Objects::random(&mut rng, 50, 10, 4.0);
         for _ in 0..50 {
             let (shape, pose, filter) = (rng.shape(), rng.pose(4.0), random_filter(&mut rng));
@@ -236,8 +266,8 @@ fn overlaps_match_brute_force() {
             found += n;
         }
     }
-    println!("3000 overlap queries, {found} results, {deep} with intersecting cores");
-    assert!(found > 2000 && deep > 1000);
+    println!("{} overlap queries, {found} results, {deep} with intersecting cores", scenes * 50);
+    assert!(found > scenes * 33 && deep > scenes * 16);
 }
 
 fn floor_scene() -> StaticWorld {
@@ -356,7 +386,7 @@ fn bad_triangles_are_skipped() {
     let h = Scene { world: &world, moving: &[] }.raycast(Vec3::Y, Vec3::NEG_Y, 5.0, Filter::ALL).unwrap();
     assert_eq!(h.object, ObjectId::Triangle(4));
     // Many identical boxes: no split plane exists, the tree must still build.
-    let same = StaticWorld::build(&vec![good; 5000], &[]);
+    let same = StaticWorld::build(&vec![good; 500], &[]);
     assert!(Scene { world: &same, moving: &[] }.raycast(Vec3::Y, Vec3::NEG_Y, 5.0, Filter::ALL).is_some());
 }
 

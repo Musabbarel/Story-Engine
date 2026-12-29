@@ -460,12 +460,14 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 - [x] Statik BVH, ışın ve şekil sorguları. (Carbon)
 - [x] Kapsül karakter: yürüme, basamak, eğim, duvarda kayma. (Carbon)
-- [ ] Rigid body: kutu, küre, kapsül, hull; temas, sürtünme, uyku. (Carbon)
-- [ ] Menteşe eklemi: kapı, bagaj. (Carbon)
+- [x] Rigid body: kutu, küre, kapsül, hull; temas, sürtünme, uyku. (Carbon)
+- [x] Menteşe eklemi: kapı, bagaj. (Carbon)
 - [x] Mermi havuzu: ışınla ilerleme, isabet olayı. (Sonnet)
-- [ ] Rapier ile aynı sahnede doğruluk ve süre karşılaştırması. (Neon)
+- [x] Rapier ile aynı sahnede doğruluk ve süre karşılaştırması. (Neon)
 - Kabul: 128 uyanık cisim ≤ 1 ms, 10'lu kutu yığını 60 s devrilmez, mermi ince duvardan geçmez.
-- F5a (2026-12-29): GEÇTİ. 110.000 ışın ve 22.000 süpürme kaba kuvvetle aynı. 100k üçgende ışın ortalama 4,8 µs, karakter adımı 27 µs (yük 4). F5b cisimler sürüyor.
+- F5a (2026-12-29): GEÇTİ. 110.000 ışın ve 22.000 süpürme kaba kuvvetle aynı. 100k üçgende ışın ortalama 4,8 µs, karakter adımı 27 µs (yük 4).
+- F5b (2026-12-29): GEÇTİ. 10 kutuluk kule 60 s durdu: 6,4 mm oturma, 0,4 mm yana kayma. Enerji büyümesi adım başına en fazla %0,0001. 10.000 adım iki kez aynı. 128 uyanık cisim: ajanın düşük yükteki (5-8) ölçümü 0,58-0,87 ms; overseer yük yaklaşık 20'de 0,78-1,52 ms ölçtü. Boş makinede yeniden ölçülecek. Aynı sahnede Rapier ortalaması 0,69-1,51 ms; bizim kule Rapier'den 4 kat az çöküyor.
+- F5b bilinen sınırlar: serbest dönen cisim takla atmaz, iki ayrı kutunun birleşim yerinde takılma olabilir, `fast` işaretsiz hızlı cisim ince duvardan geçebilir, karakter dönen platformla dönmez.
 
 ### F6 Karakter ve hikaye
 
@@ -527,6 +529,15 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] `yapılacakskill.md` bölüm 9 denetim listesini tamamla. (Ana ajan)
 - [ ] Temiz bağlamlı ajan yalnızca bu dosya ve motorla küçük sahne çalıştırır, skill taslağı çıkarır. Taslak atılır, dosya düzeltilir. (Neon)
 - Kabul: ajan ek soru sormadan motoru çalıştırır ve bölüm 6 yapısında taslak üretir.
+
+### F12 Diğer motorlarla kıyaslama
+
+Kullanıcı kararı (2026-12-29): en sonda yapılır, F11 bitmeden başlamaz.
+
+- [ ] Aynı sahneyi (aynı modeller, dokular, ışıklar, kamera yolu, çözünürlük) Godot, Unity ve Unreal'da kur. (Sonnet)
+- [ ] Aynı makinede, boşta, release derlemeyle ölç: ortalama ve en kötü %1 kare, CPU, GPU, RAM, GPU belleği, açılış süresi, paket boyutu, takılma sayısı. (Neon)
+- [ ] Her motorda o motorun kendi hızlı ayarlarını kullan; ayarları rapora yaz. Kaybettiğimiz kalemler de yazılır.
+- Kabul: rapordaki her sayı tekrar çalıştırılabilen bir komuttan gelir. Bu rapordan önce "şu motordan hızlı" denmez.
 
 ## 11. Riskler
 

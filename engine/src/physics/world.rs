@@ -1,5 +1,8 @@
 //! The static world and every query against it and the moving colliders.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use glam::{DVec3, Vec3};
 
 use super::bvh::{Bvh, MovingBox};
@@ -109,16 +112,22 @@ impl Overlap {
     };
 }
 
+static BUILT: AtomicU64 = AtomicU64::new(1);
+
 /// Geometry that never moves. Built once while loading; the arrays are flat and pointer-free apart
 /// from hull points.
 #[derive(Clone, Debug, Default)]
 pub struct StaticWorld {
     /// In leaf order, with the index the caller knows.
     triangles: Vec<(Triangle, u32)>,
+    /// Which edges of each triangle a body can catch on. See `active_edges`.
+    edges: Vec<u8>,
     triangle_tree: Bvh,
     solids: Vec<Collider>,
     solid_tree: Bvh,
     skipped: usize,
+    /// Different for every build. Tells `Bodies` that it is given another world.
+    pub(super) serial: u64,
 }
 
 impl StaticWorld {
@@ -129,18 +138,61 @@ impl StaticWorld {
         let boxes: Vec<Aabb> = kept.iter().map(|t| Aabb::around(&t.0.points)).collect();
         let (triangle_tree, order) = Bvh::build(&boxes);
         let skipped = triangles.len() - kept.len();
-        let triangles = order.iter().map(|&i| kept[i as usize]).collect();
+        let triangles: Vec<_> = order.iter().map(|&i| kept[i as usize]).collect();
+        let edges = active_edges(&triangles);
 
         let placed: Vec<&Collider> = solids.iter().filter(|c| is_placed(c)).collect();
         let boxes: Vec<Aabb> = placed.iter().map(|c| c.aabb()).collect();
         let (solid_tree, order) = Bvh::build(&boxes);
         let solids = order.iter().map(|&i| placed[i as usize].clone()).collect();
-        Self { triangles, triangle_tree, solids, solid_tree, skipped }
+        Self {
+            triangles,
+            edges,
+            triangle_tree,
+            solids,
+            solid_tree,
+            skipped,
+            serial: BUILT.fetch_add(1, Ordering::Relaxed),
+        }
     }
 
     pub fn skipped_triangles(&self) -> usize {
         self.skipped
     }
+}
+
+/// Edges that stick out: bits 0..3 seen from the front of the triangle, bits 3..6 from the back.
+/// The rest are seams inside a flat or hollow surface, where a sliding body must not stop.
+fn active_edges(triangles: &[(Triangle, u32)]) -> Vec<u8> {
+    // Adding zero turns -0.0 into 0.0, so both find the same corner.
+    let key = |p: Vec3| (p + Vec3::ZERO).to_array().map(f32::to_bits);
+    let corner = |t: usize, i: usize| triangles[t].0.points[i % 3];
+    let mut shared: HashMap<_, Vec<(usize, usize)>> = HashMap::new();
+    for t in 0..triangles.len() {
+        for e in 0..3 {
+            let (a, b) = (key(corner(t, e)), key(corner(t, e + 1)));
+            shared.entry((a.min(b), a.max(b))).or_default().push((t, e));
+        }
+    }
+    let mut active = vec![0b111_111; triangles.len()];
+    for sides in shared.values() {
+        for &(t, e) in sides {
+            let [a, b, c] = triangles[t].0.points;
+            let n = (b - a).cross(c - a).normalize();
+            for &(other, oe) in sides.iter().filter(|s| s.0 != t) {
+                let out = corner(other, oe + 2) - corner(t, e);
+                // Sine of the angle between the edge's two faces is at least this large.
+                let height = n.dot(out) / out.length();
+                if height > -0.01 {
+                    active[t] &= !(1 << e);
+                }
+                if height < 0.01 {
+                    active[t] &= !(8 << e);
+                }
+            }
+        }
+    }
+    active
 }
 
 /// False for a collider whose pose is not finite. Such a collider is never hit.
@@ -156,8 +208,9 @@ pub struct Scene<'a> {
     pub moving: &'a [Collider],
 }
 
-enum Target<'a> {
-    Triangle(&'a [Vec3; 3]),
+pub(super) enum Target<'a> {
+    /// Corners and active edges.
+    Triangle(&'a [Vec3; 3], u8),
     Solid(&'a Collider),
 }
 
@@ -208,7 +261,7 @@ impl Scene<'_> {
         let path = MovingBox::new(origin, Vec3::ZERO, unit.as_vec3());
         let mut out = [Hit::NONE];
         let len = self.cast(path, max, filter.into(), &mut out, |target, max| match target {
-            Target::Triangle(t) => {
+            Target::Triangle(t, _) => {
                 let t = t.map(|p| p.as_dvec3());
                 let distance = narrow::ray_triangle(from[0], unit, max, &t)?;
                 let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize();
@@ -270,7 +323,7 @@ impl Scene<'_> {
         let path = MovingBox::new(bounds.center(), bounds.half(), unit.as_vec3());
         self.cast(path, max, filter, out, |target, max| {
             // The boxes in the tree hold up to four triangles; their own boxes rule most of them out.
-            if let Target::Triangle(t) = target {
+            if let Target::Triangle(t, _) = target {
                 path.enter(max as f32, &Aabb::around(t))?;
             }
             against(target, |b| narrow::sweep(cloud.view(), b, unit, max, ignore_leaving))
@@ -344,7 +397,7 @@ impl Scene<'_> {
 
     /// Calls `f(target, id, surface, limit)` for each object whose box `path` touches within the
     /// limit; `f` returns the new limit.
-    fn visit(
+    pub(super) fn visit(
         &self,
         path: MovingBox,
         mut max: f32,
@@ -366,10 +419,10 @@ impl Scene<'_> {
             max
         });
         self.world.triangle_tree.walk(&path, max, |range, mut max| {
-            for (t, index) in &self.world.triangles[range] {
+            for ((t, index), edges) in self.world.triangles[range.clone()].iter().zip(&self.world.edges[range]) {
                 let id = ObjectId::Triangle(*index);
                 if filter.accepts(t.layers, id) {
-                    max = f(Target::Triangle(&t.points), id, t.surface, max);
+                    max = f(Target::Triangle(&t.points, *edges), id, t.surface, max);
                 }
             }
             max
@@ -380,7 +433,7 @@ impl Scene<'_> {
 /// Runs `f` with the target as a convex shape.
 fn against(target: Target, f: impl FnOnce(Convex) -> Option<Contact>) -> Option<Contact> {
     match target {
-        Target::Triangle(t) => f(Convex { points: &t.map(|p| p.as_dvec3()), radius: 0.0 }),
+        Target::Triangle(t, _) => f(Convex { points: &t.map(|p| p.as_dvec3()), radius: 0.0 }),
         Target::Solid(c) => f(c.shape().cloud(c.pose()).view()),
     }
 }

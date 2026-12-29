@@ -4,7 +4,7 @@ Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-pol
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
 instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
-probe sampling, fog, sky, custom shaders). The lightmap baker and the game loop are not built yet.
+probe sampling, fog, sky, custom shaders). F4a offline baking is available in angine-pack. The game loop is not built yet.
 
 ## Setup and build
 
@@ -54,7 +54,7 @@ No other commands exist. `check`, `new` and the like are planned, not built.
     engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
-    engine/src/physics/         shapes, raycast, sweep, overlap, character  docs/ai/physics.md
+    engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
     engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
@@ -63,7 +63,8 @@ No other commands exist. `check`, `new` and the like are planned, not built.
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
     pack/                       glTF -> package library (no CLI yet)  docs/ai/assets.md
-    game/ bench/                empty stubs, no F0 work
+    bench/                      comparison with Rapier (`--example rapier`)
+    game/                       empty stub
     yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
 
 ## Error format
@@ -110,7 +111,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
-- `docs/ai/physics.md`: shapes, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. No rigid bodies yet.
+- `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 - `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.
@@ -118,6 +119,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.
 - `docs/ai/fracture.md`: offline cutting, piece records and anchor connectivity. Run `--example fracture` in angine-pack.
+- `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.
 
 ## Rules
 
@@ -128,4 +130,3 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 4. Every `unsafe` block gets a one-line SAFETY comment. Comments say why, not what.
 5. Smallest change that does the job. No dependency beyond what the plan allows.
 6. Do not document a command here until it exists.
-- `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.

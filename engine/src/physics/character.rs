@@ -2,9 +2,12 @@
 
 use glam::{Vec2, Vec3};
 
-use super::shape::{Pose, Radians, Shape, SurfaceId};
-use super::world::{Filter, Hit, ObjectId, Overlap, Scene};
+use super::bodies::Bodies;
+use super::body::{Body, BodyDesc, Motion};
+use super::shape::{Layers, Pose, Radians, Shape, SurfaceId};
+use super::world::{Filter, Hit, ObjectId, Overlap, Scene, StaticWorld};
 use crate::core::error::{AngineError, CHARACTER_CONFIG_INVALID};
+use crate::core::pool::Handle;
 use crate::core::step::FixedStep;
 
 /// Contacts handled in one move. The motion left after the last one is dropped.
@@ -35,8 +38,12 @@ pub struct CharacterConfig {
     pub step_height: f32,
     /// Steepest ground that can be stood on.
     pub slope_limit: Radians,
-    /// What the character collides with. Exclude its own collider here if it has one.
-    pub filter: Filter,
+    /// Kilograms. Weighs down the body it stands on.
+    pub mass: f32,
+    /// How hard it pushes bodies in its way, newtons. 300 moves a wooden crate of up to 50 kg.
+    pub push_force: f32,
+    pub layers: Layers,
+    pub collides_with: Layers,
 }
 
 impl Default for CharacterConfig {
@@ -52,7 +59,10 @@ impl Default for CharacterConfig {
             air_acceleration: 10.0,
             step_height: 0.3,
             slope_limit: Radians::from_degrees(45.0),
-            filter: Filter::ALL,
+            mass: 75.0,
+            push_force: 300.0,
+            layers: Layers::DEFAULT,
+            collides_with: Layers::ALL,
         }
     }
 }
@@ -96,10 +106,16 @@ impl From<Hit> for Ground {
 pub struct Character {
     /// The lowest point of the capsule. Write it to teleport.
     pub position: Vec3,
-    /// Metres per second. On the ground it follows the input and `y` is 0.
+    /// Metres per second, relative to the ground it stands on. On the ground it follows the input and
+    /// `y` is 0.
     pub velocity: Vec3,
+    /// The body that other bodies bump into and queries hit.
+    body: Handle<Body>,
+    filter: Filter,
     ground: Option<Ground>,
     crouching: bool,
+    /// Velocity asked for in the last step.
+    wish: Vec3,
     config: CharacterConfig,
     /// Cosine of the slope limit: the lowest walkable `normal.y`.
     walkable_y: f32,
@@ -116,11 +132,14 @@ struct Slide {
     motion: Vec3,
     ground: Option<Ground>,
     last_hit: Option<Hit>,
+    /// Everything it ran into on the way.
+    hits: [Option<Hit>; MAX_PLANES],
     events: CharacterEvents,
 }
 
 impl Character {
-    pub fn new(config: CharacterConfig, position: Vec3) -> Result<Self, AngineError> {
+    /// Takes one slot in `bodies` for its own body.
+    pub fn new(config: CharacterConfig, position: Vec3, bodies: &mut Bodies) -> Result<Self, AngineError> {
         let c = &config;
         let degrees = c.slope_limit.get().to_degrees();
         for (name, value, min, max) in [
@@ -130,6 +149,8 @@ impl Character {
             ("jump_speed", c.jump_speed, 0.0, f32::MAX),
             ("gravity", c.gravity, 0.0, f32::MAX),
             ("air_acceleration", c.air_acceleration, 0.0, f32::MAX),
+            ("mass", c.mass, 1.0, f32::MAX),
+            ("push_force", c.push_force, 0.0, f32::MAX),
             ("step_height", c.step_height, 0.0, c.height),
             ("slope_limit (degrees)", degrees, 0.0, 89.0),
             ("position.x", position.x, f32::MIN, f32::MAX),
@@ -141,13 +162,25 @@ impl Character {
                 return Err(AngineError::new(CHARACTER_CONFIG_INVALID, name, value.to_string(), limit));
             }
         }
+        let standing = Shape::capsule(c.radius, c.height)?;
+        let up = Pose::at(Vec3::Y * (0.5 * c.height));
+        let mut desc = BodyDesc::kinematic(standing.clone(), Pose::at(position));
+        desc.parts[0] = Some((standing.clone(), up));
+        (desc.layers, desc.collides_with) = (c.layers, c.collides_with);
+        let Some(body) = bodies.spawn(&desc) else {
+            let limit = "a free slot in Bodies";
+            return Err(AngineError::new(CHARACTER_CONFIG_INVALID, "Character::new", "no free slot", limit));
+        };
         Ok(Self {
             position,
             velocity: Vec3::ZERO,
+            body,
+            filter: Filter { layers: c.collides_with, exclude: Some(Bodies::object(body)) },
             ground: None,
             crouching: false,
+            wish: Vec3::ZERO,
             walkable_y: c.slope_limit.get().cos(),
-            standing: Shape::capsule(c.radius, c.height)?,
+            standing,
             crouched: Shape::capsule(c.radius, c.crouch_height)?,
             standing_room: Shape::capsule(c.radius * 0.995, c.height - 0.01 * c.radius)?,
             config,
@@ -177,15 +210,83 @@ impl Character {
         Pose::at(position + Vec3::Y * (0.5 * self.height()))
     }
 
-    /// Advances one 60 Hz step. Never allocates.
-    pub fn step(&mut self, scene: Scene, input: CharacterInput) -> CharacterEvents {
+    /// Its body: despawn it together with the character.
+    pub const fn body(&self) -> Handle<Body> {
+        self.body
+    }
+
+    /// Advances one 60 Hz step. Call it after `Bodies::step`. Never allocates.
+    ///
+    /// Bodies in the way are pushed, moving ground carries the character, and it weighs on what it
+    /// stands on.
+    pub fn step(&mut self, world: &StaticWorld, bodies: &mut Bodies, input: CharacterInput) -> CharacterEvents {
         let dt = FixedStep::dt_seconds();
+        let was_crouching = self.crouching;
+        let carried = self.ground.map_or(Vec3::ZERO, |g| {
+            let under = bodies.handle(g.object).and_then(|h| bodies.get(h));
+            under.map_or(Vec3::ZERO, |b| {
+                let v = b.velocity_at(g.point);
+                // A loose body may drag the character along, but not throw it into the air.
+                if b.motion() == Motion::Dynamic { Vec3::new(v.x, 0.0, v.z) } else { v }
+            })
+        });
+        let scene = Scene { world, moving: bodies.colliders() };
+        let (events, hits) = self.advance(scene, carried, input);
+
+        for hit in hits.into_iter().flatten() {
+            self.push(bodies, &hit, dt);
+        }
+        let under = self.ground.and_then(|g| Some((bodies.handle(g.object)?, g.point)));
+        if let Some((under, point)) = under
+            && let Some(b) = bodies.get(under)
+        {
+            // Standing still on something that sleeps leaves it asleep.
+            let busy = events.landed || self.velocity != Vec3::ZERO;
+            if b.motion() == Motion::Dynamic && (busy || !b.is_asleep()) {
+                bodies.apply_impulse(under, Vec3::NEG_Y * (self.config.mass * self.config.gravity * dt), point);
+            }
+        }
+        if self.crouching != was_crouching {
+            bodies.replace_shape(self.body, self.shape(), Pose::at(Vec3::Y * (0.5 * self.height())));
+        }
+        // The two must not press on each other: the character already follows what it stands on.
+        bodies.set_ignored(self.body, self.ground.map(|g| g.object));
+        // Placed, not moved: a body with a speed of its own would push everything with unlimited force.
+        if bodies.get(self.body).is_some_and(|b| b.pose().position() != self.position) {
+            bodies.teleport(self.body, Pose::at(self.position));
+        }
+        events
+    }
+
+    /// Speeds up a body that is in the way, up to the character's own speed or strength.
+    fn push(&self, bodies: &mut Bodies, hit: &Hit, dt: f32) {
+        let Some((handle, b)) = bodies.handle(hit.object).and_then(|h| Some((h, bodies.get(h)?))) else { return };
+        let into = -Vec3::new(hit.normal.x, 0.0, hit.normal.z).normalize_or_zero();
+        let missing = (self.wish - b.velocity_at(hit.point)).dot(into);
+        if b.motion() == Motion::Dynamic && missing > 0.0 {
+            let impulse = (missing * b.mass()).min(self.config.push_force * dt);
+            bodies.apply_impulse(handle, into * impulse, hit.point);
+        }
+    }
+
+    /// The step without its effect on bodies. `carried` is the velocity of the ground.
+    pub(super) fn advance(
+        &mut self,
+        scene: Scene,
+        carried: Vec3,
+        input: CharacterInput,
+    ) -> (CharacterEvents, [Option<Hit>; MAX_PLANES]) {
+        let dt = FixedStep::dt_seconds();
+        if carried != Vec3::ZERO {
+            self.position = self.slide(scene, self.position, carried * dt, true).position;
+        }
         self.push_out(scene);
         self.crouching = input.crouch || (self.crouching && !self.has_standing_room(scene));
 
         let speed = if self.crouching { self.config.crouch_speed } else { self.config.walk_speed };
         let walk = if input.walk.is_finite() { input.walk.clamp_length_max(1.0) * speed } else { Vec2::ZERO };
         let walk = Vec3::new(walk.x, 0.0, walk.y);
+        self.wish = walk;
 
         let was_grounded = self.ground.is_some();
         let mut events = CharacterEvents::default();
@@ -194,25 +295,31 @@ impl Character {
             self.ground = None;
             events.jumped = true;
         }
-        if let Some(ground) = self.ground {
-            self.walk(scene, walk, ground, dt, &mut events);
+        let hits = if let Some(ground) = self.ground {
+            self.walk(scene, walk, ground, dt, &mut events)
         } else {
+            if was_grounded {
+                self.velocity += carried;
+            }
             // Without input the horizontal speed is kept, so jumps and slides keep their momentum.
             if walk != Vec3::ZERO {
                 let flat = Vec3::new(self.velocity.x, 0.0, self.velocity.z);
                 self.velocity += (walk - flat).clamp_length_max(self.config.air_acceleration * dt);
             }
-            self.fly(scene, dt, &mut events);
+            self.fly(scene, dt, &mut events)
+        };
+        if was_grounded && self.ground.is_none() && !events.jumped {
+            self.velocity += carried;
         }
         events.landed = self.ground.is_some() && !was_grounded;
-        events
+        (events, hits)
     }
 
     /// Moves out of objects that moved into the capsule since the last step.
     fn push_out(&mut self, scene: Scene) {
         for _ in 0..4 {
             let mut deepest = [Overlap::NONE];
-            scene.overlap(self.shape(), self.pose(), self.config.filter, &mut deepest);
+            scene.overlap(self.shape(), self.pose(), self.filter, &mut deepest);
             let [o] = deepest;
             if o.depth <= PUSH_OUT_DEPTH {
                 return;
@@ -224,11 +331,18 @@ impl Character {
 
     fn has_standing_room(&self, scene: Scene) -> bool {
         let pose = Pose::at(self.position + Vec3::Y * (0.5 * self.config.height));
-        scene.overlap(&self.standing_room, pose, self.config.filter, &mut [Overlap::NONE]) == 0
+        scene.overlap(&self.standing_room, pose, self.filter, &mut [Overlap::NONE]) == 0
     }
 
     /// One step on the ground: slide, climb a step if blocked, then follow the ground down.
-    fn walk(&mut self, scene: Scene, walk: Vec3, ground: Ground, dt: f32, events: &mut CharacterEvents) {
+    fn walk(
+        &mut self,
+        scene: Scene,
+        walk: Vec3,
+        ground: Ground,
+        dt: f32,
+        events: &mut CharacterEvents,
+    ) -> [Option<Hit>; MAX_PLANES] {
         // Keep the heading and the speed, and tilt the motion to run along the slope.
         let normal = ground.normal;
         let tilted = Vec3::new(walk.x, -(normal.x * walk.x + normal.z * walk.z) / normal.y, walk.z);
@@ -254,10 +368,11 @@ impl Character {
             self.fly(scene, dt, events);
             self.velocity += walked;
         }
+        slide.hits
     }
 
     /// One step in the air: gravity, then slide along whatever is hit until ground is found.
-    fn fly(&mut self, scene: Scene, dt: f32, events: &mut CharacterEvents) {
+    fn fly(&mut self, scene: Scene, dt: f32, events: &mut CharacterEvents) -> [Option<Hit>; MAX_PLANES] {
         self.velocity.y -= self.config.gravity * dt;
         let delta = self.velocity * dt;
         let slide = self.slide(scene, self.position, delta, false);
@@ -276,6 +391,7 @@ impl Character {
         }
         events.hit_wall |= slide.events.hit_wall;
         events.hit_ceiling |= slide.events.hit_ceiling;
+        slide.hits
     }
 
     /// Moves by `delta`, turning along each contact. While `walking`, slopes that are too steep act
@@ -286,14 +402,14 @@ impl Character {
         let mut planes = [Vec3::ZERO; MAX_PLANES];
         let mut count = 0;
         let mut events = CharacterEvents::default();
-        let (mut ground, mut last_hit) = (None, None);
+        let (mut ground, mut last_hit, mut hits) = (None, None, [None; MAX_PLANES]);
         while count < MAX_PLANES {
             let motion = clip(wanted, &planes[..count]) * left;
             let length = motion.length();
             if length < 1e-7 {
                 break;
             }
-            let hit = scene.sweep_free(self.shape(), self.pose_at(position), motion, length, self.config.filter);
+            let hit = scene.sweep_free(self.shape(), self.pose_at(position), motion, length, self.filter);
             let Some(hit) = hit else {
                 position += motion;
                 break;
@@ -302,6 +418,7 @@ impl Character {
             position += motion * part;
             left *= 1.0 - part;
             last_hit = Some(hit);
+            hits[count] = last_hit;
 
             let mut normal = hit.normal;
             let wall = Vec3::new(normal.x, 0.0, normal.z).normalize_or_zero();
@@ -327,7 +444,7 @@ impl Character {
             planes[count] = normal;
             count += 1;
         }
-        Slide { position, motion: clip(wanted, &planes[..count]), ground, last_hit, events }
+        Slide { position, motion: clip(wanted, &planes[..count]), ground, last_hit, hits, events }
     }
 
     /// The ground within step height below `from`. A slide, because on the way down the capsule may
@@ -342,7 +459,7 @@ impl Character {
         if !slide.events.hit_wall {
             return None;
         }
-        let filter = self.config.filter;
+        let filter = self.filter;
         let reach = self.config.step_height + STEP_SLACK;
         let up =
             scene.sweep_free(self.shape(), self.pose_at(from), Vec3::Y, reach, filter).map_or(reach, |h| h.distance);
@@ -369,7 +486,7 @@ impl Character {
         // surface 1 cm in from the edge.
         let inward = -Vec3::new(hit.normal.x, 0.0, hit.normal.z).normalize_or_zero() * 0.01;
         let from = hit.point + inward + Vec3::Y * 0.05;
-        let top = scene.raycast(from, Vec3::NEG_Y, 0.1, self.config.filter)?;
+        let top = scene.raycast(from, Vec3::NEG_Y, 0.1, self.filter)?;
         let same_edge = (top.point.y - hit.point.y).abs() <= 0.015;
         (!top.started_inside && same_edge && top.normal.y >= self.walkable_y).then(|| top.into())
     }
