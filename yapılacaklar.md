@@ -1,6 +1,6 @@
 # Yapılacaklar: kısa hikayeli retro oyun motoru
 
-Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1 bitti. F2 ve F5 sürüyor.
+Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1, F2a ve F6a bitti. F2c, F3a, F5a, F9 sürüyor.
 "Hedef" yazan sayılar ölçüm değildir. F0 ve F2'de ölçülür, gerekirse düzeltilir.
 
 ## 1. Amaç
@@ -77,7 +77,7 @@ Hedef makine: i7-1165G7 (4 çekirdek, 8 thread), Iris Xe, 15 GB RAM. Çıkış 1
 | Toplam RAM | ≤ 512 MB |
 | GPU belleği | ≤ 256 MB |
 | Açılıştan menüye | ≤ 2 s |
-| Görünen üçgen | ≤ 100.000 geçici; F2 ölçümü belirler. Intel'in 1:4 üçgen/piksel önerisi (K1) 25.000 verir, öneridir, kesin sınır değildir |
+| Görünen üçgen | ≤ 100.000 (F2a ölçümüyle sabitlendi). Intel'in 1:4 üçgen/piksel önerisi (K1) 25.000 verir, öneridir, kesin sınır değildir |
 | Çizim çağrısı | ≤ 500 |
 | Dinamik ışık / gölge veren | 16 / 1 |
 | Uyanık rigid body | ≤ 128 |
@@ -401,19 +401,20 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F2 Temel render
 
-- [ ] Vulkan kurulumu, swapchain, bellek ayırıcı, validation temiz. (Carbon)
-- [ ] 427x240 hedef, nearest büyütme, dither ve renk azaltma. (Sonnet)
-- [ ] Statik mesh, texture array, instancing, frustum culling. (Sonnet)
+- [x] Vulkan kurulumu, swapchain, bellek ayırıcı, validation temiz. (Carbon)
+- [x] 427x240 hedef, nearest büyütme, dither ve renk azaltma. (Sonnet)
+- [x] Statik mesh, texture array, instancing, frustum culling. (Sonnet)
 - [ ] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
 - [ ] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
-- [ ] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
+- [x] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
 - [ ] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
 - [ ] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
 - [ ] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
 - [ ] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
-- [ ] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
-- [ ] Stres sahnesi: 500 çağrıyla 25.000, 50.000, 100.000 ve 200.000 üçgen. Bütçe bu sonuca göre sabitlenir. (Neon)
+- [x] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
+- [x] Stres sahnesi: 500 çağrıyla 25.000, 50.000, 100.000 ve 200.000 üçgen. Bütçe bu sonuca göre sabitlenir. (Neon)
 - Kabul: stres sahnesinde GPU ≤ 5 ms. Tutmazsa bölüm 4 bütçesi yeniden belirlenir.
+- F2a sonucu (2026-12-29): GEÇTİ. 500 çağrı, ortalama GPU ms: 25k 0,6-0,8; 100k 1,1; 200k 1,4-1,5; 400k 2,0-2,1. En kötü %1: 100k 3,5; 200k 4,6; 400k 5,6-5,8. Üçgen bütçesi 100.000'de sabitlendi (ışık ve efektlere yer kalsın). CPU en kötü %1, diğer ajanlar derleme yaparken 4 ms'yi aşıyor; boş makinede tekrar ölçülecek.
 
 ### F3 Varlık hattı
 

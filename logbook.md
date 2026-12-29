@@ -127,3 +127,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F6a hikaye sistemini temiz kopyada test etti, GEÇTİ (25 hikaye testi, pasaport sahnesi, 0 ayırma, ortalama 1,9 µs). Bağımsız test Neon kotası yenilenince yapılacak. Kayıtta değişen sahneyi yakalama eksiği düzeltmeye verildi. Sonnet-2'ye F3a varlık hattı verildi.
+
+## 2026-12-29 16:33
+- Ajan: F6a hikaye alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Kayıt yüklemede düzenlenmiş zaman çizelgesi ve diyalog düğümü artık içerik parmak iziyle yakalanıp E0615 ile reddediliyor (SAVE_VERSION 2). Hikaye testleri 26/26 geçti.
+
+## 2026-12-29 16:44
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F2a render temelini temiz kopyada test etti, GEÇTİ (7 ekransız render testi, görüntüler incelendi, üçgen ölçümü tekrarlandı). Karar: üçgen bütçesi 100.000. Opus-1'e F2c malzeme + dinamik ışık + gölge verildi; hepsi aynı shader'ı değiştirdiği için birleştirildi.

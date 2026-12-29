@@ -7,7 +7,7 @@
   - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses motoru
   - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
   - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
-  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2a render temeli (devraldı)
+  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + dinamik ışık + gölge
   - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a fizik (devraldı)
   - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F6a düzeltme + F3a varlık hattı
   - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
@@ -21,7 +21,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Planlama sürüyor. Asıl kullanıcı AI ajanları; motor dokümanı onlara göre. Skill bu projede YAZILMAYACAK. `yapılacakskill.md` devir dosyası her faz sonunda güncellenir, kullanıcı başka projeye verir.
 - Plan taslağı hazır: `yapılacaklar.md`, satır haritası `şema.md`.
 - Seçimler: Rust + Vulkan, 427x240 iç çözünürlük, lightmap, kendi fiziğimiz, önceden kırılmış Voronoi parçaları. Voxel önerisi düştü.
-- F0 ve F1 GEÇTİ, yüklendi (4cb8d70). F2a (Opus-1), F5a (Opus-2), F9 ses (Sonnet), F3a varlık hattı (Sonnet-2) paralel. F6a hikaye GEÇTİ, Neon bağımsız testi bekliyor.
+- F0 ve F1 GEÇTİ, yüklendi (4cb8d70). F2a GEÇTİ. F2c (Opus-1), F5a (Opus-2), F9 ses (Sonnet), F3a varlık hattı (Sonnet-2) paralel. F6a hikaye GEÇTİ, Neon bağımsız testi bekliyor.
 - Test dünyası plana eklendi: F5'te ilk oynanabilir sürüm, her faz köşe ekler.
 - Rust ve Blender bu makinede bulunamadı.
 
@@ -29,7 +29,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Kullanıcı kararı: ağır içerik riskini skill önler (az poligonlu varlık yapımı), `pack` denetimi ikinci kapıdır. `yapılacakskill.md`'ye eklendi.
 - Kullanıcı daha önce motor yapmadı; sistemi sade dille anlat.
 
-- Üçgen bütçesi kullanıcı itirazıyla 25.000'den geçici 100.000'e çıktı. Kesin sayı F2 stres ölçümünden gelecek.
+- Üçgen bütçesi 100.000 (F2a ölçümü: GPU ort. 1,1 ms, %1 kare 3,5 ms).
 
 - Görsel teknik desteği eklendi (bölüm 8.6): normal map, sade PBR, bloom, LUT, akış dokusu, özel shader, `techniques.md`. Hepsi seçmeli.
 

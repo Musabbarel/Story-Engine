@@ -74,7 +74,7 @@ Hedef makine: i7-1165G7, Iris Xe. Bunlar hedeftir, ölçüm değildir.
 | Kare | 16,67 ms (60 FPS) |
 | CPU / GPU | 4 ms / 5 ms |
 | Fizik / oyun kodu | 1 ms / 1 ms |
-| Görünen üçgen / çizim çağrısı | 100.000 (geçici) / 500 |
+| Görünen üçgen / çizim çağrısı | 100.000 / 500 |
 | Dinamik ışık / gölge veren | 16 / 1 |
 | Doku | 256x256; el ve belge 512x512 |
 | Kare içi heap ayırma | 0 |
@@ -201,6 +201,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F2a | Üçgen sınırını ilk başta 25.000 sandık | Genel bir öneri kesin sınır gibi alındı | Gerçek kartta ölç | 100k üçgen: GPU ort. 1,1 ms, %1 kare 3,5 ms (Iris Xe, 427x240, 500 çağrı, ışık yok) | Bütçeyi öneriden değil hedef makinedeki ölçümden al |
+| F2a | Silinen mesh'in belleği hâlâ çizilirken üzerine yazılabiliyordu | GPU iki kare geriden geliyor | Belleği GPU işi bitince yeniden kullan | - | GPU kaynağını silmek, GPU'nun işi bitince güvenlidir |
+| F2a | CPU süresi bazı koşularda sıçradı | Aynı anda derleme yapan süreçler; kesin kanıt yok | Yükü raporla, boş makinede tekrar ölç | %1 kare 1,2-27 ms arası oynadı | Ölçümle birlikte makine yükünü yaz |
 | F6a | Ara sahne başlarken basılan tuş yanlışlıkla etkileşim başlattı | Kontrol kilidi aynı adımda henüz çalışmamıştı | Sahnenin ilk adımına kadar etkileşimi kapat | - | Kontrol kilidini sahneyi başlatan kod koysun |
 | F6a | Kayıttan dönünce sonuç kesintisiz oynanıştan farklı çıktı | Altyazı saati yalnızca yazı görünürken kaydediliyordu | Zaman durumunu her zaman kaydet | - | Kayıt testini "ortada kaydet, sonuç aynı mı" diye yap |
 | F1 | Aşırı büyük kare süresi toplama taşmasına yol açtı | Sınırlama, önceki kalanı hesaba katmıyordu | Taşmayı toplamdan önce sınırla, uç değerle sına | - | "Pratikte olmaz" denilen uç değeri de test et |

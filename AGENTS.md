@@ -2,7 +2,8 @@
 
 Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
-Status: phases F0 and F1 core (pool, arenas, fixed step, input, events, systems). Windowed game loop is not built yet.
+Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
+instancing, culling, low-res upscale, headless screenshots). Lighting and the windowed game loop are not built yet.
 
 ## Setup and build
 
@@ -15,36 +16,42 @@ Rust is installed per user via rustup (stable, minimal + clippy + rustfmt). If `
     cargo clippy --all-targets -- -D warnings
     cargo fmt --check
 
-Needs a graphical session and a Vulkan 1.3 GPU driver. `bench` opens a real window.
+Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). Only `bench` without `--headless`
+needs a graphical session: it opens a real window.
 
 ## Commands that exist now
 
-    angine bench --frames N [--warmup W] [--json]
+    angine run --headless --frames N [--screenshot out.png [--at FRAME]]
+    angine bench --frames N [--warmup W] [--headless] [--scene empty|stress [--triangles T] [--draws D]] [--json]
     angine explain <code> [--json]
     angine help
 
-- `bench` opens an empty window, skips W warm-up frames (default 60), measures N frames (N >= 1), prints
-  frame mean/p99/max ms, FPS, CPU ms, GPU ms, allocations per frame, device, resolution, present mode,
-  monitor refresh (null when the window system does not say). `--json` prints one JSON object.
+- `run --headless` renders the built-in sample scene without a window or display server, writes frame FRAME
+  (default: the last) as PNG and prints the state as JSON. This is how you look at your work.
+- `bench` skips W warm-up frames (default 60), measures N frames (N >= 1) at 60 FPS and prints frame, CPU and GPU
+  mean/p99/max ms, GPU ms per pass, draw counts, GPU memory, allocations per frame, device, resolution, present mode,
+  monitor refresh (null when unknown). `--scene stress` draws T triangles in D draw calls. `--headless` uses no window.
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
-No other commands exist. `check`, `run`, `new` and the like are planned, not built.
+No other commands exist. `check`, `new`, `run` with a window and the like are planned, not built.
 
 ## Repo map
 
     engine/src/core/error.rs    error catalog, fixed error format
     engine/src/core/measure.rs  scope timer, percentiles, counting allocator
     engine/src/core/pacing.rs   60 FPS limiter (works on monitors faster than 60 Hz)
-    engine/src/render/mod.rs    Vulkan 1.3: instance, device, swapchain, 2 frames in flight, clear only
+    engine/src/render/          Vulkan 1.3 renderer, window or headless   docs/ai/render.md
+    engine/shaders/             GLSL, compiled by engine/build.rs
     engine/src/core/pool.rs     fixed-capacity handle pool          docs/ai/pools.md
     engine/src/core/arena.rs    frame and zone bump arenas          docs/ai/core.md
     engine/src/core/step.rs     60 Hz fixed step with alpha         docs/ai/core.md
     engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems)
-    engine/src/app.rs           winit loop and the bench run
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render)
+    engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
+    engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
     pack/ game/ bench/          empty stubs, no F0 work
     yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
@@ -63,7 +70,7 @@ with a unique code; never print an ad-hoc error.
 ## Measurement notes
 
 - Frame time is the interval between frame starts. CPU ms covers the whole frame section
-  (fence wait, acquire, record, submit, present). GPU ms comes from timestamp queries read from the
+  (fence wait, acquire, record, submit, present). `cpu_work_ms` leaves out waiting. GPU ms comes from timestamp queries read from the
   finished frame in flight, scaled by timestampPeriod and masked by timestampValidBits.
 - The allocation counter counts Rust heap allocations on the main thread, from after winit event
   dispatch until present returns. It does not see allocations made by C code (driver, layers).
@@ -80,14 +87,17 @@ Dev (debug) binary, with the layer unpacked under `.tools/vvl`:
     LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib \
     cargo run -p angine-cli -- bench --frames 120
 
-The report shows `"validation": "enabled"` when the layer loaded; messages go to stderr.
+The report shows `"validation": "enabled"` when the layer loaded; messages go to stderr and are counted in
+`validation_messages`, which must be 0. The same variables work for `cargo test`.
 
 ## Docs for agents
 
+- `docs/ai/render.md`: loading meshes, textures, materials; drawing; headless screenshots; changing the renderer.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
+- `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 
 ## Rules
 

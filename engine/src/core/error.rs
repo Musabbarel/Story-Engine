@@ -219,6 +219,57 @@ catalog! {
     STORY_SCRIPT = "E0618", "story_script",
         "A headless playthrough script failed.",
         "Check the command named in the message against the transcript above it.";
+    PACK_INPUT_UNREADABLE = "E0700", "pack_input_unreadable",
+        "A glTF, buffer, image or package file could not be read, is too large, or points outside its folder.",
+        "Keep buffers and images inside the folder of the .gltf, or export a single .glb.";
+    GLTF_INVALID = "E0701", "gltf_invalid",
+        "The glTF is malformed or uses something the packer cannot read (sparse accessor, non-triangle primitive, data outside a buffer).",
+        "Export again as glTF 2.0 with triangulated meshes.";
+    IMAGE_INVALID = "E0702", "image_invalid",
+        "A texture image is not a readable PNG or JPEG.",
+        "Save it again as PNG or JPEG.";
+    TEXTURE_SIZE = "E0703", "texture_size",
+        "A texture is not a power of two or is larger than its budget.",
+        "Resize it to 256x256 or smaller, or mark it detail_texture=true for 512x512.";
+    TRIANGLE_BUDGET = "E0704", "triangle_budget",
+        "An object has more triangles than the budget of its kind.",
+        "Decimate the mesh, or set the extras `kind` to what it really is.";
+    BONE_BUDGET = "E0705", "bone_budget",
+        "A skin has more than 48 bones.",
+        "Remove helper and finger bones and reassign their weights.";
+    MATERIAL_BUDGET = "E0706", "material_budget",
+        "An object uses more than 2 materials.",
+        "Combine them into one texture atlas.";
+    SKELETON_MISMATCH = "E0707", "skeleton_mismatch",
+        "A skin marked skeleton=humanoid lacks bones of the shared skeleton.",
+        "Rename the bones to the names in pack/data/humanoid.ron.";
+    EXTRAS_INVALID = "E0708", "extras_invalid",
+        "A custom property has a value the packer does not accept.",
+        "Use a value shown in sınır. See docs/ai/assets.md.";
+    EXTRAS_UNKNOWN = "E0709", "extras_unknown",
+        "A custom property name is not known. Warning only: it is ignored.",
+        "Fix the spelling or delete the property.";
+    GEOMETRY_INVALID = "E0710", "geometry_invalid",
+        "Geometry cannot be stored: bad weights, negative scale, uv out of range, or an unusable collision mesh.",
+        "Apply transforms, normalise weights, keep lightmap UVs inside 0..1.";
+    PACKAGE_CORRUPT = "E0711", "package_corrupt",
+        "A package file has a bad header, checksum, size or reference.",
+        "Pack the asset again; do not edit package files.";
+    PACKAGE_VERSION = "E0712", "package_version",
+        "The package was written by another format version.",
+        "Pack the asset again with this angine.";
+    PACKAGE_WRITE = "E0713", "package_write",
+        "The package could not be written.",
+        "Check the folder, permissions and free space.";
+    PACK_UNSUPPORTED = "E0714", "pack_unsupported",
+        "The source uses a feature that is ignored or simplified. Warning only.",
+        "Remove the feature from the source to silence this.";
+    PACKAGE_LIMIT = "E0715", "package_limit",
+        "A package would exceed 512 MB.",
+        "Split the scene into several files.";
+    SCENE_OVER_BUDGET = "E0716", "scene_over_budget",
+        "The whole scene has more triangles than may be visible at once. Warning only.",
+        "Split it into zones or reduce detail.";
 }
 
 pub struct AngineError {

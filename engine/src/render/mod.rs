@@ -1,331 +1,407 @@
-//! Vulkan 1.3 base: instance, device, swapchain, 2 frames in flight.
-//! Uses dynamic rendering and synchronization2. It only clears the screen.
-//! `render_frame` must not allocate; resize paths may.
+//! Vulkan 1.3 renderer. Draws the 3D scene at a low internal resolution, then one fullscreen pass
+//! does tone, dither, color reduction and nearest upscale into a window or an offscreen image.
+//!
+//! Guide with examples: `docs/ai/render.md`.
 
-use std::ffi::{CStr, c_void};
+mod alloc;
+mod context;
+mod pass;
+mod pipeline;
+mod resource;
+pub mod scene;
+mod submit;
+mod swapchain;
 
-use ash::{Device, Entry, Instance, ext, khr, vk};
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::path::{Path, PathBuf};
+
+use ash::vk;
+use serde::Serialize;
 use winit::window::Window;
 
 use crate::core::error::{self, AngineError, VkCtx};
 use crate::core::measure::{Scope, Scopes};
 
-pub const FRAMES_IN_FLIGHT: usize = 2;
-const VALIDATION_LAYER: &CStr = c"VK_LAYER_KHRONOS_validation";
-const CLEAR_COLOR: [f32; 4] = [0.02, 0.10, 0.18, 1.0];
+pub use context::validation_messages;
+pub use pass::{UpscaleRect, upscale_rect};
+pub use resource::{
+    Material, MaterialDesc, MaterialHandle, Mesh, MeshHandle, TextureArray, TextureArrayDesc, TextureArrayHandle,
+    Vertex,
+};
+pub use submit::{Camera, DrawItem, DrawList, FrameStats};
+
+use alloc::{GpuAllocator, GpuImage, ImageDesc, MemoryKind, Staging};
+use context::VkContext;
+use pass::{FrameRecord, InternalTargets, QUERIES_PER_FRAME};
+use pipeline::{Formats, Pipelines};
+use resource::ResourceStore;
+use submit::Batcher;
+use swapchain::WindowSwapchain;
+
+const FRAMES_IN_FLIGHT: usize = 2;
+const HEADLESS_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
+    /// The frame was submitted (and queued for display when there is a window).
     Presented,
-    /// Nothing was drawn: swapchain was stale or the surface has zero size.
+    /// Nothing was drawn: swapchain was stale or the size was zero.
     Skipped,
 }
 
-struct Frame {
+/// GPU time of one finished frame.
+#[derive(Clone, Copy, Debug)]
+pub struct GpuTimes {
+    pub total_ms: f64,
+    pub forward_ms: f64,
+    pub post_ms: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct GpuMemory {
+    /// Taken from the driver.
+    pub reserved_bytes: u64,
+    /// In use inside `reserved_bytes`.
+    pub used_bytes: u64,
+}
+
+/// Look of the final pass. Can change every frame.
+#[derive(Clone, Copy, Debug)]
+pub struct PostSettings {
+    pub exposure: f32,
+    /// Levels per color channel, at least 2. 32 is the 15-bit color of the PS1.
+    pub color_levels: u32,
+    /// 0 = banding, 1 = full ordered dither.
+    pub dither: f32,
+}
+
+impl Default for PostSettings {
+    fn default() -> Self {
+        Self { exposure: 1.0, color_levels: 32, dither: 1.0 }
+    }
+}
+
+/// Fixed at startup. The limits are allocated up front.
+#[derive(Clone, Debug)]
+pub struct RenderConfig {
+    /// 3D resolution, each side at least 1.
+    pub internal_size: (u32, u32),
+    /// `None` turns the pipeline cache file off.
+    pub pipeline_cache: Option<PathBuf>,
+    pub max_meshes: usize,
+    /// At most 65536.
+    pub max_texture_arrays: usize,
+    pub max_materials: usize,
+    /// All meshes together.
+    pub max_vertices: u32,
+    /// All meshes together.
+    pub max_indices: u32,
+    /// Visible draw items per frame.
+    pub max_instances: usize,
+}
+
+impl Default for RenderConfig {
+    fn default() -> Self {
+        let cache_dir = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
+        Self {
+            internal_size: (427, 240),
+            pipeline_cache: cache_dir.map(|d| d.join("angine").join("pipelines.bin")),
+            max_meshes: 4096,
+            max_texture_arrays: 64,
+            max_materials: 2048,
+            max_vertices: 524_288,
+            max_indices: 1_572_864,
+            max_instances: 8192,
+        }
+    }
+}
+
+struct FrameSlot {
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
     acquire: vk::Semaphore,
-    /// Timestamps were written by a submitted frame in this slot.
+    /// Timestamps were written and not read yet.
     queried: bool,
 }
 
-pub struct Renderer {
-    _entry: Entry,
-    instance: Instance,
-    debug: Option<(ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>,
-    surface_fn: khr::surface::Instance,
-    surface: vk::SurfaceKHR,
-    phys: vk::PhysicalDevice,
-    device: Device,
-    queue: vk::Queue,
-    swapchain_fn: khr::swapchain::Device,
-    swapchain: vk::SwapchainKHR,
-    extent: vk::Extent2D,
-    present_mode: vk::PresentModeKHR,
-    images: Vec<vk::Image>,
-    views: Vec<vk::ImageView>,
-    render_done: Vec<vk::Semaphore>,
-    pool: vk::CommandPool,
-    frames: [Frame; FRAMES_IN_FLIGHT],
-    query_pool: vk::QueryPool,
-    /// Nanoseconds per timestamp tick.
-    ts_period: f64,
-    /// Valid bits of a timestamp; 0 when the queue cannot write timestamps.
-    ts_mask: u64,
-    current: usize,
-    needs_recreate: bool,
-    /// GPU time of the most recently finished frame, taken by the caller.
-    pub gpu_ns: Option<f64>,
-    pub device_name: String,
-    /// "enabled", "not_installed" (dev build, layer missing) or "off_release".
-    pub validation: &'static str,
+enum Output {
+    Window(WindowSwapchain),
+    Headless(GpuImage),
 }
 
-unsafe extern "system" fn debug_cb(
-    severity: vk::DebugUtilsMessageSeverityFlagsEXT,
-    _kind: vk::DebugUtilsMessageTypeFlagsEXT,
-    data: *const vk::DebugUtilsMessengerCallbackDataEXT<'_>,
-    _user: *mut c_void,
-) -> vk::Bool32 {
-    // SAFETY: the loader passes a valid callback data pointer with a NUL-terminated message.
-    let msg = unsafe { CStr::from_ptr((*data).p_message) };
-    eprintln!("[vulkan {severity:?}] {}", msg.to_string_lossy());
-    vk::FALSE
+pub struct Renderer {
+    /// Look of the final pass.
+    pub post: PostSettings,
+    stats: FrameStats,
+    gpu_times: Option<GpuTimes>,
+    /// At least one frame was submitted.
+    drawn: bool,
+    slot: usize,
+    frames: [FrameSlot; FRAMES_IN_FLIGHT],
+    /// Null when the queue has no timestamps.
+    queries: vk::QueryPool,
+    batcher: Batcher,
+    pipelines: Pipelines,
+    internal: InternalTargets,
+    resources: ResourceStore,
+    staging: Staging,
+    output: Output,
+    allocator: GpuAllocator,
+    /// Dropped after `Drop::drop` has destroyed everything made from it.
+    ctx: VkContext,
 }
 
 impl Renderer {
-    pub fn new(window: &Window) -> Result<Self, AngineError> {
-        let win_err = |what: &str| AngineError::new(error::WINDOW_FAILED, what, "no raw handle", "valid handle");
-        let display = window.display_handle().map_err(|_| win_err("display handle"))?.as_raw();
-        let wh = window.window_handle().map_err(|_| win_err("window handle"))?.as_raw();
-
-        // SAFETY: loads libvulkan; no Vulkan state exists yet.
-        let entry = unsafe { Entry::load() }
-            .map_err(|e| AngineError::new(error::VULKAN_LOADER_MISSING, "libvulkan.so.1", e.to_string(), "loadable"))?;
-
-        let (instance, debug, validation) = create_instance(&entry, display)?;
-        let surface_fn = khr::surface::Instance::new(&entry, &instance);
-        // SAFETY: handles come from a live window that outlives the surface (caller drops Renderer first).
-        let surface =
-            unsafe { ash_window::create_surface(&entry, &instance, display, wh, None) }.ctx("vkCreateSurfaceKHR")?;
-
-        let Picked { phys, family, name, ts_period, ts_bits } = pick_device(&instance, &surface_fn, surface)?;
-
-        let prio = [1.0f32];
-        let qci = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio)];
-        let mut f13 = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true).dynamic_rendering(true);
-        let exts = [khr::swapchain::NAME.as_ptr()];
-        let dci =
-            vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut f13);
-        // SAFETY: `phys` is valid and the requested features were verified in pick_device.
-        let device = unsafe { instance.create_device(phys, &dci, None) }.ctx("vkCreateDevice")?;
-        // SAFETY: family/index 0 was requested above.
-        let queue = unsafe { device.get_device_queue(family, 0) };
-        let swapchain_fn = khr::swapchain::Device::new(&instance, &device);
-
-        // SAFETY: valid device and family index.
-        let pool = unsafe {
-            device.create_command_pool(
-                &vk::CommandPoolCreateInfo::default()
-                    .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
-                    .queue_family_index(family),
-                None,
-            )
-        }
-        .ctx("vkCreateCommandPool")?;
-        let alloc = vk::CommandBufferAllocateInfo::default()
-            .command_pool(pool)
-            .level(vk::CommandBufferLevel::PRIMARY)
-            .command_buffer_count(FRAMES_IN_FLIGHT as u32);
-        // SAFETY: pool is valid.
-        let cmds = unsafe { device.allocate_command_buffers(&alloc) }.ctx("vkAllocateCommandBuffers")?;
-        let mk_frame = |cmd| -> Result<Frame, AngineError> {
-            // SAFETY: valid device; fence starts signaled so the first wait returns at once.
-            let fence = unsafe {
-                device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)
-            }
-            .ctx("vkCreateFence")?;
-            // SAFETY: valid device.
-            let acquire = unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None) }
-                .ctx("vkCreateSemaphore")?;
-            Ok(Frame { cmd, fence, acquire, queried: false })
-        };
-        let frames = [mk_frame(cmds[0])?, mk_frame(cmds[1])?];
-
-        let ts_mask = match ts_bits {
-            0 => 0,
-            64.. => u64::MAX,
-            b => (1u64 << b) - 1,
-        };
-        let query_pool = if ts_mask != 0 {
-            let ci = vk::QueryPoolCreateInfo::default()
-                .query_type(vk::QueryType::TIMESTAMP)
-                .query_count(2 * FRAMES_IN_FLIGHT as u32);
-            // SAFETY: valid device.
-            unsafe { device.create_query_pool(&ci, None) }.ctx("vkCreateQueryPool")?
-        } else {
-            vk::QueryPool::null()
-        };
-
+    /// Renders into `window`, which must outlive the renderer.
+    pub fn new(window: &Window, config: &RenderConfig) -> Result<Self, AngineError> {
         let size = window.inner_size();
-        let mut r = Self {
-            _entry: entry,
-            instance,
-            debug,
-            surface_fn,
-            surface,
-            phys,
-            device,
-            queue,
-            swapchain_fn,
-            swapchain: vk::SwapchainKHR::null(),
-            extent: vk::Extent2D::default(),
-            present_mode: vk::PresentModeKHR::FIFO,
-            images: Vec::new(),
-            views: Vec::new(),
-            render_done: Vec::new(),
-            pool,
-            frames,
-            query_pool,
-            ts_period: f64::from(ts_period),
-            ts_mask,
-            current: 0,
-            needs_recreate: true,
-            gpu_ns: None,
-            device_name: name,
-            validation,
-        };
-        r.needs_recreate = !r.create_swapchain((size.width, size.height))?;
-        Ok(r)
+        Self::init(VkContext::new_windowed(window)?, (size.width, size.height), config)
     }
 
-    pub fn extent(&self) -> (u32, u32) {
-        (self.extent.width, self.extent.height)
+    /// Renders into an offscreen image of `size` (each side at least 1). Needs no display server.
+    pub fn headless(size: (u32, u32), config: &RenderConfig) -> Result<Self, AngineError> {
+        Self::init(VkContext::new_headless()?, size, config)
+    }
+
+    fn init(ctx: VkContext, size: (u32, u32), config: &RenderConfig) -> Result<Self, AngineError> {
+        // A failed start ends the program. Leaking the context then is safe; destroying the device
+        // while half of its objects are alive is not.
+        let ctx = std::mem::ManuallyDrop::new(ctx);
+        let mut allocator = GpuAllocator::new(ctx.mem_props);
+        let output = if ctx.surface.is_some() {
+            Output::Window(WindowSwapchain::new(&ctx, size)?)
+        } else {
+            Output::Headless(headless_image(&ctx, &mut allocator, size)?)
+        };
+        let staging = Staging::new(&ctx.device, &mut allocator)?;
+        let resources = ResourceStore::new(&ctx, &mut allocator, config)?;
+        let internal = InternalTargets::new(&ctx, &mut allocator, config.internal_size)?;
+        let formats = Formats {
+            internal_color: internal.color.format,
+            internal_depth: internal.depth.format,
+            output: match &output {
+                Output::Window(sc) => sc.format.format,
+                Output::Headless(image) => image.format,
+            },
+        };
+        let cache = config.pipeline_cache.as_deref();
+        let pipelines = Pipelines::load(&ctx, resources.texture_layout, internal.set_layout, &formats, cache)?;
+        let batcher = Batcher::new(&ctx.device, &mut allocator, config.max_instances)?;
+
+        let frames = [frame_slot(&ctx)?, frame_slot(&ctx)?];
+        let queries = if ctx.ts_mask == 0 {
+            vk::QueryPool::null()
+        } else {
+            let ci = vk::QueryPoolCreateInfo::default()
+                .query_type(vk::QueryType::TIMESTAMP)
+                .query_count(QUERIES_PER_FRAME * FRAMES_IN_FLIGHT as u32);
+            // SAFETY: valid device.
+            unsafe { ctx.device.create_query_pool(&ci, None) }.ctx("vkCreateQueryPool")?
+        };
+        Ok(Self {
+            post: PostSettings::default(),
+            stats: FrameStats::default(),
+            gpu_times: None,
+            drawn: false,
+            slot: 0,
+            frames,
+            queries,
+            batcher,
+            pipelines,
+            internal,
+            resources,
+            staging,
+            output,
+            allocator,
+            ctx: std::mem::ManuallyDrop::into_inner(ctx),
+        })
+    }
+
+    // ------------------------------------------------------------- resources
+    //
+    // Loading-time calls: they allocate and wait for the GPU. A stale handle is never an error when
+    // destroying (`false`) or drawing (counted in `FrameStats::rejected`).
+
+    /// Triangle list, counter-clockwise front faces.
+    pub fn create_mesh(&mut self, vertices: &[Vertex], indices: &[u32]) -> Result<MeshHandle, AngineError> {
+        self.resources.create_mesh(&self.ctx, &mut self.staging, vertices, indices)
+    }
+
+    pub fn destroy_mesh(&mut self, mesh: MeshHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_mesh(&self.ctx, mesh)
+    }
+
+    pub fn create_texture_array(&mut self, desc: &TextureArrayDesc<'_>) -> Result<TextureArrayHandle, AngineError> {
+        self.resources.create_texture_array(&self.ctx, &mut self.allocator, &mut self.staging, desc)
+    }
+
+    pub fn destroy_texture_array(&mut self, texture: TextureArrayHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_texture_array(&self.ctx, &mut self.allocator, texture)
+    }
+
+    pub fn create_material(&mut self, desc: MaterialDesc) -> Result<MaterialHandle, AngineError> {
+        self.resources.create_material(desc)
+    }
+
+    pub fn destroy_material(&mut self, material: MaterialHandle) -> bool {
+        self.resources.destroy_material(material)
+    }
+
+    // ----------------------------------------------------------------- info
+
+    pub fn device_name(&self) -> &str {
+        &self.ctx.device_name
+    }
+
+    /// `"enabled"`, `"not_installed"` (dev build, layer missing) or `"off_release"`.
+    pub fn validation(&self) -> &'static str {
+        self.ctx.validation
+    }
+
+    pub fn output_size(&self) -> (u32, u32) {
+        let e = match &self.output {
+            Output::Window(sc) => sc.extent,
+            Output::Headless(image) => image.extent,
+        };
+        (e.width, e.height)
+    }
+
+    pub fn internal_size(&self) -> (u32, u32) {
+        let e = self.internal.color.extent;
+        (e.width, e.height)
+    }
+
+    /// Width / height of the internal image, for `Camera::perspective`.
+    pub fn aspect(&self) -> f32 {
+        let (w, h) = self.internal_size();
+        w as f32 / h as f32
     }
 
     pub fn present_mode(&self) -> String {
-        format!("{:?}", self.present_mode)
+        match &self.output {
+            Output::Window(sc) => format!("{:?}", sc.present_mode),
+            Output::Headless(_) => "none (headless)".into(),
+        }
     }
 
+    pub fn gpu_memory(&self) -> GpuMemory {
+        GpuMemory { reserved_bytes: self.allocator.slab_bytes(), used_bytes: self.allocator.used_bytes() }
+    }
+
+    /// Pipelines requested after loading. Each was refused with E0405; must stay 0.
+    pub fn late_pipelines(&self) -> u64 {
+        self.pipelines.late_attempts
+    }
+
+    /// Counts of the last drawn frame.
+    pub fn stats(&self) -> FrameStats {
+        self.stats
+    }
+
+    /// GPU time of the newest finished frame not returned before. Lags `draw` by two frames.
+    pub fn take_gpu_times(&mut self) -> Option<GpuTimes> {
+        self.gpu_times.take()
+    }
+
+    // -------------------------------------------------------------- drawing
+
+    /// Call when the window reports a resize.
     pub fn mark_resized(&mut self) {
-        self.needs_recreate = true;
-    }
-
-    /// Builds (or rebuilds) the swapchain. Returns false when the surface has zero size.
-    fn create_swapchain(&mut self, size: (u32, u32)) -> Result<bool, AngineError> {
-        // SAFETY: phys and surface are valid for the lifetime of self.
-        let caps = unsafe { self.surface_fn.get_physical_device_surface_capabilities(self.phys, self.surface) }
-            .ctx("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")?;
-        let extent = if caps.current_extent.width != u32::MAX {
-            caps.current_extent
-        } else {
-            vk::Extent2D {
-                width: size.0.clamp(caps.min_image_extent.width, caps.max_image_extent.width),
-                height: size.1.clamp(caps.min_image_extent.height, caps.max_image_extent.height),
-            }
-        };
-        if extent.width == 0 || extent.height == 0 {
-            return Ok(false);
-        }
-        // SAFETY: as above.
-        let formats = unsafe { self.surface_fn.get_physical_device_surface_formats(self.phys, self.surface) }
-            .ctx("vkGetPhysicalDeviceSurfaceFormatsKHR")?;
-        let fmt = formats
-            .iter()
-            .find(|f| f.format == vk::Format::B8G8R8A8_SRGB && f.color_space == vk::ColorSpaceKHR::SRGB_NONLINEAR)
-            .or(formats.first())
-            .copied()
-            .ok_or_else(|| AngineError::vulkan("vkGetPhysicalDeviceSurfaceFormatsKHR", "empty list"))?;
-        let mut count = caps.min_image_count + 1;
-        if caps.max_image_count > 0 {
-            count = count.min(caps.max_image_count);
-        }
-        let alpha = if caps.supported_composite_alpha.contains(vk::CompositeAlphaFlagsKHR::OPAQUE) {
-            vk::CompositeAlphaFlagsKHR::OPAQUE
-        } else {
-            vk::CompositeAlphaFlagsKHR::from_raw(1 << caps.supported_composite_alpha.as_raw().trailing_zeros())
-        };
-
-        // SAFETY: no frame is in flight past this point; views and semaphores of the old chain are idle.
-        unsafe { self.device.device_wait_idle() }.ctx("vkDeviceWaitIdle")?;
-        self.destroy_chain_objects();
-
-        let old = self.swapchain;
-        let ci = vk::SwapchainCreateInfoKHR::default()
-            .surface(self.surface)
-            .min_image_count(count)
-            .image_format(fmt.format)
-            .image_color_space(fmt.color_space)
-            .image_extent(extent)
-            .image_array_layers(1)
-            .image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
-            .image_sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .pre_transform(caps.current_transform)
-            .composite_alpha(alpha)
-            .present_mode(self.present_mode) // FIFO: the only mode the spec guarantees
-            .clipped(true)
-            .old_swapchain(old);
-        // SAFETY: valid create info; old swapchain is retired by this call.
-        let new = unsafe { self.swapchain_fn.create_swapchain(&ci, None) }.ctx("vkCreateSwapchainKHR")?;
-        if old != vk::SwapchainKHR::null() {
-            // SAFETY: device is idle.
-            unsafe { self.swapchain_fn.destroy_swapchain(old, None) };
-        }
-        self.swapchain = new;
-        self.extent = extent;
-        // SAFETY: swapchain just created.
-        self.images = unsafe { self.swapchain_fn.get_swapchain_images(new) }.ctx("vkGetSwapchainImagesKHR")?;
-        for &image in &self.images {
-            let vci = vk::ImageViewCreateInfo::default()
-                .image(image)
-                .view_type(vk::ImageViewType::TYPE_2D)
-                .format(fmt.format)
-                .subresource_range(COLOR_RANGE);
-            // SAFETY: image belongs to the live swapchain.
-            self.views.push(unsafe { self.device.create_image_view(&vci, None) }.ctx("vkCreateImageView")?);
-            // SAFETY: valid device.
-            self.render_done.push(
-                unsafe { self.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None) }
-                    .ctx("vkCreateSemaphore")?,
-            );
-        }
-        Ok(true)
-    }
-
-    fn destroy_chain_objects(&mut self) {
-        // SAFETY (all below): callers made the device idle; handles were created by this device.
-        for v in self.views.drain(..) {
-            unsafe { self.device.destroy_image_view(v, None) };
-        }
-        for s in self.render_done.drain(..) {
-            unsafe { self.device.destroy_semaphore(s, None) };
+        if let Output::Window(sc) = &mut self.output {
+            sc.needs_recreate = true;
         }
     }
 
-    /// Renders one frame. Allocation-free on the steady-state path.
-    pub fn render_frame(&mut self, size: (u32, u32), scopes: &mut Scopes) -> Result<Outcome, AngineError> {
+    /// Draws one frame. `size` is the current output size in pixels; a zero side skips the frame.
+    /// Allocates nothing unless the size changed.
+    pub fn draw(
+        &mut self,
+        size: (u32, u32),
+        camera: &Camera,
+        draws: &DrawList,
+        scopes: &mut Scopes,
+    ) -> Result<Outcome, AngineError> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(Outcome::Skipped);
         }
-        if self.needs_recreate {
-            if !self.create_swapchain(size)? {
-                return Ok(Outcome::Skipped);
+        match &mut self.output {
+            Output::Window(sc) => {
+                if sc.needs_recreate {
+                    if !sc.recreate(&self.ctx, size)? {
+                        return Ok(Outcome::Skipped);
+                    }
+                    sc.needs_recreate = false;
+                }
             }
-            self.needs_recreate = false;
+            Output::Headless(image) => {
+                if (image.extent.width, image.extent.height) != size {
+                    let new = headless_image(&self.ctx, &mut self.allocator, size)?;
+                    self.ctx.wait_idle()?;
+                    self.allocator.destroy_image(&self.ctx.device, &std::mem::replace(image, new));
+                }
+            }
         }
-        let f = self.current;
-        let (fence, acquire, cmd) = (self.frames[f].fence, self.frames[f].acquire, self.frames[f].cmd);
 
+        let slot = self.slot;
+        let FrameSlot { cmd, fence, acquire, .. } = self.frames[slot];
         let t = scopes.begin();
-        // SAFETY: fence belongs to this device.
-        unsafe { self.device.wait_for_fences(&[fence], true, u64::MAX) }.ctx("vkWaitForFences")?;
+        // SAFETY: `fence` belongs to this device.
+        unsafe { self.ctx.device.wait_for_fences(&[fence], true, u64::MAX) }.ctx("vkWaitForFences")?;
         scopes.end(Scope::FenceWait, t);
-        self.read_gpu_time(f);
+        self.read_gpu_times(slot)?;
 
-        let t = scopes.begin();
-        // SAFETY: swapchain and semaphore are valid; the semaphore is unsignaled (last use finished by the fence).
-        let acquired =
-            unsafe { self.swapchain_fn.acquire_next_image(self.swapchain, u64::MAX, acquire, vk::Fence::null()) };
-        scopes.end(Scope::Acquire, t);
-        let index = match acquired {
-            Ok((i, suboptimal)) => {
-                self.needs_recreate |= suboptimal;
-                i as usize
+        let (output_image, output_view, output_extent, output_final, acquired) = match &mut self.output {
+            Output::Window(sc) => {
+                let t = scopes.begin();
+                // SAFETY: the last use of `acquire` ended before `fence` was signaled.
+                let next = unsafe { sc.loader.acquire_next_image(sc.raw, u64::MAX, acquire, vk::Fence::null()) };
+                scopes.end(Scope::Acquire, t);
+                let index = match next {
+                    Ok((index, suboptimal)) => {
+                        sc.needs_recreate |= suboptimal;
+                        index
+                    }
+                    Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
+                        sc.needs_recreate = true;
+                        return Ok(Outcome::Skipped);
+                    }
+                    Err(e) => return Err(AngineError::vulkan("vkAcquireNextImageKHR", e)),
+                };
+                let i = index as usize;
+                (sc.images[i], sc.views[i], sc.extent, vk::ImageLayout::PRESENT_SRC_KHR, Some(index))
             }
-            Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
-                self.needs_recreate = true;
-                return Ok(Outcome::Skipped);
+            Output::Headless(image) => {
+                (image.raw, image.view, image.extent, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, None)
             }
-            Err(e) => return Err(AngineError::vulkan("vkAcquireNextImageKHR", e)),
         };
 
         let t = scopes.begin();
-        self.record(f, cmd, index)?;
+        self.stats = self.batcher.prepare(slot, camera, draws, &self.resources);
+        let record = FrameRecord {
+            slot,
+            cmd,
+            queries: self.queries,
+            output_image,
+            output_view,
+            output_extent,
+            output_final,
+            camera,
+            post: &self.post,
+            internal: &self.internal,
+            pipelines: &self.pipelines,
+            resources: &self.resources,
+            batcher: &self.batcher,
+        };
+        pass::record_frame(&self.ctx.device, &record)?;
         scopes.end(Scope::Record, t);
 
         let t = scopes.begin();
-        let done = self.render_done[index];
+        let done = match (&self.output, acquired) {
+            (Output::Window(sc), Some(i)) => sc.render_done[i as usize],
+            _ => vk::Semaphore::null(),
+        };
+        let semaphores = usize::from(acquired.is_some());
         let wait = [vk::SemaphoreSubmitInfo::default()
             .semaphore(acquire)
             .stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
@@ -333,259 +409,155 @@ impl Renderer {
             [vk::SemaphoreSubmitInfo::default().semaphore(done).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
         let cmds = [vk::CommandBufferSubmitInfo::default().command_buffer(cmd)];
         let submit = [vk::SubmitInfo2::default()
-            .wait_semaphore_infos(&wait)
+            .wait_semaphore_infos(&wait[..semaphores])
             .command_buffer_infos(&cmds)
-            .signal_semaphore_infos(&signal)];
-        // SAFETY: fence was waited on, so it is signaled and may be reset; all handles are valid.
+            .signal_semaphore_infos(&signal[..semaphores])];
+        // SAFETY: `fence` was waited on; `cmd` is recorded; the semaphores are only passed with a window.
         unsafe {
-            self.device.reset_fences(&[fence]).ctx("vkResetFences")?;
-            self.device.queue_submit2(self.queue, &submit, fence).ctx("vkQueueSubmit2")?;
+            self.ctx.device.reset_fences(&[fence]).ctx("vkResetFences")?;
+            self.ctx.device.queue_submit2(self.ctx.queue, &submit, fence).ctx("vkQueueSubmit2")?;
         }
-        self.frames[f].queried = self.ts_mask != 0;
-
-        let chains = [self.swapchain];
-        let indices = [index as u32];
-        let waits = [done];
-        let present = vk::PresentInfoKHR::default().wait_semaphores(&waits).swapchains(&chains).image_indices(&indices);
-        // SAFETY: image `index` was acquired and its render work is queued.
-        match unsafe { self.swapchain_fn.queue_present(self.queue, &present) } {
-            Ok(suboptimal) => self.needs_recreate |= suboptimal,
-            Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => self.needs_recreate = true,
-            Err(e) => return Err(AngineError::vulkan("vkQueuePresentKHR", e)),
+        self.drawn = true;
+        self.frames[slot].queried = self.queries != vk::QueryPool::null();
+        if let (Output::Window(sc), Some(index)) = (&mut self.output, acquired) {
+            let (chains, indices, waits) = ([sc.raw], [index], [done]);
+            let present =
+                vk::PresentInfoKHR::default().wait_semaphores(&waits).swapchains(&chains).image_indices(&indices);
+            // SAFETY: image `index` was acquired above and `done` is signaled by the submit.
+            match unsafe { sc.loader.queue_present(self.ctx.queue, &present) } {
+                Ok(suboptimal) => sc.needs_recreate |= suboptimal,
+                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => sc.needs_recreate = true,
+                Err(e) => return Err(AngineError::vulkan("vkQueuePresentKHR", e)),
+            }
         }
         scopes.end(Scope::SubmitPresent, t);
-        self.current = (f + 1) % FRAMES_IN_FLIGHT;
+        self.slot = (slot + 1) % FRAMES_IN_FLIGHT;
         Ok(Outcome::Presented)
     }
 
-    fn record(&self, f: usize, cmd: vk::CommandBuffer, index: usize) -> Result<(), AngineError> {
-        let d = &self.device;
-        let image = self.images[index];
-        let q0 = (2 * f) as u32;
-        let barrier = |old, new, src_access, dst_access| {
-            [vk::ImageMemoryBarrier2::default()
-                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .src_access_mask(src_access)
-                .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .dst_access_mask(dst_access)
-                .old_layout(old)
-                .new_layout(new)
-                .image(image)
-                .subresource_range(COLOR_RANGE)]
-        };
-        let to_draw = barrier(
-            vk::ImageLayout::UNDEFINED,
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            vk::AccessFlags2::NONE,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-        );
-        let to_present = barrier(
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            vk::ImageLayout::PRESENT_SRC_KHR,
-            vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-            vk::AccessFlags2::NONE,
-        );
-        let attach = [vk::RenderingAttachmentInfo::default()
-            .image_view(self.views[index])
-            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .load_op(vk::AttachmentLoadOp::CLEAR)
-            .store_op(vk::AttachmentStoreOp::STORE)
-            .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: CLEAR_COLOR } })];
-        let rendering = vk::RenderingInfo::default()
-            .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent: self.extent })
-            .layer_count(1)
-            .color_attachments(&attach);
-        let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-
-        // SAFETY (whole block): cmd is idle (its fence was waited) and recorded by this thread only.
-        unsafe {
-            d.begin_command_buffer(cmd, &begin).ctx("vkBeginCommandBuffer")?;
-            if self.ts_mask != 0 {
-                d.cmd_reset_query_pool(cmd, self.query_pool, q0, 2);
-                d.cmd_write_timestamp2(cmd, vk::PipelineStageFlags2::ALL_COMMANDS, self.query_pool, q0);
-            }
-            d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_draw));
-            d.cmd_begin_rendering(cmd, &rendering);
-            d.cmd_end_rendering(cmd);
-            d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_present));
-            if self.ts_mask != 0 {
-                d.cmd_write_timestamp2(cmd, vk::PipelineStageFlags2::ALL_COMMANDS, self.query_pool, q0 + 1);
-            }
-            d.end_command_buffer(cmd).ctx("vkEndCommandBuffer")?;
+    /// The fence of `slot` must have been waited on.
+    fn read_gpu_times(&mut self, slot: usize) -> Result<(), AngineError> {
+        if !std::mem::take(&mut self.frames[slot].queried) {
+            return Ok(());
         }
+        let mut t = [0u64; QUERIES_PER_FRAME as usize];
+        let first = slot as u32 * QUERIES_PER_FRAME;
+        // SAFETY: the frame that wrote these queries has finished and `t` holds all of them.
+        unsafe { self.ctx.device.get_query_pool_results(self.queries, first, &mut t, vk::QueryResultFlags::TYPE_64) }
+            .ctx("vkGetQueryPoolResults")?;
+        let ms = |a: u64, b: u64| (b.wrapping_sub(a) & self.ctx.ts_mask) as f64 * self.ctx.ts_period / 1e6;
+        self.gpu_times =
+            Some(GpuTimes { total_ms: ms(t[0], t[2]), forward_ms: ms(t[0], t[1]), post_ms: ms(t[1], t[2]) });
         Ok(())
     }
 
-    /// Reads the timestamps of the finished frame in slot `f` without waiting.
-    fn read_gpu_time(&mut self, f: usize) {
-        if !self.frames[f].queried {
-            return;
+    /// Last drawn frame of a headless renderer as RGBA8 rows, top to bottom. Waits for the GPU.
+    pub fn read_pixels(&mut self) -> Result<Vec<u8>, AngineError> {
+        let fail =
+            |what| Err(AngineError::new(error::SCREENSHOT_FAILED, "read_pixels", what, "a drawn headless frame"));
+        let Output::Headless(image) = &self.output else {
+            // A presented swapchain image belongs to the window system and must not be read.
+            return fail("windowed renderer");
+        };
+        if !self.drawn {
+            return fail("no frame drawn yet");
         }
-        // Each query yields [value, availability]; the fence already guarantees completion.
-        let mut r = [[0u64; 2]; 2];
-        let flags = vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WITH_AVAILABILITY;
-        // SAFETY: pool is valid and `r` is 2 queries x 16 bytes, matching the stride.
-        let res = unsafe { self.device.get_query_pool_results(self.query_pool, (2 * f) as u32, &mut r, flags) };
-        if matches!(res, Ok(()) | Err(vk::Result::NOT_READY)) && r[0][1] != 0 && r[1][1] != 0 {
-            let ticks = r[1][0].wrapping_sub(r[0][0]) & self.ts_mask;
-            self.gpu_ns = Some(ticks as f64 * self.ts_period);
-        }
+        self.ctx.wait_idle()?;
+        let vk::Extent2D { width, height } = image.extent;
+        let bytes = width as usize * height as usize * 4;
+        let usage = vk::BufferUsageFlags::TRANSFER_DST;
+        let device = &self.ctx.device;
+        let buffer = self.allocator.create_buffer(device, bytes as u64, usage, MemoryKind::Readback, "readback")?;
+        let region = [vk::BufferImageCopy::default()
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .image_extent(vk::Extent3D { width, height, depth: 1 })];
+        let to_host = [vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::COPY)
+            .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+            .dst_access_mask(vk::AccessFlags2::HOST_READ)];
+        let layout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+        // SAFETY: `draw` left the image in `layout`, and `buffer` holds every pixel.
+        let copied = self.ctx.submit_oneshot(|d, cmd| unsafe {
+            d.cmd_copy_image_to_buffer(cmd, image.raw, layout, buffer.raw, &region);
+            d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&to_host));
+        });
+        // SAFETY: the copy has finished and the mapping covers `bytes`.
+        let pixels = copied.map(|()| unsafe { std::slice::from_raw_parts(buffer.memory.mapped, bytes) }.to_vec());
+        self.allocator.destroy_buffer(&self.ctx.device, &buffer);
+        pixels
+    }
+
+    /// Writes the last drawn frame of a headless renderer as PNG, creating missing directories.
+    pub fn save_png(&mut self, path: &Path) -> Result<(), AngineError> {
+        let (width, height) = self.output_size();
+        let pixels = self.read_pixels()?;
+        write_png(path, width, height, &pixels).map_err(|e| {
+            AngineError::new(error::SCREENSHOT_FAILED, path.display().to_string(), e.to_string(), "writable .png path")
+        })
     }
 }
-
-const COLOR_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
-    aspect_mask: vk::ImageAspectFlags::COLOR,
-    base_mip_level: 0,
-    level_count: 1,
-    base_array_layer: 0,
-    layer_count: 1,
-};
 
 impl Drop for Renderer {
     fn drop(&mut self) {
-        // SAFETY (whole block): device is idled first, then objects are destroyed children-first.
+        // Nothing sensible is left to do when even waiting fails.
+        let _ = self.ctx.wait_idle();
+        let device = &self.ctx.device;
+        self.pipelines.destroy(device);
+        self.internal.destroy(device, &mut self.allocator);
+        self.resources.destroy(device, &mut self.allocator);
+        self.staging.destroy(device, &mut self.allocator);
+        self.allocator.destroy_buffer(device, &self.batcher.ring);
+        match &mut self.output {
+            Output::Window(sc) => sc.destroy(device),
+            Output::Headless(image) => self.allocator.destroy_image(device, image),
+        }
+        // SAFETY: device is idle and these handles are not used again. A null query pool is allowed.
         unsafe {
-            let _ = self.device.device_wait_idle();
-            self.destroy_chain_objects();
-            if self.swapchain != vk::SwapchainKHR::null() {
-                self.swapchain_fn.destroy_swapchain(self.swapchain, None);
+            device.destroy_query_pool(self.queries, None);
+            for f in &self.frames {
+                device.destroy_fence(f.fence, None);
+                device.destroy_semaphore(f.acquire, None);
             }
-            if self.query_pool != vk::QueryPool::null() {
-                self.device.destroy_query_pool(self.query_pool, None);
-            }
-            for fr in &self.frames {
-                self.device.destroy_fence(fr.fence, None);
-                self.device.destroy_semaphore(fr.acquire, None);
-            }
-            self.device.destroy_command_pool(self.pool, None);
-            self.device.destroy_device(None);
-            self.surface_fn.destroy_surface(self.surface, None);
-            if let Some((loader, messenger)) = self.debug.take() {
-                loader.destroy_debug_utils_messenger(messenger, None);
-            }
-            self.instance.destroy_instance(None);
         }
+        self.allocator.destroy_all(device);
     }
 }
 
-type Created = (Instance, Option<(ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>, &'static str);
-
-fn create_instance(entry: &Entry, display: raw_window_handle::RawDisplayHandle) -> Result<Created, AngineError> {
-    let mut exts: Vec<*const i8> =
-        ash_window::enumerate_required_extensions(display).ctx("enumerate_required_extensions")?.to_vec();
-    let mut layers: Vec<*const i8> = Vec::new();
-    let mut validation = "off_release";
-    if cfg!(debug_assertions) {
-        // SAFETY: plain query on a loaded entry.
-        let avail = unsafe { entry.enumerate_instance_layer_properties() }.ctx("vkEnumerateInstanceLayerProperties")?;
-        if avail.iter().any(|l| l.layer_name_as_c_str().is_ok_and(|n| n == VALIDATION_LAYER)) {
-            layers.push(VALIDATION_LAYER.as_ptr());
-            exts.push(ext::debug_utils::NAME.as_ptr());
-            validation = "enabled";
-        } else {
-            validation = "not_installed";
-            eprintln!(
-                "note: dev build, but {} is not installed; running WITHOUT Vulkan validation. \
-                 Install it (Arch/CachyOS: vulkan-validation-layers) to catch API misuse.",
-                VALIDATION_LAYER.to_string_lossy()
-            );
-        }
+fn frame_slot(ctx: &VkContext) -> Result<FrameSlot, AngineError> {
+    let cmd_ci = vk::CommandBufferAllocateInfo::default().command_pool(ctx.cmd_pool).command_buffer_count(1);
+    let fence_ci = vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
+    // SAFETY: valid device and pool. The fence starts signaled so the first wait returns.
+    unsafe {
+        Ok(FrameSlot {
+            cmd: ctx.device.allocate_command_buffers(&cmd_ci).ctx("vkAllocateCommandBuffers")?[0],
+            fence: ctx.device.create_fence(&fence_ci, None).ctx("vkCreateFence")?,
+            acquire: ctx.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None).ctx("vkCreateSemaphore")?,
+            queried: false,
+        })
     }
-    let app = vk::ApplicationInfo::default().application_name(c"angine").api_version(vk::API_VERSION_1_3);
-    let ci = vk::InstanceCreateInfo::default()
-        .application_info(&app)
-        .enabled_extension_names(&exts)
-        .enabled_layer_names(&layers);
-    // SAFETY: extension and layer name pointers are 'static C strings or ash constants.
-    let instance = unsafe { entry.create_instance(&ci, None) }.ctx("vkCreateInstance")?;
-    let debug = if validation == "enabled" {
-        let loader = ext::debug_utils::Instance::new(entry, &instance);
-        let mci = vk::DebugUtilsMessengerCreateInfoEXT::default()
-            .message_severity(
-                vk::DebugUtilsMessageSeverityFlagsEXT::WARNING | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR,
-            )
-            .message_type(
-                vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
-                    | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
-                    | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
-            )
-            .pfn_user_callback(Some(debug_cb));
-        // SAFETY: debug_utils was enabled with the layer above.
-        let m = unsafe { loader.create_debug_utils_messenger(&mci, None) }.ctx("vkCreateDebugUtilsMessengerEXT")?;
-        Some((loader, m))
-    } else {
-        None
-    };
-    Ok((instance, debug, validation))
 }
 
-struct Picked {
-    phys: vk::PhysicalDevice,
-    family: u32,
-    name: String,
-    /// Nanoseconds per timestamp tick.
-    ts_period: f32,
-    ts_bits: u32,
+fn headless_image(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<GpuImage, AngineError> {
+    let extent = vk::Extent2D { width: size.0, height: size.1 };
+    let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC;
+    allocator.create_image(&ctx.device, &ImageDesc::target("headless output", extent, HEADLESS_FORMAT, usage))
 }
 
-fn pick_device(
-    instance: &Instance,
-    surface_fn: &khr::surface::Instance,
-    surface: vk::SurfaceKHR,
-) -> Result<Picked, AngineError> {
-    // SAFETY (all queries below): `instance` and `surface` are valid.
-    let devices = unsafe { instance.enumerate_physical_devices() }.ctx("vkEnumeratePhysicalDevices")?;
-    let mut best: Option<(u32, Picked)> = None;
-    let mut seen = String::new();
-    for pd in devices {
-        let props = unsafe { instance.get_physical_device_properties(pd) };
-        let name = props.device_name_as_c_str().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-        seen.push_str(&format!(
-            "{name} (api {}.{}) ",
-            vk::api_version_major(props.api_version),
-            vk::api_version_minor(props.api_version)
-        ));
-        if props.api_version < vk::API_VERSION_1_3 {
-            continue;
-        }
-        let mut f13 = vk::PhysicalDeviceVulkan13Features::default();
-        {
-            let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut f13);
-            unsafe { instance.get_physical_device_features2(pd, &mut f2) };
-        }
-        if f13.synchronization2 == vk::FALSE || f13.dynamic_rendering == vk::FALSE {
-            continue;
-        }
-        let families = unsafe { instance.get_physical_device_queue_family_properties(pd) };
-        let family = families.iter().enumerate().find(|(i, q)| {
-            q.queue_flags.contains(vk::QueueFlags::GRAPHICS)
-                && unsafe { surface_fn.get_physical_device_surface_support(pd, *i as u32, surface) }.unwrap_or(false)
-        });
-        let Some((fi, q)) = family else { continue };
-        let score = match props.device_type {
-            vk::PhysicalDeviceType::DISCRETE_GPU => 3,
-            vk::PhysicalDeviceType::INTEGRATED_GPU => 2,
-            _ => 1,
-        };
-        if best.as_ref().is_none_or(|(s, _)| score > *s) {
-            best = Some((
-                score,
-                Picked {
-                    phys: pd,
-                    family: fi as u32,
-                    name,
-                    ts_period: props.limits.timestamp_period,
-                    ts_bits: q.timestamp_valid_bits,
-                },
-            ));
-        }
+fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
     }
-    best.map(|(_, d)| d).ok_or_else(|| {
-        AngineError::new(
-            error::NO_SUITABLE_GPU,
-            "vkEnumeratePhysicalDevices",
-            format!("seen: {}", seen.trim_end()),
-            "Vulkan 1.3 + sync2 + dynamic rendering + present",
-        )
-    })
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(rgba)?;
+    // `finish` reports write errors that dropping would hide.
+    Ok(writer.finish()?)
 }
