@@ -1,0 +1,585 @@
+//! Runtime fracture. See docs/ai/fracture.md for the fixed-step order and body budget.
+use crate::combat::Damage;
+use crate::core::error::{AngineError, FRACTURE_RECORD};
+use crate::core::event::EventQueue;
+use crate::core::pool::{Handle, WhenFull};
+use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Pose, Shape};
+use glam::{Quat, Vec3};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+pub const CAPACITY: usize = 512;
+pub const SPAWNS: usize = 64;
+pub const DEBRIS: Layers = Layers(1 << 31);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Material {
+    Glass,
+    Wood,
+    Concrete,
+    Brick,
+    Ceramic,
+}
+impl Material {
+    pub fn defaults(self) -> (usize, f32) {
+        match self {
+            Self::Glass => (24, 0.5),
+            Self::Wood => (12, 3.5),
+            Self::Brick | Self::Concrete => (24, 8.0),
+            Self::Ceramic => (16, 0.0),
+        }
+    }
+}
+
+/// Mesh IDs identify whole draw groups, including cut faces. Coordinates stay node-local.
+pub struct Record<'a> {
+    pub mesh: u32,
+    pub hull: &'a [Vec3],
+    pub center: Vec3,
+    pub radius: f32,
+    pub mass: f32,
+    pub neighbours: u32,
+}
+
+pub struct Definition<'a> {
+    pub mesh: u32,
+    pub material: Material,
+    pub threshold: Option<f32>,
+    pub anchors: u32,
+    pub break_event: Option<&'a str>,
+    pub pieces: &'a [Record<'a>],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effect {
+    Break,
+    Particle,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Event {
+    pub object: usize,
+    pub effect: Effect,
+    pub material: Material,
+    pub point: Vec3,
+    pub strength: f32,
+}
+
+type Id = Handle<Body>;
+
+#[derive(Clone, Copy)]
+struct Strike {
+    point: Vec3,
+    direction: Vec3,
+    strength: f32,
+    radius: f32,
+    solved: bool,
+}
+struct Piece {
+    mesh: u32,
+    center: Vec3,
+    mass: f32,
+    neighbours: u32,
+    fixed: BodyDesc,
+    dynamic: Option<BodyDesc>,
+    body: Option<Id>,
+    state: State,
+}
+struct Object {
+    mesh: u32,
+    material: Material,
+    threshold: f32,
+    anchors: u32,
+    event: Option<String>,
+    intact: Option<Id>,
+    pose: Pose,
+    detached: u32,
+    pieces: Vec<Piece>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum State {
+    Attached,
+    Moving { velocity: [f32; 3], spin: [f32; 3] },
+    Rest,
+    Gone,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    mesh: u32,
+    origin: Transform,
+    pieces: Vec<(State, Transform)>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Transform([f32; 3], [f32; 4]);
+impl From<Pose> for Transform {
+    fn from(p: Pose) -> Self {
+        Self(p.position().to_array(), p.rotation().to_array())
+    }
+}
+impl Transform {
+    fn pose(self) -> Pose {
+        Pose::new(self.0.into(), Quat::from_array(self.1))
+    }
+    fn valid(self) -> bool {
+        Vec3::from(self.0).is_finite() && Quat::from_array(self.1).is_normalized()
+    }
+}
+
+fn bad(field: impl Into<String>, value: impl ToString, expected: &str) -> AngineError {
+    AngineError::new(FRACTURE_RECORD, field.into(), value.to_string(), expected)
+}
+fn mask(n: usize) -> u32 {
+    u32::MAX >> (32 - n)
+}
+
+impl Object {
+    fn unsupported(&self, removed: u32) -> u32 {
+        let left = mask(self.pieces.len()) & !removed;
+        let mut frontier = left & self.anchors;
+        let mut seen = frontier;
+        while frontier != 0 {
+            let i = frontier.trailing_zeros() as usize;
+            frontier &= frontier - 1;
+            let next = self.pieces[i].neighbours & left & !seen;
+            seen |= next;
+            frontier |= next;
+        }
+        left & !seen
+    }
+    fn owns(&self, h: Id) -> bool {
+        self.intact == Some(h) || self.pieces.iter().any(|p| p.state == State::Attached && p.body == Some(h))
+    }
+}
+
+/// The queue holds detached pieces in birth order, including sleeping visuals.
+pub struct Fractures {
+    objects: Vec<Object>,
+    pool: VecDeque<(usize, usize)>,
+    pub events: EventQueue<Event>,
+}
+impl Fractures {
+    pub fn new(event_capacity: usize) -> Self {
+        Self {
+            objects: Vec::new(),
+            pool: VecDeque::with_capacity(CAPACITY),
+            events: EventQueue::new(event_capacity, WhenFull::RecycleOldest),
+        }
+    }
+
+    /// Take ownership of an intact body after validating all records. Call only at load.
+    pub fn add(&mut self, bodies: &Bodies, body: Id, d: Definition<'_>) -> Result<usize, Vec<AngineError>> {
+        let mut errors = Vec::new();
+        let n = d.pieces.len();
+        if !(2..=32).contains(&n) {
+            errors.push(bad("pieces", n, "2..32"));
+        }
+        let bits = mask(n.clamp(1, 32));
+        if d.anchors & !bits != 0 {
+            errors.push(bad("anchors", d.anchors, "local bits"));
+        }
+        let threshold = d.threshold.unwrap_or(d.material.defaults().1);
+        if !threshold.is_finite() || threshold < 0.0 {
+            errors.push(bad("threshold", threshold, "finite, >= 0"));
+        }
+        if d.break_event.is_some_and(|s| s.trim().is_empty()) {
+            errors.push(bad("break_event", "empty", "nonempty name"));
+        }
+        let parent = bodies.get(body);
+        if parent.is_none() || self.objects.iter().any(|o| o.intact == Some(body)) {
+            errors.push(bad("body", "missing or duplicate", "live unique body"));
+        }
+        let mass: f32 = d.pieces.iter().map(|p| p.mass).sum();
+        if !mass.is_finite() || parent.is_some_and(|b| b.mass() > 0.0 && (b.mass() - mass).abs() > b.mass() * 0.0001) {
+            errors.push(bad("mass sum", mass, "finite, within 0.01% of dynamic body mass"));
+        }
+        // BodyDesc exposes density only. Measure each hull's actual volume once, including hull expansion.
+        let mut probe = Bodies::new(BodiesConfig { bodies: 1, contacts: 1, joints: 1, ..Default::default() });
+        let mut pieces = Vec::with_capacity(n.min(32));
+        let origin = Pose::at(Vec3::ZERO);
+        for (i, p) in d.pieces.iter().take(32).enumerate() {
+            if p.neighbours & (!bits | (1 << i)) != 0
+                || d.pieces.iter().take(32).enumerate().any(|(j, q)| (p.neighbours >> j) & 1 != (q.neighbours >> i) & 1)
+            {
+                errors.push(bad(format!("piece {i} neighbours"), p.neighbours, "symmetric, local, no self edge"));
+            }
+            if !p.center.is_finite() {
+                errors.push(bad(format!("piece {i} center"), p.center, "finite"));
+            }
+            if !p.radius.is_finite() || p.radius <= 0.0 {
+                errors.push(bad(format!("piece {i} radius"), p.radius, "finite, > 0"));
+            }
+            if !p.mass.is_finite() || p.mass <= 0.0 {
+                errors.push(bad(format!("piece {i} mass"), p.mass, "finite, > 0"));
+            }
+            let shape = match Shape::hull(p.hull) {
+                Ok(s) => s,
+                Err(e) => {
+                    errors.push(bad(format!("piece {i} hull"), e, "valid 3D hull"));
+                    continue;
+                }
+            };
+            let fixed = BodyDesc::fixed(shape.clone(), origin);
+            let dynamic = if p.radius < 0.03 {
+                None
+            } else {
+                let h = probe.spawn(&BodyDesc::dynamic(shape.clone(), 1.0, origin).unwrap()).unwrap();
+                let volume = probe.get(h).unwrap().mass();
+                probe.despawn(h);
+                match BodyDesc::dynamic(shape, p.mass / volume, origin) {
+                    Ok(mut desc) => {
+                        desc.layers = DEBRIS;
+                        desc.collides_with = Layers(!DEBRIS.0);
+                        Some(desc)
+                    }
+                    Err(e) => {
+                        errors.push(bad(format!("piece {i} density"), e, "valid density"));
+                        continue;
+                    }
+                }
+            };
+            pieces.push(Piece {
+                mesh: p.mesh,
+                center: p.center,
+                mass: p.mass,
+                neighbours: p.neighbours,
+                fixed,
+                dynamic,
+                body: None,
+                state: State::Attached,
+            });
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        let id = self.objects.len();
+        self.objects.push(Object {
+            mesh: d.mesh,
+            material: d.material,
+            threshold,
+            anchors: d.anchors,
+            event: d.break_event.map(str::to_owned),
+            intact: Some(body),
+            pose: parent.unwrap().pose(),
+            detached: 0,
+            pieces,
+        });
+        Ok(id)
+    }
+    pub fn detached(&self, id: usize) -> u32 {
+        self.objects[id].detached
+    }
+    pub fn masses(&self, id: usize) -> (f32, f32) {
+        let mut result = (0.0, 0.0);
+        for p in &self.objects[id].pieces {
+            if p.state == State::Attached {
+                result.0 += p.mass;
+            } else {
+                result.1 += p.mass;
+            }
+        }
+        result
+    }
+    pub fn damage(&mut self, b: &mut Bodies, d: &Damage, radius: f32) -> bool {
+        let Some(h) = b.handle(d.target) else { return false };
+        self.hit(b, h, Strike { point: d.point, direction: d.direction, strength: d.impulse, radius, solved: false })
+    }
+    pub fn impact(&mut self, b: &mut Bodies, d: &Impact, radius: f32) -> bool {
+        let other = b.handle(d.other);
+        let strike = Strike { point: d.point, direction: d.normal, strength: d.impulse, radius, solved: true };
+        let first = self.hit(b, d.body, strike);
+        other.is_some_and(|h| self.hit(b, h, Strike { direction: -d.normal, ..strike })) || first
+    }
+    pub fn break_event(&mut self, b: &mut Bodies, name: &str) -> usize {
+        let mut count = 0;
+        for i in 0..self.objects.len() {
+            if self.objects[i].event.as_deref() == Some(name) && self.objects[i].intact.is_some() {
+                let point = b.get(self.objects[i].intact.unwrap()).unwrap().center();
+                self.release(
+                    b,
+                    i,
+                    Strike { point, direction: Vec3::ZERO, strength: 0.0, radius: f32::INFINITY, solved: false },
+                );
+                count += 1;
+            }
+        }
+        count
+    }
+    fn hit(&mut self, b: &mut Bodies, h: Id, strike: Strike) -> bool {
+        let Strike { point, direction: dir, strength, radius, .. } = strike;
+        if !point.is_finite() || !dir.is_finite() || !strength.is_finite() || !radius.is_finite() || radius < 0.0 {
+            return false;
+        }
+        let Some(i) = self.objects.iter().position(|o| o.owns(h) && strength > o.threshold) else { return false };
+        self.release(b, i, strike);
+        true
+    }
+    fn release(&mut self, b: &mut Bodies, id: usize, strike: Strike) {
+        let Strike { point, direction, strength, radius, solved } = strike;
+        let o = &mut self.objects[id];
+        let parent = o.intact.and_then(|h| b.get(h));
+        if let Some(body) = parent {
+            o.pose = body.pose();
+        }
+        let world = |center: Vec3| o.pose.position() + o.pose.rotation() * center;
+        let mut direct = 0;
+        let mut nearest = (f32::INFINITY, 0);
+        for (i, p) in o.pieces.iter().enumerate() {
+            if p.state != State::Attached {
+                continue;
+            }
+            let distance = point.distance_squared(world(p.center));
+            if distance <= radius * radius || o.material == Material::Ceramic {
+                direct |= 1 << i;
+            }
+            if distance < nearest.0 {
+                nearest = (distance, 1 << i);
+            }
+        }
+        if direct == 0 {
+            direct = nearest.1;
+        }
+        let removed = direct | o.unsupported(o.detached | direct);
+        o.detached |= removed;
+        let mass: f32 = o.pieces.iter().enumerate().filter(|(i, _)| direct & (1 << i) != 0).map(|(_, p)| p.mass).sum();
+        let impulse = direction.normalize_or_zero() * strength;
+        let kick = impulse / mass;
+        // Physics already applied the contact impulse. Redistribute it to directly hit fragments.
+        let inherited =
+            parent.filter(|body| solved && body.mass() > 0.0).map_or(Vec3::ZERO, |body| impulse / body.mass());
+        let event = Event { object: id, effect: Effect::Break, material: o.material, point, strength };
+        self.events.push(event);
+        for (i, p) in o.pieces.iter_mut().enumerate() {
+            if removed & (1 << i) == 0 {
+                continue;
+            }
+            let center = world(p.center);
+            p.fixed.pose = o.pose;
+            if p.dynamic.is_none() {
+                self.events.push(Event { effect: Effect::Particle, point: center, ..event });
+                p.state = State::Gone;
+            } else {
+                let mut velocity = parent.map_or(Vec3::ZERO, |body| body.velocity_at(center)) - inherited;
+                if direct & (1 << i) != 0 {
+                    velocity += kick;
+                }
+                let spin = parent.map_or(Vec3::ZERO, Body::spin);
+                p.state = State::Moving { velocity: velocity.into(), spin: spin.into() };
+            }
+        }
+        if let Some(h) = o.intact.take() {
+            b.despawn(h);
+        }
+        for (i, p) in o.pieces.iter_mut().enumerate() {
+            if removed & (1 << i) != 0
+                && let Some(h) = p.body.take()
+            {
+                b.despawn(h);
+            }
+        }
+    }
+
+    /// Once per step, after consuming all hits. Returns the number of new bodies.
+    pub fn step(&mut self, b: &mut Bodies) -> usize {
+        self.step_with_limit(b, SPAWNS)
+    }
+    pub fn step_with_limit(&mut self, b: &mut Bodies, limit: usize) -> usize {
+        for &(id, i) in &self.pool {
+            let p = &mut self.objects[id].pieces[i];
+            if let Some(h) = p.body
+                && let Some(body) = b.get(h)
+                && body.is_asleep()
+            {
+                p.fixed.pose = body.pose();
+                p.state = State::Rest;
+                p.body = None;
+                b.despawn(h);
+            }
+        }
+        let mut count = 0;
+        for id in 0..self.objects.len() {
+            if self.objects[id].intact.is_some() {
+                continue;
+            }
+            // A half-spawned object looks torn: part of it falls while the rest hangs for a tick.
+            let waiting = |p: &&Piece| p.body.is_none() && matches!(p.state, State::Attached | State::Moving { .. });
+            if count > 0 && count + self.objects[id].pieces.iter().filter(waiting).count() > limit {
+                continue;
+            }
+            for i in 0..self.objects[id].pieces.len() {
+                if count == limit {
+                    return count;
+                }
+                let o = &mut self.objects[id];
+                let p = &mut o.pieces[i];
+                if p.body.is_some() {
+                    continue;
+                }
+                let desc = match p.state {
+                    State::Attached => {
+                        p.fixed.pose = o.pose;
+                        &p.fixed
+                    }
+                    State::Moving { velocity, spin } => {
+                        let d = p.dynamic.as_mut().unwrap();
+                        d.pose = p.fixed.pose;
+                        d.velocity = velocity.into();
+                        d.spin = spin.into();
+                        d
+                    }
+                    _ => continue,
+                };
+                let moving = matches!(p.state, State::Moving { .. });
+                let desc = desc.clone();
+                if moving && self.pool.len() == CAPACITY {
+                    let pos = self
+                        .pool
+                        .iter()
+                        .position(|&(a, k)| self.objects[a].pieces[k].state == State::Rest)
+                        .unwrap_or(0);
+                    self.recycle(b, pos);
+                }
+                let mut h = b.spawn(&desc);
+                if h.is_none()
+                    && let Some(pos) = self.pool.iter().position(|&(a, k)| self.objects[a].pieces[k].body.is_some())
+                {
+                    self.recycle(b, pos);
+                    h = b.spawn(&desc);
+                }
+                let Some(h) = h else { return count };
+                self.objects[id].pieces[i].body = Some(h);
+                if moving {
+                    self.pool.push_back((id, i));
+                }
+                count += 1;
+            }
+        }
+        count
+    }
+    fn recycle(&mut self, b: &mut Bodies, pos: usize) {
+        let (id, i) = self.pool.remove(pos).unwrap();
+        let p = &mut self.objects[id].pieces[i];
+        if let Some(h) = p.body.take() {
+            b.despawn(h);
+        }
+        p.state = State::Gone;
+    }
+    pub fn draw(&self, b: &Bodies, alpha: f32, mut emit: impl FnMut(u32, Pose)) {
+        for o in &self.objects {
+            if let Some(h) = o.intact {
+                emit(o.mesh, b.get(h).unwrap().pose_between(alpha));
+            } else {
+                for p in &o.pieces {
+                    if p.state == State::Gone {
+                        continue;
+                    }
+                    let pose = if let Some(body) = p.body.and_then(|h| b.get(h)) {
+                        body.pose_between(alpha)
+                    } else if p.state == State::Attached {
+                        o.pose
+                    } else {
+                        p.fixed.pose
+                    };
+                    emit(p.mesh, pose);
+                }
+            }
+        }
+    }
+    /// Save between steps. An empty piece list means the parent is intact.
+    pub fn save(&self, b: &Bodies) -> Vec<Saved> {
+        self.objects
+            .iter()
+            .map(|o| {
+                if let Some(h) = o.intact {
+                    return Saved { mesh: o.mesh, origin: b.get(h).unwrap().pose().into(), pieces: vec![] };
+                }
+                let pieces = o
+                    .pieces
+                    .iter()
+                    .map(|p| {
+                        if let Some(body) = p.body.and_then(|h| b.get(h))
+                            && matches!(p.state, State::Moving { .. })
+                        {
+                            return (
+                                State::Moving { velocity: body.velocity().into(), spin: body.spin().into() },
+                                body.pose().into(),
+                            );
+                        }
+                        (p.state, p.fixed.pose.into())
+                    })
+                    .collect();
+                Saved { mesh: o.mesh, origin: o.pose.into(), pieces }
+            })
+            .collect()
+    }
+    /// Restore into a freshly registered scene. No mutation on invalid input.
+    pub fn restore(&mut self, b: &mut Bodies, saved: &[Saved]) -> Result<(), Vec<AngineError>> {
+        let mut errors = Vec::new();
+        if saved.len() != self.objects.len() {
+            errors.push(bad("object count", saved.len(), "same scene"));
+        }
+        let mut resting = 0;
+        for (id, (o, s)) in self.objects.iter().zip(saved).enumerate() {
+            if o.intact.is_none()
+                || s.mesh != o.mesh
+                || !s.origin.valid()
+                || (!s.pieces.is_empty() && s.pieces.len() != o.pieces.len())
+            {
+                errors.push(bad("saved object", id, "fresh matching object and valid pose"));
+                continue;
+            }
+            let mut removed = 0;
+            for (i, (state, t)) in s.pieces.iter().enumerate() {
+                if *state != State::Attached {
+                    removed |= 1 << i;
+                }
+                let valid = match state {
+                    State::Moving { velocity, spin } => {
+                        o.pieces[i].dynamic.is_some()
+                            && Vec3::from(*velocity).is_finite()
+                            && Vec3::from(*spin).is_finite()
+                    }
+                    State::Rest => {
+                        resting += 1;
+                        o.pieces[i].dynamic.is_some()
+                    }
+                    _ => true,
+                };
+                if !t.valid() || !valid {
+                    errors.push(bad(format!("saved object {id} piece"), i, "valid motion and pose"));
+                }
+            }
+            if !s.pieces.is_empty() && (removed == 0 || o.unsupported(removed) != 0) {
+                errors.push(bad("saved connectivity", id, "only supported pieces attached"));
+            }
+        }
+        if resting > CAPACITY {
+            errors.push(bad("resting pieces", resting, "<= 512"));
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        for (id, (o, s)) in self.objects.iter_mut().zip(saved).enumerate() {
+            o.pose = s.origin.pose();
+            if s.pieces.is_empty() {
+                b.teleport(o.intact.unwrap(), o.pose);
+                continue;
+            }
+            b.despawn(o.intact.take().unwrap());
+            for (i, (state, t)) in s.pieces.iter().enumerate() {
+                let p = &mut o.pieces[i];
+                p.state = *state;
+                p.fixed.pose = t.pose();
+                if *state != State::Attached {
+                    o.detached |= 1 << i;
+                }
+                if *state == State::Rest {
+                    self.pool.push_back((id, i));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

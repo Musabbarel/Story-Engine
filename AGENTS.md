@@ -59,6 +59,7 @@ No other commands exist. `check`, `new` and the like are planned, not built.
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
+    engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
@@ -120,7 +121,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.
-- `docs/ai/fracture.md`: offline cutting, piece records and anchor connectivity. Run `--example fracture` in angine-pack.
+- `docs/ai/fracture.md`: offline cutting (`--example fracture` in angine-pack), runtime breaking, debris, saves (`--example break`).
 - `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.
 
 ## Rules

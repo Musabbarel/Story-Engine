@@ -328,6 +328,9 @@ catalog! {
     UI_PNG = "E0852", "ui_png",
         "The UI snapshot could not be written.",
         "Check the output path, dimensions and available storage.";
+    FRACTURE_RECORD = "E0802", "fracture_record",
+        "Invalid runtime fracture record, body or saved state.",
+        "Check hulls, masses, masks, matching object order and available body slots.";
     FRACTURE_BUDGET = "E0801", "fracture_budget",
         "The pieces of a breakable exceed the triangle budget.",
         "Simplify the mesh or reduce break_pieces.";

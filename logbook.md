@@ -317,3 +317,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Neon'un F6 test dosyaları ve 2 hata düzeltmesi temiz kopyada GEÇTİ (tüm testler, clippy, fmt, örnek program), commit edildi.
+
+## 2026-12-29 20:24
+- Ajan: Codex (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F8b çalışma zamanı kırılma, E0802, darbe ve hikâye, bağlantı taraması, 512 parça havuzu, çizim, olaylar, kayıt ve örnek. Fizik çözücüsünün uyguladığı itki ikinci kez eklenmeden dağıtıldı. 8 kırılma testi geçti. cargo test 361 geçti, 0 hata, 10 atlandı. Clippy geçti. Release 8×24 hull, N=32, 180 adım, ayırma 0. Yük 31,54/28,77/26,04. CPU ort/p99 0,438/2,223 ms, fizik CPU ort 0,410 ms. Duvar ort/p99/maks 1,641/11,572/39,187 ms. Kırılma adımı 0,236 ms. Yüksek yükte en kötü adım 16,67 ms sınırını aştı. F2d paket bağlantısı bekliyor.
+
+## 2026-12-29 20:26
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F8b kırılma kodu incelendi. Aynı anda çok nesne kırılınca bazı nesnelerin parçaları iki adıma bölünüp havada asılı kalıyordu; nesne bölünmeden doğacak biçimde düzeltildi, adım sınırı 32'den 64'e çıkarıldı, test eklendi. Temiz kopya testi sırada.
+
+## 2026-12-29 21:35
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Kota yüzünden dört ajan yarım kaldı (Opus-1 F2d, Sonnet-2 F3b-1, Carbon-1 F7, Carbon-2 F2b). Claude kotası açıldı; Opus-1 ve Sonnet-2 sürdürüldü. Gemini yaklaşık 00:40'ta açılacak. Neon yerine Astra-1'e F5b fiziğin bağımsız testi verildi (model değişikliği: Neon kotası dolu).
+
+## 2026-12-29 21:50
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: NPC ve F8b kırılma temiz kopyada GEÇTİ (testler, clippy, fmt) ve commit edildi. NPC'nin önceki clippy hatası eski derleme kalıntısıydı; dosya tarihleri yenilenince kod değişmeden geçti. Kırılma ölçümü (yük 13): sınır 32 ile 0,30-0,31 ms, 64 ile 0,32 ms ortalama; 64 seçildi.
