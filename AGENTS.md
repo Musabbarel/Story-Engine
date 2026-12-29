@@ -49,8 +49,11 @@ No other commands exist. `check`, `new`, `run` with a window and the like are pl
     engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
+    engine/src/physics/         shapes, raycast, sweep, overlap, character  docs/ai/physics.md
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|physics)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
+    engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
     pack/                       glTF -> package library (no CLI yet)  docs/ai/assets.md
@@ -99,9 +102,13 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
+- `docs/ai/physics.md`: shapes, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. No rigid bodies yet.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
+- `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
+- `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.
+- `docs/ai/fracture.md`: offline cutting, piece records and anchor connectivity. Run `--example fracture` in angine-pack.
 
 ## Rules
 

@@ -348,7 +348,7 @@ pub fn psnr(a: &[u8], b: &[u8], channels: usize) -> f64 {
 
 /// Encodes every used image once per role and writes the materials.
 pub fn build(model: &Model, out: &mut Package, report: &mut Report) {
-    let (textures, materials) = (plan(model, report), &model.materials);
+    let textures = plan(model, report);
     let mut ids = Vec::new();
     for t in &textures {
         let image = &model.images[t.image];
@@ -400,9 +400,14 @@ pub fn build(model: &Model, out: &mut Package, report: &mut Report) {
             srgb: u32::from(t.role != Role::Normal),
         });
     }
+    materials(model, out, &ids);
+}
+
+/// Keep material slots stable even when check skips texture encoding.
+pub(crate) fn materials(model: &Model, out: &mut Package, ids: &[((usize, Role), u32)]) {
     let id =
         |image: Option<usize>, role| image.and_then(|i| ids.iter().find(|x| x.0 == (i, role))).map_or(NONE, |x| x.1);
-    for m in materials {
+    for m in &model.materials {
         let name = out.intern(&m.name);
         out.materials.push(MaterialRec {
             name,

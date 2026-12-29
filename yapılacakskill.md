@@ -201,6 +201,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F5a | Çarpışma kodu 5200 satıra çıkmıştı | Her şekil çifti için ayrı kod yazılmış | Tek genel dışbükey yöntem, yalnızca ışın-üçgen özel | 5200 satırdan 1676'ya; hız benzer veya daha iyi | Çok özel durum yerine tek genel yöntemi ölçerek dene |
+| F2-F5 | Testlerde sürücü çöktü, motor hatası sanıldı | Temiz kopya ve canlı klasör aynı `CARGO_TARGET_DIR`'i paylaştı, yarım shader karıştı | Her kopyaya ayrı derleme klasörü | ayrı klasörde 60 tekrar hatasız | Çökmede önce derlenen dosyaların aynı kaynaktan geldiğini doğrula |
+| F9 | Çökme testi hatayı yakalamıyordu | Süreç hep aynı anlarda öldürülüyordu | Geniş ve rastgele zaman aralığı | 300 öldürme, 300 açılan kayıt | Kayıt güvenliğini süreci öldürerek sına |
 | F6b | Klip sonunda olay bazen kaçıyor veya iki kez geliyordu | Ondalık zaman toplanınca kayıyor | Oynatma saatini tam sayı tut | 100.000 rastgele adımda hatasız | Uzun süre toplanan zamanı ondalık tutma |
 | F3a | Paket yükleme yavaştı | Sağlama toplamı bayt bayt hesaplanıyordu | 8 baytlık adımlarla hesapla | 32-36 ms, sonra 10-12 ms | Yüklemede her baytı gezen döngüyü ölç |
 | F3a | Bozuk model dosyası okuyucuyu çökertebiliyordu | Hazır kütüphane tipleri doğru varsayıyor | Tip ve sınırı önce denetle, rastgele bozulmuş dosyayla sına | 120.000 denemede çökme yok | Dışarıdan gelen dosyaya güvenme |

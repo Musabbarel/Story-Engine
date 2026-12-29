@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::error::{self, AngineError};
 
@@ -29,7 +29,7 @@ const DEFAULT_DEADZONE: f32 = 0.15;
 macro_rules! names {
     ($(#[$m:meta])* $name:ident { $($v:ident),* $(,)? } count $count:ident) => {
         $(#[$m])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum $name { $($v),* }
         pub const $count: usize = [$($name::$v),*].len();
     };
@@ -62,7 +62,7 @@ names!(
 );
 
 /// A button-like source usable for an action.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Button {
     Key(Key),
     Mouse(MouseButton),
@@ -91,7 +91,7 @@ fn one() -> f32 {
 }
 
 /// One contribution to an axis.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AxisBinding {
     /// -1 while `neg` is held, +1 while `pos` is held.
     Keys { neg: Key, pos: Key },
@@ -113,7 +113,7 @@ pub enum AxisBinding {
 }
 
 /// The RON file schema.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputConfig {
     #[serde(default)]

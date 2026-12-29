@@ -33,7 +33,7 @@ In Blender: object or material custom properties, exported with "Custom Properti
 | `break_anchor`, `break_event` | node | bool or name, name | stored |
 | `skeleton` | skinned node | `humanoid` | bone names are checked |
 
-Other names give warning E0709 with the closest known name. Fracturing itself is not built.
+Other names give warning E0709 with the closest known name. See [offline fracture](fracture.md) for defaults, break_grain and package records.
 
 Colliders take their size from the mesh bounds; a node without a mesh counts as a 2 m cube
 before scaling. `capsule` stands along Y. `hull` needs 4..=32 distinct points.
@@ -73,10 +73,10 @@ because `create_texture_array` takes no BC data yet.
 
 ## Package file
 
-Little endian. 32-byte header (`ANGPAK01`, version 1, section count, file length, table CRC),
-18 entries of (CRC32, count, offset, length), then the sections on 64-byte boundaries:
+Little endian. 32-byte header (`ANGPAK01`, version 2, section count, file length, table CRC),
+20 entries of (CRC32, count, offset, length), then the sections on 64-byte boundaries:
 names, vertices, skin vertices, indices, meshes, textures, texture data, materials, nodes,
-instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats.
+instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats, pieces, hull points.
 
 `Package` mirrors them field by field. `vertices`, `skin_vertices`, `indices` and `texture_data`
 are GPU-ready bytes; `mesh_vertices(m)` and `mesh_indices(m)` give one mesh for
@@ -119,4 +119,4 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 ## Not built
 
 CLI commands, tangents, morph targets, sparse accessors, displacement, scattering, lightmaps,
-fracture, streaming thread, GPU upload of BC data.
+streaming thread, GPU upload of BC data.

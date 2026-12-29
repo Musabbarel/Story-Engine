@@ -19,6 +19,7 @@ pub use load::{Space, StoryErrors};
 pub use play::{Command, play};
 pub use run::{ChoiceView, Input, Story, StoryEvent};
 pub use save::{SAVE_VERSION, SaveState};
+pub use subtitle::wrap as wrap_subtitle;
 
 impl Story {
     /// Loads `dir/*.ron` and `dir/lang/<code>.ron`. Reports every problem at once.

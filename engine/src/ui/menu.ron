@@ -1,0 +1,8 @@
+(actions: {
+    "up": [Key(ArrowUp), Pad(DPadUp)],
+    "down": [Key(ArrowDown), Pad(DPadDown)],
+    "left": [Key(ArrowLeft), Pad(DPadLeft)],
+    "right": [Key(ArrowRight), Pad(DPadRight)],
+    "accept": [Key(Enter), Pad(South)],
+    "click": [Mouse(Left)],
+})

@@ -192,3 +192,41 @@ pub fn pattern(w: u32, h: u32, seed: u64) -> Vec<u8> {
         })
         .collect()
 }
+
+/// Extrude a CCW polygon star-shaped about the origin.
+pub fn prism(ring: &[[f32; 2]], depth: f32) -> (Vec<[f32; 3]>, Vec<u32>) {
+    let n = ring.len() as u32;
+    let mut p = Vec::new();
+    for z in [-depth / 2., depth / 2.] {
+        p.extend(ring.iter().map(|&[x, y]| [x, y, z]));
+    }
+    p.extend([[0., 0., -depth / 2.], [0., 0., depth / 2.]]);
+    let mut idx = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        idx.extend([2 * n, j, i, 2 * n + 1, i + n, j + n, i, j, j + n, i, j + n, i + n]);
+    }
+    (p, idx)
+}
+
+pub fn box_mesh(g: &mut Glb, size: [f32; 3], mat: Option<usize>) -> usize {
+    let mut p = Vec::new();
+    let mut uv = Vec::new();
+    let mut idx = Vec::new();
+    for k in 0..3 {
+        for sign in [-1., 1.] {
+            let start = p.len() as u32;
+            for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+                let mut v = [0.; 3];
+                v[k] = sign;
+                v[(k + 1) % 3] = x * sign;
+                v[(k + 2) % 3] = y;
+                p.push(std::array::from_fn(|i| v[i] * size[i] * 0.5));
+                uv.push([(1. + x) * 0.5, (1. - y) * 0.5]);
+            }
+            idx.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
+        }
+    }
+    let prim = g.prim(&p, &uv, &idx, mat);
+    g.mesh("box", vec![prim])
+}

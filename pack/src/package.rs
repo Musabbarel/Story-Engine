@@ -15,7 +15,7 @@ use angine_engine::core::error::{self, AngineError};
 use angine_engine::render::Vertex;
 
 pub const MAGIC: [u8; 8] = *b"ANGPAK01";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const ALIGN: usize = 64;
 /// Largest package that is written or read.
 pub const MAX_FILE: usize = 512 << 20;
@@ -25,7 +25,7 @@ pub const NONE: u32 = u32::MAX;
 
 const HEADER: usize = 32;
 const ENTRY: usize = 24;
-const SECTIONS: usize = 18;
+pub const SECTIONS: usize = 20;
 const SECTION: [&str; SECTIONS] = [
     "names",
     "vertices",
@@ -45,6 +45,8 @@ const SECTION: [&str; SECTIONS] = [
     "skins",
     "clips",
     "anim",
+    "pieces",
+    "hulls",
 ];
 
 trait Word: Sized {
@@ -134,7 +136,12 @@ records! {
     /// `kind`: 0 trigger (world box), 1 spawn (min = max = position).
     VolumeRec { name: u32, node: u32, kind: u32, min: [f32; 3], max: [f32; 3] }
     /// `material`: 0 unset, 1 glass, 2 wood, 3 concrete, 4 brick, 5 ceramic. `event` is a name or NONE.
-    BreakRec { node: u32, material: u32, threshold: f32, pieces: u32, anchor: u32, event: u32 }
+    BreakRec { node: u32, material: u32, threshold: f32, pieces: u32, anchor: u32, event: u32,
+        first_piece: u32, inside: u32 }
+    /// Coordinates in metres in the orthonormal node frame. Inertia is column major about center.
+    PieceRec { first_mesh:u32, mesh_count:u32, first_hull:u32,hull_count:u32,
+        center:[f32;3], volume:f32, mass:f32, inertia:[f32;9], radius:f32, hull_error:f32,
+        neighbours:u32, particle_only:u32 }
     /// One joint of a skin; joints of one skin are consecutive. Vertex joint ids count from
     /// the skin's first entry.
     JointRec { skin: u32, node: u32, inverse_bind: [f32; 16] }
@@ -167,6 +174,8 @@ pub struct Package {
     pub channels: Vec<ChannelRec>,
     /// Key times and values of all channels.
     pub anim: Vec<f32>,
+    pub pieces: Vec<PieceRec>,
+    pub hulls: Vec<[f32; 3]>,
 }
 
 /// IEEE CRC-32, eight bytes at a time.
@@ -226,6 +235,22 @@ fn read_words<T: Word>(data: &[u8], count: usize, section: &str) -> Result<Vec<T
 /// Bytes of one mip of a BC texture.
 pub fn mip_bytes(format: u32, width: u32, height: u32) -> u64 {
     u64::from(width.div_ceil(4)) * u64::from(height.div_ceil(4)) * if format == 1 { 8 } else { 16 }
+}
+
+impl PieceRec {
+    pub(crate) fn valid_physics(&self) -> bool {
+        let m = glam::DMat3::from_cols_array(&self.inertia.map(f64::from));
+        self.finite()
+            && self.volume > 0.
+            && self.mass > 0.
+            && self.radius > 0.
+            && self.hull_error >= 0.
+            && self.particle_only == u32::from(self.radius < 0.03)
+            && m == m.transpose()
+            && m.x_axis.x > 0.
+            && m.x_axis.x * m.y_axis.y > m.x_axis.y.powi(2)
+            && m.determinant() > 0.
+    }
 }
 
 impl Package {
@@ -297,6 +322,8 @@ impl Package {
             (skins, words(&self.joints).1),
             (clips, words(&self.channels).1),
             words(&self.anim),
+            words(&self.pieces),
+            words(&self.hulls),
         ];
         let mut out = vec![0; (HEADER + SECTIONS * ENTRY).next_multiple_of(ALIGN)];
         let mut table = Vec::with_capacity(SECTIONS * ENTRY);
@@ -431,6 +458,8 @@ impl Package {
             joints: grouped(&data, 15)?,
             channels: grouped(&data, 16)?,
             anim: table_of(&data, 17)?,
+            pieces: table_of(&data, 18)?,
+            hulls: table_of(&data, 19)?,
         };
         if p.joints.last().map_or(0, |j| u64::from(j.skin) + 1) != data[15].0 as u64
             || p.channels.last().map_or(0, |c| u64::from(c.clip) + 1) != data[16].0 as u64
@@ -542,9 +571,50 @@ impl Package {
         for (i, v) in self.volumes.iter().enumerate() {
             check(name(v.name) && node(v.node) && v.kind <= 1, "volumes", i)?;
         }
+        let (mut piece, mut hull) = (0, 0);
+        let mut mesh = self.pieces.first().map_or(self.meshes.len(), |p| p.first_mesh as usize);
         for (i, b) in self.breakables.iter().enumerate() {
-            check(node(b.node) && b.material <= 5 && opt(b.event, self.names.len()), "breakables", i)?;
+            check(
+                node(b.node)
+                    && b.material <= 5
+                    && opt(b.event, self.names.len())
+                    && b.threshold >= 0.
+                    && (b.inside as usize) < self.materials.len()
+                    && (2..=32).contains(&b.pieces)
+                    && b.first_piece as usize == piece
+                    && within(b.first_piece, b.pieces, self.pieces.len()),
+                "breakables",
+                i,
+            )?;
+            let mask = u32::MAX >> (32 - b.pieces);
+            check(b.anchor & !mask == 0, "anchors", i)?;
+            let group = &self.pieces[piece..piece + b.pieces as usize];
+            let mut triangles = 0u64;
+            for (j, p) in group.iter().enumerate() {
+                check(
+                    p.valid_physics()
+                        && p.neighbours & (!mask | 1 << j) == 0
+                        && group.iter().enumerate().all(|(k, q)| p.neighbours >> k & 1 == q.neighbours >> j & 1)
+                        && (4..=32).contains(&p.hull_count)
+                        && p.first_hull as usize == hull
+                        && within(p.first_hull, p.hull_count, self.hulls.len())
+                        && (1..=3).contains(&p.mesh_count)
+                        && p.first_mesh as usize == mesh
+                        && within(p.first_mesh, p.mesh_count, self.meshes.len()),
+                    "pieces",
+                    piece,
+                )?;
+                for m in &self.meshes[mesh..mesh + p.mesh_count as usize] {
+                    check(m.skin == NONE && m.index_count >= 3, "piece meshes", mesh)?;
+                    triangles += u64::from(m.index_count / 3);
+                }
+                mesh += p.mesh_count as usize;
+                hull += p.hull_count as usize;
+                piece += 1;
+            }
+            check(triangles <= crate::fracture::MAX_TRIANGLES as u64, "piece triangles", i)?;
         }
+        check(piece == self.pieces.len() && hull == self.hulls.len() && mesh == self.meshes.len(), "pieces", piece)?;
         let mut clip = 0;
         for (i, c) in self.channels.iter().enumerate() {
             check(c.clip == clip || c.clip == clip + 1 && i > 0, "clips", i)?;

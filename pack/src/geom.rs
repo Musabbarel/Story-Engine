@@ -120,7 +120,8 @@ fn vertex_bytes(v: &Vertex, skin: [u8; 8]) -> [u8; 32] {
     b
 }
 
-fn half(bits: u16) -> f32 {
+/// Decode one finite binary16 UV component.
+pub fn half(bits: u16) -> f32 {
     let (sign, exp, mant) =
         (if bits & 0x8000 == 0 { 1.0 } else { -1.0 }, i32::from(bits >> 10 & 31), f32::from(bits & 1023));
     sign * if exp == 0 { mant * 2f32.powi(-24) } else { (1.0 + mant / 1024.0) * 2f32.powi(exp - 15) }
@@ -145,7 +146,7 @@ fn skin_bytes(joints: [u16; 4], weights: [f32; 4]) -> Option<[u8; 8]> {
 }
 
 /// Normals from the triangles, area weighted, for files without them.
-fn smooth_normals(p: &Prim) -> Vec<[f32; 3]> {
+pub(crate) fn smooth_normals(p: &Prim) -> Vec<[f32; 3]> {
     let mut sum = vec![Vec3::ZERO; p.positions.len()];
     for t in p.indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(p.positions[i as usize]));
@@ -275,7 +276,7 @@ fn finish(mut b: Builder, name: &str, material: u32, skin: u32, out: &mut Packag
     out.meshes.len() as u32 - 1
 }
 
-fn bounds(model: &Model, mesh: Option<usize>) -> (Vec3, Vec3) {
+pub(crate) fn bounds(model: &Model, mesh: Option<usize>) -> (Vec3, Vec3) {
     let points = mesh.into_iter().flat_map(|m| model.meshes[m].prims.iter().flat_map(|p| p.positions.iter().copied()));
     let (min, max) = points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(p.into()), b.max(p.into())));
     // An object without a mesh is Blender's cube empty: 2 m before scaling.
@@ -455,6 +456,8 @@ pub fn build(model: &Model, out: &mut Package, report: &mut Report) {
                     e.get("break_anchor").is_some_and(|v| v.is_string() || checks::boolean(v) == Some(true)),
                 ),
                 event,
+                first_piece: 0,
+                inside: NONE,
             });
         }
     }
@@ -483,4 +486,23 @@ pub fn build(model: &Model, out: &mut Package, report: &mut Report) {
         }
         clip += 1;
     }
+}
+
+pub(crate) fn piece_mesh(
+    vertices: impl Iterator<Item = Vertex>,
+    name: &str,
+    material: u32,
+    out: &mut Package,
+    report: &mut Report,
+) {
+    let mut b = Builder::default();
+    for v in vertices {
+        let bytes = vertex_bytes(&v, [0; 8]);
+        let id = *b.lookup.entry(bytes).or_insert_with(|| {
+            b.vertices.push(bytes);
+            b.vertices.len() as u32 - 1
+        });
+        b.indices.push(id);
+    }
+    finish(b, name, material, NONE, out, report);
 }

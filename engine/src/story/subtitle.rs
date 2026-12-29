@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 /// Wraps `text` into byte ranges of at most `width` characters. `\n` forces a break, a word
 /// longer than a line is cut.
 pub fn wrap(text: &str, width: usize, out: &mut Vec<Range<usize>>) {
+    let width = width.max(1);
     out.clear();
     let mut offset = 0;
     for para in text.split('\n') {

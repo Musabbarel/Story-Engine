@@ -2,7 +2,7 @@ mod common;
 
 use std::path::PathBuf;
 
-use angine_pack::package::{MAGIC, NONE, crc32};
+use angine_pack::package::{MAGIC, NONE, SECTIONS, crc32};
 use angine_pack::{Package, Report, build, check, pack, tex};
 use common::{Glb, Rng, pattern};
 use serde_json::{Value, json};
@@ -42,7 +42,8 @@ fn town() -> Glb {
     g.materials[wall]["normalTexture"] = json!({"index": brick});
     let house = g.grid("house", 8, Some(wall));
     let bush = g.grid("bush", 2, Some(leaves));
-    let crate_mesh = g.grid("crate", 1, Some(wall));
+    let floor = g.grid("floor", 1, Some(wall));
+    let crate_mesh = common::box_mesh(&mut g, [1.; 3], Some(wall));
     // Two static houses merge into one mesh of the zone; bushes share one mesh.
     for x in 0..2 {
         g.node(json!({"name": format!("house{x}"), "mesh": if x == 0 { house } else { g.meshes.len() }, "translation": [x * 3, 0, 0],
@@ -58,7 +59,7 @@ fn town() -> Glb {
     );
     g.node(json!({"name": "gate_zone", "translation": [5, 0, 0], "extras": {"trigger": "at_gate"}}));
     g.node(json!({"name": "start", "translation": [1, 2, 3], "extras": {"spawn": "player"}}));
-    g.node(json!({"name": "floor", "mesh": crate_mesh, "extras": {"collider": "mesh"}}));
+    g.node(json!({"name": "floor", "mesh": floor, "extras": {"collider": "mesh"}}));
     g
 }
 
@@ -133,7 +134,7 @@ fn round_trip_keeps_every_record() {
     // 8x8 quads written as 256 loose vertices share 81.
     assert_eq!(loaded.meshes[merged[0].mesh as usize].vertex_count, 162);
     assert_eq!(loaded.colliders.len(), 2);
-    assert_eq!((loaded.colliders[0].kind, loaded.colliders[0].size), (0, [0.5, 0.5, 0.0]));
+    assert_eq!((loaded.colliders[0].kind, loaded.colliders[0].size), (0, [0.5, 0.5, 0.5]));
     assert_eq!((loaded.colliders[1].kind, loaded.colliders[1].point_count, loaded.colliders[1].index_count), (4, 4, 6));
     let b = &loaded.breakables[0];
     assert_eq!((b.material, b.pieces, b.threshold, loaded.name(b.event)), (2, 12, 3.5, "crate_broken"));
@@ -334,7 +335,7 @@ fn unknown_extras_warn_with_the_closest_name() {
 
 /// Recomputes the checksums so a mutation reaches the structural checks.
 fn reseal(b: &mut [u8]) {
-    for i in 0..18 {
+    for i in 0..SECTIONS {
         let e = 32 + i * 24;
         let word = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
         let (off, len) = (word(e + 8) as usize, word(e + 16) as usize);
@@ -343,7 +344,7 @@ fn reseal(b: &mut [u8]) {
             b[e..e + 4].copy_from_slice(&crc.to_le_bytes());
         }
     }
-    let crc = crc32(&b[32..32 + 18 * 24]);
+    let crc = crc32(&b[32..32 + SECTIONS * 24]);
     b[24..28].copy_from_slice(&crc.to_le_bytes());
 }
 
@@ -373,7 +374,7 @@ fn corrupt_packages_give_coded_errors_never_a_panic() {
             }
         }
         // Two thirds keep valid checksums.
-        if n % 3 != 0 && b.len() >= 32 + 18 * 24 {
+        if n % 3 != 0 && b.len() >= 32 + SECTIONS * 24 {
             reseal(&mut b);
         }
         match Package::from_bytes(&b) {
@@ -383,6 +384,12 @@ fn corrupt_packages_give_coded_errors_never_a_panic() {
                 for m in &p.meshes {
                     let v = p.mesh_vertices(m);
                     assert!(p.mesh_indices(m).iter().all(|&i| (i as usize) < v.len()));
+                }
+                for b in &p.breakables {
+                    for piece in &p.pieces[b.first_piece as usize..][..b.pieces as usize] {
+                        assert!(!p.hulls[piece.first_hull as usize..][..piece.hull_count as usize].is_empty());
+                        assert!(!p.meshes[piece.first_mesh as usize..][..piece.mesh_count as usize].is_empty());
+                    }
                 }
                 for t in &p.textures {
                     let data = &p.texture_data[t.offset as usize..][..t.len as usize];

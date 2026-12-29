@@ -7,8 +7,9 @@ use crate::Report;
 use crate::source::{Model, Node};
 
 /// Extras the packer understands.
-pub const EXTRAS: [&str; 15] = [
+pub const EXTRAS: [&str; 16] = [
     "breakable",
+    "break_grain",
     "break_material",
     "break_threshold",
     "break_pieces",
@@ -114,9 +115,10 @@ fn check_extras(object: &str, e: &Map<String, Value>, report: &mut Report) {
         let one_of = |list: &[&str]| v.as_str().is_some_and(|s| list.contains(&s));
         let (ok, want) = match key.as_str() {
             "breakable" | "light_static" | "detail_texture" => (boolean(v).is_some(), "true or false".into()),
+            "break_grain" => (one_of(&["x", "y", "z"]), "x, y or z".into()),
             "break_anchor" => (boolean(v).is_some() || v.is_string(), "true, false or a name".into()),
             "break_material" => (one_of(&BREAK_MATERIALS), format!("one of {BREAK_MATERIALS:?}")),
-            "break_threshold" => (v.as_f64().is_some_and(|x| x >= 0.0), "a number >= 0".into()),
+            "break_threshold" => (v.as_f64().is_some_and(|x| x >= 0.0 && x <= f32::MAX as f64), "a number >= 0".into()),
             "break_pieces" => (v.as_u64().is_some_and(|x| (2..=32).contains(&x)), "2..=32".into()),
             "break_event" | "zone" => (v.is_string(), "a name".into()),
             "collider" => (one_of(&COLLIDERS), format!("one of {COLLIDERS:?}")),

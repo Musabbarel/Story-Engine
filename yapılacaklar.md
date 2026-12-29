@@ -441,13 +441,14 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F5 Fizik
 
-- [ ] Statik BVH, ışın ve şekil sorguları. (Carbon)
-- [ ] Kapsül karakter: yürüme, basamak, eğim, duvarda kayma. (Carbon)
+- [x] Statik BVH, ışın ve şekil sorguları. (Carbon)
+- [x] Kapsül karakter: yürüme, basamak, eğim, duvarda kayma. (Carbon)
 - [ ] Rigid body: kutu, küre, kapsül, hull; temas, sürtünme, uyku. (Carbon)
 - [ ] Menteşe eklemi: kapı, bagaj. (Carbon)
 - [ ] Mermi havuzu: ışınla ilerleme, isabet olayı. (Sonnet)
 - [ ] Rapier ile aynı sahnede doğruluk ve süre karşılaştırması. (Neon)
 - Kabul: 128 uyanık cisim ≤ 1 ms, 10'lu kutu yığını 60 s devrilmez, mermi ince duvardan geçmez.
+- F5a (2026-12-29): GEÇTİ. 110.000 ışın ve 22.000 süpürme kaba kuvvetle aynı. 100k üçgende ışın ortalama 4,8 µs, karakter adımı 27 µs (yük 4). F5b cisimler sürüyor.
 
 ### F6 Karakter ve hikaye
 
@@ -475,19 +476,21 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F8 Parçalama
 
-- [ ] `pack` içinde Voronoi kesme, iç yüzey dokusu, hull, komşuluk maskesi. (Carbon)
+- [x] `pack` içinde Voronoi kesme, iç yüzey dokusu, hull, komşuluk maskesi. (Carbon)
 - [ ] Çalışırken değiştirme, kopma, bağlılık taraması, parça havuzu. (Carbon)
 - [ ] 4 malzeme deseni, toz ve ses olayı. (Sonnet)
 - [ ] Aynı karede 8 nesne kırma testi. (Neon)
 - Kabul: test sahnesinde kare ≤ 16,67 ms, ayırma 0, kapalı mesh hacmi ile parça hacmi farkı ≤ %1.
+- F8a (2026-12-29): GEÇTİ. Hacim farkı en fazla %0,00000013. Kesme 6-55 ms, yalnızca paketlemede.
 
 ### F9 Ses, kayıt, menü
 
 - [x] 32 kanallı mikser, 3B ses, iç/dış filtre, akış. (Sonnet)
-- [ ] Kontrol noktası kaydı: bayraklar, konum, envanter. Geçici dosyaya yazıp yeniden adlandırma. (Sonnet)
-- [ ] Menü: ses, fare, dil, altyazı boyutu, dither, pencere. (Sonnet)
+- [x] Kontrol noktası kaydı: bayraklar, konum, envanter. Geçici dosyaya yazıp yeniden adlandırma. (Sonnet)
+- [~] Menü: ses, fare, dil, altyazı boyutu, dither, pencere. (Sonnet)
 - Kabul: kayıt sırasında süreç öldürülünce eski kayıt açılır.
 - Ses (2026-12-29): GEÇTİ. 32 adet 3B ses bir çekirdeğin %0,6'sı; perde değişimiyle %1,8; hepsi duvar arkası filtreliyse %2,4 (hedef %2, uç durum, kabul edildi).
+- Kayıt (2026-12-29): GEÇTİ. 300 kez öldürülen yazma sürecinde 300 açılabilir kayıt. Arayüz verisi hazır, GPU çizimi ve ayarları motora uygulama kaldı.
 
 ### F10 AI katmanı ve örnek oyun
 

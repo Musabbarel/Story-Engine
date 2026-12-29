@@ -7,11 +7,11 @@
   - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses GEÇTİ, boşta (bağlamı çok dolu, yeni iş verme)
   - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
   - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
-  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + dinamik ışık + gölge
-  - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a fizik (devraldı)
-  - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F3a GEÇTİ; F9 kayıt dosyası ve ayarlar
-  - Astra-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A301edf22-9bed-496d-aaa0-9b6943a6a1f5` (medium), animasyon GEÇTİ, şimdi F6c yazı ve arayüz
-  - Astra-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A894884bf-d31c-476f-9722-8d55350358b8` (medium), F8a Voronoi kesici
+  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + ışık + izlenebilir sahne
+  - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a GEÇTİ; F5b cisimler
+  - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F9b kayıt GEÇTİ; F6d eşya ve silah
+  - Astra-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A301edf22-9bed-496d-aaa0-9b6943a6a1f5` (medium), animasyon ve F6c arayüz GEÇTİ; F2b parçacık
+  - Astra-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A894884bf-d31c-476f-9722-8d55350358b8` (medium), F8a GEÇTİ; F4a ışık pişirici
   - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
 
 ## Konu
@@ -54,3 +54,5 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Gemini kuralı (kullanıcı kararı): aynı anda en fazla 2 Gemini ajanı (Carbon + Neon toplam), hepsi `medium`.
 - Sıradaki bağımsız işler: F3 doku sıkıştırma + glTF okuma, F8 Voronoi kesici (Carbon). Havuzda 2 yer kaldı, biri Astra'ya ayrıldı.
 - Astra kuralı (kullanıcı kararı): kod da yazabilir, `medium`, aynı anda en fazla 2. Bekleyen bağımsız iş varsa boş yere hemen Astra verilir. Sırada: hikaye bağımsız testi, F8 Voronoi kesici, F9 kayıt dosyası.
+- Ortak ajan kuralları: `target/AGENT_RULES.md` (yedeği scratchpad `kurallar.md`). Temiz kopya her zaman ayrı `CARGO_TARGET_DIR` ister.
+- `pack/examples/fracture.rs` yeni render API'sini kullanıyor; F2c ile birlikte commit edilecek (scratchpad `fracture_ornek.rs`).

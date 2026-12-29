@@ -4,6 +4,7 @@
 //! [`Package::save`]. [`check`] and [`pack`] run them for the CLI.
 
 pub mod checks;
+pub mod fracture;
 pub mod geom;
 pub mod package;
 pub mod source;
@@ -34,6 +35,10 @@ pub struct Stats {
     pub max_uv2_error: f32,
     /// (name, format, width, height, PSNR in dB of the top mip)
     pub textures: Vec<(String, &'static str, u32, u32, f64)>,
+    /// Object, pieces, triangles, welded positions, maximum relative hull volume error.
+    pub fractures: Vec<(String, usize, usize, usize, f32)>,
+    /// Total offline fracture time, excluded from deterministic reports.
+    pub fracture_time: std::time::Duration,
     pub package_bytes: usize,
 }
 
@@ -99,7 +104,7 @@ impl Report {
                 "vertices_in": s.vertices_in, "vertices_out": s.vertices_out, "acmr_before": s.acmr_before,
                 "acmr_after": s.acmr_after, "max_normal_error_deg": s.max_normal_error_deg,
                 "max_uv_error": s.max_uv_error, "max_uv2_error": s.max_uv2_error,
-                "textures": textures, "package_bytes": s.package_bytes}
+                "fractures":s.fractures,"textures": textures, "package_bytes": s.package_bytes}
         })
     }
 }
@@ -124,6 +129,9 @@ impl fmt::Display for Report {
         for t in &s.textures {
             writeln!(f, "texture {}  {} {}x{}  psnr {:.1} dB", t.0, t.1, t.2, t.3, t.4)?;
         }
+        for (name, p, t, w, h) in &s.fractures {
+            writeln!(f, "fracture {name}  pieces {p}  triangles {t}  welded {w}  max hull error {:.4}%", h * 100.)?;
+        }
         write!(f, "package {} bytes", s.package_bytes)
     }
 }
@@ -139,6 +147,12 @@ pub fn build(input: &Path, encode_textures: bool) -> (Option<Package>, Report) {
         tex::build(&model, &mut package, &mut report);
     } else {
         tex::check(&model, &mut report);
+        tex::materials(&model, &mut package, &[]);
+    }
+    if report.ok() && !package.breakables.is_empty() {
+        let start = std::time::Instant::now();
+        fracture::build(&model, &mut package, &mut report);
+        report.stats.fracture_time = start.elapsed();
     }
     (report.ok().then_some(package), report)
 }
