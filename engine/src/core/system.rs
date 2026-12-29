@@ -358,6 +358,16 @@ impl<W> Scheduler<W> {
         self.entries.len()
     }
 
+    /// Restore a game whose systems all run once per step. Timing samples start fresh.
+    pub fn restore_every_step(&mut self, steps: u64) -> bool {
+        if steps > i64::MAX as u64 || self.entries.iter().any(|e| !matches!(e.schedule, Schedule::EveryStep)) {
+            return false;
+        }
+        self.step_count = steps;
+        self.reset_timings();
+        true
+    }
+
     pub fn step_count(&self) -> u64 {
         self.step_count
     }

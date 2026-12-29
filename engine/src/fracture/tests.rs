@@ -237,3 +237,24 @@ fn an_object_that_fits_the_limit_is_never_spawned_in_two_ticks() {
     f.break_event(&mut b, "all");
     assert_eq!([0; 4].map(|_| f.step_with_limit(&mut b, 32)), [24, 24, 24, 0]);
 }
+
+#[test]
+fn restore_in_flight_preserves_handles_and_pending_spawns() {
+    let world = StaticWorld::build(&[], &[]);
+    let (mut b, mut f, h) = scene(Material::Wood, 0);
+    f.damage(&mut b, &shot(h, 0.), 0.01);
+    f.step_with_limit(&mut b, 1);
+    let mut impacts = EventQueue::new(16, WhenFull::RecycleOldest);
+    b.step(&world, &mut impacts);
+    let (mut other, mut pieces, _) = scene(Material::Wood, 0);
+    other.restore(&b.save(), &world).unwrap();
+    let json = serde_json::to_string(&f.save_with_bodies(&b)).unwrap();
+    pieces.adopt(&other, &serde_json::from_str(&json).unwrap()).unwrap();
+    for _ in 0..50 {
+        assert_eq!(f.step(&mut b), pieces.step(&mut other));
+        b.step(&world, &mut impacts);
+        other.step(&world, &mut impacts);
+    }
+    assert_eq!(f.save(&b), pieces.save(&other));
+    assert_eq!(serde_json::to_string(&b.save()).unwrap(), serde_json::to_string(&other.save()).unwrap());
+}

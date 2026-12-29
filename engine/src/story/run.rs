@@ -1206,3 +1206,51 @@ impl Story {
         self.hold = 0;
     }
 }
+
+/// Interaction and volume history for uninterrupted simulation, in addition to SaveState.
+#[derive(Serialize, Deserialize)]
+pub struct InteractionSave {
+    player: [f32; 3],
+    dirty: bool,
+    prime: bool,
+    focus: Option<(u16, Option<u16>)>,
+    hold: u32,
+    latch: bool,
+    was_held: bool,
+    inspecting: bool,
+}
+impl Story {
+    pub fn interaction_save(&self) -> InteractionSave {
+        InteractionSave {
+            player: self.player,
+            dirty: self.dirty,
+            prime: self.prime,
+            focus: self.focus,
+            hold: self.hold,
+            latch: self.latch,
+            was_held: self.was_held,
+            inspecting: self.inspecting,
+        }
+    }
+    /// After load, continue with the same input device and player location.
+    pub fn resume_interaction(&mut self, s: &InteractionSave) -> bool {
+        if !s.player.iter().all(|x| x.is_finite())
+            || s.hold >= i32::MAX as u32
+            || s.focus.is_some_and(|(i, line)| {
+                self.p.interactables.get(i as usize).is_none_or(|d| line.is_some() && d.disabled != line)
+            })
+        {
+            return false;
+        }
+        self.player = s.player;
+        self.dirty = s.dirty;
+        self.prime = s.prime;
+        self.focus = s.focus;
+        self.hold = s.hold;
+        self.latch = s.latch;
+        self.was_held = s.was_held;
+        self.inspecting = s.inspecting;
+        self.events.clear();
+        true
+    }
+}

@@ -19,7 +19,7 @@ const OVERLAP: f32 = 1e-3;
 /// Surfaces one bullet can meet in one step.
 const MAX_HITS: u32 = 8;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Projectile {
     pub position: Vec3,
     pub velocity: Vec3,
@@ -35,7 +35,7 @@ pub struct Projectile {
 }
 
 /// Plain data; drawing and physics come later.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Casing {
     pub position: Vec3,
     pub velocity: Vec3,
@@ -44,7 +44,7 @@ pub struct Casing {
 }
 
 /// Where a bullet met static geometry. Plain data.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub point: Vec3,
     pub normal: Vec3,
@@ -61,7 +61,60 @@ pub struct Ballistics {
     rng: Rng,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct BallisticsSave {
+    bullets: crate::core::pool::PoolSave<Projectile>,
+    casings: crate::core::pool::PoolSave<Casing>,
+    marks: crate::core::pool::PoolSave<Mark>,
+    layers: Layers,
+    rng: u64,
+}
 impl Ballistics {
+    pub fn save(&self) -> BallisticsSave {
+        BallisticsSave {
+            bullets: self.bullets.snapshot(),
+            casings: self.casings.snapshot(),
+            marks: self.marks.snapshot(),
+            layers: self.layers,
+            rng: self.rng.state(),
+        }
+    }
+    pub fn restore(&mut self, s: &BallisticsSave) -> Result<(), crate::core::error::AngineError> {
+        use crate::core::error::{AngineError, SAVED_STATE_INVALID};
+        let bad = || {
+            AngineError::new(
+                SAVED_STATE_INVALID,
+                "Ballistics",
+                "pools or motion",
+                "valid projectiles, casings and marks",
+            )
+        };
+        let mut x = Self::new(s.rng);
+        x.layers = s.layers;
+        x.bullets.rebuild(&s.bullets).ok_or_else(bad)?;
+        x.casings.rebuild(&s.casings).ok_or_else(bad)?;
+        x.marks.rebuild(&s.marks).ok_or_else(bad)?;
+        for p in x.bullets.as_slice() {
+            let d = p.shot;
+            if !p.position.is_finite()
+                || !p.velocity.is_finite()
+                || p.age >= d.lifetime
+                || p.pierce > d.penetration
+                || !(0.0..d.range).contains(&p.travelled)
+                || ![d.damage, d.impulse, d.speed, d.gravity, d.drag, d.range, d.ricochet].iter().all(|x| x.is_finite())
+            {
+                return Err(bad());
+            }
+        }
+        if x.casings.as_slice().iter().any(|c| !c.position.is_finite() || !c.velocity.is_finite())
+            || x.marks.as_slice().iter().any(|m| !m.point.is_finite() || !m.normal.is_finite())
+        {
+            return Err(bad());
+        }
+        *self = x;
+        Ok(())
+    }
+
     /// Allocates the three pools. A full pool recycles its oldest entry.
     pub fn new(seed: u64) -> Self {
         Self {

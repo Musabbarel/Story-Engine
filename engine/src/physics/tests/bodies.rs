@@ -722,3 +722,48 @@ fn crouching_shrinks_the_body_others_hit() {
     }
     assert_eq!(ray(&s), None);
 }
+
+#[test]
+fn snapshot_continues_stacks_motor_and_platform() {
+    let mut s = Sim::ground();
+    let stale = s.add(cube(0.3), 100., Pose::at(Vec3::ZERO));
+    s.bodies.despawn(stale);
+    let pile: Vec<_> = (0..4).map(|i| s.add(cube(0.4), 100., Pose::at(v(0., 1. + i as f32 * 0.81, 0.)))).collect();
+    let door = s.add(cube(0.3), 100., Pose::at(v(4., 2., 0.)));
+    let joint = s
+        .bodies
+        .join(
+            door,
+            None,
+            JointDesc::hinge(v(4.3, 2., 0.), Vec3::Y).limits(Radians::from_degrees(-70.), Radians::from_degrees(70.)),
+        )
+        .unwrap();
+    s.bodies.set_motor(joint, 1., 20.);
+    let mut platform = BodyDesc::kinematic(cube(1.), Pose::at(v(-5., 1., 0.)));
+    platform.velocity = Vec3::Z * 0.2;
+    s.bodies.spawn(&platform).unwrap();
+    let mut c = player(&mut s, v(-5., 2., 0.));
+    let state = |s: &Sim, c: &Character| serde_json::to_string(&(s.bodies.save(), c.save())).unwrap();
+    for step in [12, 14, 240] {
+        play(&mut s, &mut c, 0., step);
+        if step == 240 {
+            assert!(s.asleep(pile[0]));
+        }
+        let text = state(&s, &c);
+        let (save, character) = serde_json::from_str(&text).unwrap();
+        let run = |s: &mut Sim, c: &mut Character| {
+            s.bodies.set_motor(joint, -1., 15.);
+            s.bodies.apply_impulse(pile[3], Vec3::X * 4., v(0., 3., 0.));
+            play(s, c, 0., 35);
+            state(s, c)
+        };
+        let expected = run(&mut s, &mut c);
+        assert!(s.bodies.restore(&save, &StaticWorld::build(&[], &[])).is_err());
+        assert_eq!(expected, state(&s, &c));
+        s.bodies.restore(&save, &s.world).unwrap();
+        c.restore(&character, &mut s.bodies).unwrap();
+        assert!(s.bodies.get(stale).is_none());
+        assert_eq!(text, state(&s, &c));
+        assert_eq!(expected, run(&mut s, &mut c));
+    }
+}

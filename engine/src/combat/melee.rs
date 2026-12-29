@@ -27,7 +27,32 @@ pub struct Melee {
     count: usize,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct MeleeSave {
+    previous: Option<(Vec3, Vec3)>,
+    hit: Vec<ObjectId>,
+    layers: Layers,
+}
 impl Melee {
+    pub fn save(&self) -> MeleeSave {
+        MeleeSave { previous: self.previous, hit: self.hit[..self.count].to_vec(), layers: self.layers }
+    }
+    pub fn restore(&mut self, s: &MeleeSave) -> Result<(), AngineError> {
+        if s.hit.len() > MAX_TARGETS || s.previous.is_some_and(|(a, b)| !a.is_finite() || !b.is_finite()) {
+            return Err(AngineError::new(
+                crate::core::error::SAVED_STATE_INVALID,
+                "Melee",
+                "hit, previous",
+                "valid swing",
+            ));
+        }
+        self.previous = s.previous;
+        self.layers = s.layers;
+        self.count = s.hit.len();
+        self.hit[..self.count].copy_from_slice(&s.hit);
+        Ok(())
+    }
+
     /// Allocates the blade shape; build it while loading.
     pub fn new(def: MeleeDef) -> Result<Self, AngineError> {
         let length = Vec3::from(def.base).distance(Vec3::from(def.tip));

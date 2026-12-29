@@ -27,6 +27,8 @@ pub enum WhenFull {
 const NIL: u32 = u32::MAX;
 
 /// Typed handle. Handles of different pools (different `T`) do not mix.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound = "")]
 pub struct Handle<T> {
     index: u32,
     generation: u32,
@@ -281,6 +283,90 @@ impl<T> Pool<T> {
     fn set_generation_for_test(&mut self, h: Handle<T>, generation: u32) -> Handle<T> {
         self.slots[h.index as usize].generation = generation;
         Handle { generation, ..h }
+    }
+}
+
+/// Store orders, never accept linked-list pointers from disk.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct PoolSave<T> {
+    generations: Vec<u32>,
+    dense: Vec<u32>,
+    age: Vec<u32>,
+    free: Vec<u32>,
+    items: Vec<T>,
+}
+
+impl<T: Clone> Pool<T> {
+    /// Every removal advances the generation or retires its slot.
+    pub(crate) fn spawn_count(&self) -> u64 {
+        self.slots.iter().map(|s| u64::from(s.generation)).sum::<u64>() + self.len() as u64 + self.stats.retired as u64
+    }
+
+    pub(crate) fn snapshot(&self) -> PoolSave<T> {
+        let chain = |mut slot| {
+            let mut list = Vec::new();
+            while slot != NIL {
+                list.push(slot);
+                slot = self.slots[slot as usize].next;
+            }
+            list
+        };
+        PoolSave {
+            generations: self.slots.iter().map(|s| s.generation).collect(),
+            dense: self.dense_to_slot.clone(),
+            age: chain(self.oldest),
+            free: chain(self.free_head),
+            items: self.items.clone(),
+        }
+    }
+
+    pub(crate) fn rebuild(&mut self, s: &PoolSave<T>) -> Option<()> {
+        let n = self.slots.len();
+        if s.generations.len() != n
+            || s.items.len() > n
+            || s.items.len() != s.dense.len()
+            || s.age.len() != s.dense.len()
+            || s.free.len() > n
+        {
+            return None;
+        }
+        let mut seen = vec![false; n];
+        for (slot, &generation) in self.slots.iter_mut().zip(&s.generations) {
+            slot.generation = generation;
+        }
+        for (i, &id) in s.dense.iter().enumerate() {
+            let slot = self.slots.get_mut(id as usize)?;
+            if slot.live {
+                return None;
+            }
+            slot.live = true;
+            slot.dense = i as u32;
+        }
+        for (live, list) in [(true, &s.age), (false, &s.free)] {
+            for (i, &id) in list.iter().enumerate() {
+                let slot = self.slots.get_mut(id as usize)?;
+                if slot.live != live || std::mem::replace(&mut seen[id as usize], true) {
+                    return None;
+                }
+                slot.prev = if i == 0 { NIL } else { list[i - 1] };
+                slot.next = list.get(i + 1).copied().unwrap_or(NIL);
+            }
+        }
+        for (used, slot) in seen.into_iter().zip(&self.slots) {
+            if !used {
+                if slot.generation != NIL || slot.live {
+                    return None;
+                }
+                self.stats.retired += 1;
+            }
+        }
+        self.oldest = s.age.first().copied().unwrap_or(NIL);
+        self.newest = s.age.last().copied().unwrap_or(NIL);
+        self.free_head = s.free.first().copied().unwrap_or(NIL);
+        self.dense_to_slot.extend_from_slice(&s.dense);
+        self.items.extend_from_slice(&s.items);
+        self.stats.peak = self.items.len();
+        Some(())
     }
 }
 

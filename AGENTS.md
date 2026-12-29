@@ -128,7 +128,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
-- `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases.
+- `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. Run `--example bodies_save` for checkpoints.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 - `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.

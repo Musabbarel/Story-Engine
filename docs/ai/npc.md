@@ -165,6 +165,11 @@ until the NPC is there.
 
 ## Saves
 
+For a complete physics checkpoint use `npcs.save_with_bodies()` and save `bodies.save()`
+separately. After rebuilding and binding NPCs, restore Bodies first. Then
+`npcs.adopt(&saved, &bodies)?` restores characters, handles, animation and arrival state
+without spawning bodies. Drain events before saving.
+
 `NpcsSave` holds the step counter, point names, closed links and dialogue depth; per NPC its name,
 position, health, velocity, whether it is in the air, ground speed and state machine (state, return
 state, talk partner, heading, route progress and wait, path, given-up links, stuck, ghost, attack and

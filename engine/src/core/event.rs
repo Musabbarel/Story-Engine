@@ -149,6 +149,11 @@ impl<T> EventQueue<T> {
         self.cursors.len()
     }
 
+    /// Pending events in drain order, without moving subscriber cursors.
+    pub fn pending_events(&self) -> impl Iterator<Item = &T> {
+        (self.len - self.len()..self.len).filter_map(|i| self.slots[(self.head + i) % self.slots.len()].as_ref())
+    }
+
     /// Number of unretired events currently buffered.
     pub fn len(&self) -> usize {
         (self.next_seq - self.effective_first_seq()) as usize

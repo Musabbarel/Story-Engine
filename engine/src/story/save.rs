@@ -239,6 +239,16 @@ impl Story {
                 format!("version {SAVE_VERSION}"),
             )]));
         }
+        if s.now > i64::MAX as u64
+            || s.triggers.iter().any(|t| t.cooldown > i64::MAX as u64 || t.timer.is_some_and(|d| d > i64::MAX as u64))
+        {
+            return Err(StoryErrors(vec![AngineError::new(
+                error::STORY_SAVE_MISMATCH,
+                "save",
+                "now, cooldown, timer",
+                "valid step counters",
+            )]));
+        }
         let mut next = Story::new(self.p.clone(), self.warnings.clone());
         next.lang = self.lang;
         next.apply(s)?;

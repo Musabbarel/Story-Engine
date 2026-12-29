@@ -66,7 +66,7 @@ impl JointDesc {
 }
 
 /// A live joint. Opaque: use the `Bodies` methods that take its handle.
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Joint {
     pub(super) a: Handle<Body>,
     pub(super) b: Option<Handle<Body>>,

@@ -1,102 +1,257 @@
-//! Checkpoints: the one place to replace when the simulation can save its state.
-//!
-//! shortcut: a save is the input log since the level started, so loading replays it (bit-identical,
-//! but load time grows with play time). `Character`, `Weapon` and `anim::Player` can save their
-//! state; replace this once `Bodies` can. 30 minutes of play; after that checkpoints are refused.
-
-use std::path::PathBuf;
-
-use angine_engine::core::error::AngineError;
-use angine_engine::core::input::{ActionMap, StepInput};
-use angine_engine::save::SaveStore;
-use angine_engine::story::Story;
+//! Between-step checkpoints. Build and validate a replacement world before swapping it in.
+use crate::{
+    Game,
+    content::{EVENTS, ITEMS},
+    world::{TARGET_STEPS, World},
+};
+use angine_engine::{
+    anim::{AnimEvent, PlayerSave},
+    combat::{BallisticsSave, MeleeSave, WeaponSave},
+    core::{error::AngineError, pool::Handle},
+    fracture::FracturesSave,
+    npc::NpcsBodiesSave,
+    physics::{BodiesSave, Body, CharacterSave},
+    save::SaveStore,
+    story::{InteractionSave, SaveState},
+};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
-
-use crate::Game;
-
+use std::path::PathBuf;
 const SLOT: &str = "auto";
-const LOG_STEPS: usize = 60 * 60 * 30;
 
 #[derive(Serialize, Deserialize)]
+struct ActorSave {
+    player: PlayerSave,
+    action: u16,
+    previous: (Vec3, f32),
+    dead: bool,
+}
+#[derive(Serialize, Deserialize)]
 struct SaveData {
-    actions: Vec<String>,
-    axes: Vec<String>,
-    log: Vec<(u64, u64, u64, [f32; 8])>,
+    steps: u64,
+    checkpoints: u32,
+    bodies: BodiesSave,
+    player: CharacterSave,
+    previous_feet: Vec3,
+    yaw: f32,
+    pitch: f32,
+    walked: f32,
+    door_open: bool,
+    targets: Vec<(u32, u32)>,
+    items: Vec<Option<Handle<Body>>>,
+    owned: [bool; 3],
+    current: Option<usize>,
+    wanted: Option<usize>,
+    carried: Option<usize>,
+    weapons: Vec<WeaponSave>,
+    ballistics: BallisticsSave,
+    melee: MeleeSave,
+    fractures: FracturesSave,
+    npcs: NpcsBodiesSave,
+    actors: Vec<ActorSave>,
+    hands: PlayerSave,
+    markers: Vec<(u32, usize)>,
+    interaction: InteractionSave,
+    prompt: Option<(u16, Option<u16>)>,
+    choices: usize,
 }
-
-pub(crate) struct Saves {
-    log: Vec<StepInput>,
-    full: bool,
-    store: Option<SaveStore<SaveData>>,
-}
-
-impl Saves {
-    pub fn new() -> Self {
-        Self { log: Vec::with_capacity(LOG_STEPS), full: false, store: None }
-    }
-
-    /// Call with the input of every step simulated.
-    pub fn record(&mut self, input: StepInput) {
-        if self.log.len() < LOG_STEPS {
-            self.log.push(input);
-        } else {
-            self.full = true;
+impl SaveData {
+    fn capture(w: &World) -> Self {
+        Self {
+            steps: w.steps,
+            checkpoints: w.checkpoints,
+            bodies: w.bodies.save(),
+            player: w.player.save(),
+            previous_feet: w.previous_feet,
+            yaw: w.yaw,
+            pitch: w.pitch,
+            walked: w.walked,
+            door_open: w.door_open,
+            targets: w.targets.iter().map(|t| (t.left, t.hits)).collect(),
+            items: w.items.iter().map(|p| p.body).collect(),
+            owned: w.owned,
+            current: w.current,
+            wanted: w.wanted,
+            carried: w.carried,
+            weapons: w.weapons.iter().map(|v| v.save()).collect(),
+            ballistics: w.ballistics.save(),
+            melee: w.melee.save(),
+            fractures: w.fractures.save_with_bodies(&w.bodies),
+            npcs: w.npcs.save_with_bodies(),
+            actors: w
+                .actors
+                .iter()
+                .map(|a| ActorSave { player: a.player.save(), action: a.action, previous: a.previous, dead: a.dead })
+                .collect(),
+            hands: w.hands.save(),
+            markers: w.anim_events.pending_events().map(|e| (e.character, e.event)).collect(),
+            interaction: w.story.interaction_save(),
+            prompt: w.prompt,
+            choices: w.choices,
         }
     }
 
-    /// The level started over.
-    pub fn restart(&mut self) {
-        self.log.clear();
-        self.full = false;
+    fn restore(&self, w: &mut World, story: &SaveState) -> Option<()> {
+        if self.targets.len() != w.targets.len()
+            || self.items.len() != w.items.len()
+            || self.weapons.len() != w.weapons.len()
+            || self.actors.len() != w.actors.len()
+            || self.markers.len() > w.anim_events.capacity()
+            || self.markers.iter().any(|&(_, e)| e >= EVENTS.len())
+            || self.targets.iter().any(|&(left, hits)| left > TARGET_STEPS || hits >= i32::MAX as u32)
+            || self.checkpoints >= i32::MAX as u32
+            || !self.previous_feet.is_finite()
+            || ![self.yaw, self.pitch, self.walked].iter().all(|x| x.is_finite())
+            || self.carried.is_some_and(|i| i >= w.crates.len())
+            || [self.current, self.wanted].into_iter().flatten().any(|i| i >= ITEMS.len())
+        {
+            return None;
+        }
+        w.bodies.restore(&self.bodies, &w.statics).ok()?;
+        w.player.adopt(&self.player, w.player.body(), &w.bodies).ok()?;
+        w.bodies.hinge_angle(w.hinge)?;
+        for p in w.crates.iter().chain([&w.ball, &w.door]).chain(w.targets.iter().map(|t| &t.prop)) {
+            w.bodies.get(p.body?)?;
+        }
+        w.fractures.adopt(&w.bodies, &self.fractures).ok()?;
+        w.npcs.adopt(&self.npcs, &w.bodies).ok()?;
+        w.story.load(story).ok()?;
+        if !w.story.resume_interaction(&self.interaction) || self.choices != w.story.choices().len() {
+            return None;
+        }
+        w.steps = self.steps;
+        w.checkpoints = self.checkpoints;
+        w.previous_feet = self.previous_feet;
+        w.yaw = self.yaw;
+        w.pitch = self.pitch;
+        w.walked = self.walked;
+        w.door_open = self.door_open;
+        for (t, &(left, hits)) in w.targets.iter_mut().zip(&self.targets) {
+            t.left = left;
+            t.hits = hits;
+        }
+        for (i, (p, &h)) in w.items.iter_mut().zip(&self.items).enumerate() {
+            if let Some(h) = h {
+                w.bodies.get(h)?;
+            }
+            p.body = h;
+            w.weapons[i].restore(w.content.items.get(ITEMS[i])?, &self.weapons[i]).ok()?;
+        }
+        w.owned = self.owned;
+        w.current = self.current;
+        w.wanted = self.wanted;
+        w.carried = self.carried;
+        w.ballistics.restore(&self.ballistics).ok()?;
+        w.melee.restore(&self.melee).ok()?;
+        w.hands.restore(&w.content.hands.character, &self.hands).ok()?;
+        w.hands.render(1., &mut w.palette);
+        for (a, s) in w.actors.iter_mut().zip(&self.actors) {
+            if !s.previous.0.is_finite() || !s.previous.1.is_finite() {
+                return None;
+            }
+            a.player.restore(&w.content.person.character, &s.player).ok()?;
+            a.action = s.action;
+            a.previous = s.previous;
+            a.dead = s.dead;
+        }
+        for &(character, event) in &self.markers {
+            w.anim_events.push(AnimEvent { character, event });
+        }
+        w.prompt = self.prompt;
+        w.choices = self.choices;
+        Some(())
     }
-
-    /// Queues the checkpoint. Allocates the copy of the log.
-    pub fn checkpoint(&self, map: &ActionMap, story: &Story, steps: u64) -> bool {
-        let Some(store) = self.store.as_ref().filter(|_| !self.full) else { return false };
-        let data = SaveData {
-            actions: map.action_names().to_vec(),
-            axes: map.axis_names().to_vec(),
-            log: self.log.iter().map(|s| (s.held, s.pressed, s.released, s.axes)).collect(),
-        };
-        store.checkpoint(SLOT, "checkpoint_01", steps / 60, story, data).is_ok()
+}
+pub(crate) struct Saves {
+    store: Option<SaveStore<SaveData>>,
+}
+impl Saves {
+    pub fn new() -> Self {
+        Self { store: None }
     }
-
-    /// A queued write failed since the last call.
+    pub fn checkpoint(&self, w: &World) -> bool {
+        let Some(store) = &self.store else { return false };
+        store.checkpoint(SLOT, "checkpoint_01", w.steps / 60, &w.story, SaveData::capture(w)).is_ok()
+    }
     pub fn failed(&self) -> bool {
         self.store.as_ref().and_then(SaveStore::poll).is_some_and(|r| r.result.is_err())
     }
 }
-
 impl Game {
-    /// Where checkpoints go. Without it a checkpoint reports that it could not save.
     pub fn set_save_dir(&mut self, dir: impl Into<PathBuf>) -> Result<(), AngineError> {
         self.saves.store = Some(SaveStore::open_in(dir, env!("CARGO_PKG_VERSION"))?);
         Ok(())
     }
-
-    /// Goes back to the last checkpoint. False when there is none or it does not fit this game.
     pub fn load_checkpoint(&mut self) -> bool {
-        let map = &self.content.map;
-        let loaded = self.saves.store.as_ref().and_then(|s| s.load(SLOT).ok());
-        let Some(loaded) = loaded.filter(|l| l.game.actions == map.action_names() && l.game.axes == map.axis_names())
-        else {
-            self.world.notice = ("hud.load_failed", 180);
+        let ok = self
+            .saves
+            .store
+            .as_ref()
+            .and_then(|s| s.load_bounded(SLOT, 16 * 1024 * 1024).ok())
+            .is_some_and(|s| self.resume(&s.game, &s.story));
+        self.world.notice = (if ok { "hud.loaded" } else { "hud.load_failed" }, 180);
+        ok
+    }
+    fn resume(&mut self, s: &SaveData, story: &SaveState) -> bool {
+        let Ok(mut world) = World::new(self.content.clone()) else { return false };
+        if s.restore(&mut world, story).is_none() || !self.scheduler.restore_every_step(s.steps) {
             return false;
+        }
+        self.world = world;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use angine_engine::core::input::StepInput;
+    use std::path::Path;
+
+    #[test]
+    fn twenty_checkpoints_match_continuous_play() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut game = Game::load(root.join("assets"), root.join("data")).unwrap();
+        let axis = |name: &str| game.action_map().axis_names().iter().position(|a| a == name).unwrap();
+        let (walk, turn) = (axis("move_y"), axis("look_x"));
+        let jump = 1u64 << game.action_map().action_names().iter().position(|a| a == "jump").unwrap();
+        let input = |i: u64| {
+            let mut step = StepInput::default();
+            step.axes[walk] = if i % 240 < 170 { 1. } else { -1. };
+            step.axes[turn] = if i % 90 < 30 { 5. } else { -1. };
+            if i % 80 == 1 {
+                step.held = jump;
+                step.pressed = jump;
+            }
+            step
         };
-        self.reset();
-        for &(held, pressed, released, axes) in &loaded.game.log {
-            let input = StepInput { held, pressed, released, axes };
-            self.saves.record(input);
-            self.simulate(input);
-            self.world.sounds.clear();
-            if std::mem::take(&mut self.world.checkpoint) {
-                self.world.checkpoints += 1;
-                self.world.notice = ("hud.saved", 180);
+        let capture = |g: &Game| serde_json::to_vec(&(SaveData::capture(&g.world), g.world.story.save())).unwrap();
+        let mut seed = 71u32;
+        for _ in 0..20 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            for _ in 0..1 + seed % 36 {
+                game.step(&input(game.world.steps));
+            }
+            let before = capture(&game);
+            let (s, story) = serde_json::from_slice(&before).unwrap();
+            for _ in 0..8 {
+                game.step(&input(game.world.steps));
+            }
+            let expected = capture(&game);
+            assert!(game.resume(&s, &story), "load at {}", s.steps);
+            assert_eq!(game.scheduler.step_count(), s.steps);
+            for _ in 0..8 {
+                game.step(&input(game.world.steps));
+            }
+            let got = capture(&game);
+            if got != expected {
+                let a: serde_json::Value = serde_json::from_slice(&expected).unwrap();
+                let b: serde_json::Value = serde_json::from_slice(&got).unwrap();
+                for (key, value) in a[0].as_object().unwrap() {
+                    assert!(value == &b[0][key], "step {} differs at {key}", s.steps);
+                }
+                panic!("story or float bits differ at {}", s.steps);
             }
         }
-        // The story is saved by the engine too; a difference means data changed since the save.
-        let same = serde_json::to_string(&self.world.story.save()).ok() == serde_json::to_string(&loaded.story).ok();
-        self.world.notice = (if same { "hud.loaded" } else { "hud.load_failed" }, 180);
-        same
     }
 }

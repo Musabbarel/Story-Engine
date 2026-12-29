@@ -9,7 +9,7 @@ mod runtime;
 mod tests;
 
 pub use data::{CharacterNames, Names, NpcSet, RouteMode};
-pub use runtime::{Anim, NpcEvent, NpcInput, Npcs, NpcsSave, State, Target};
+pub use runtime::{Anim, NpcEvent, NpcInput, Npcs, NpcsBodiesSave, NpcsSave, State, Target};
 
 use crate::physics::Layers;
 

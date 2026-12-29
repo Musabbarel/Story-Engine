@@ -7,7 +7,7 @@ use crate::core::error::{AngineError, BODY_INVALID};
 
 pub const MAX_PARTS: usize = 4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Motion {
     /// Never moves by itself.
     Static,
@@ -106,7 +106,7 @@ impl BodyDesc {
 }
 
 /// A body in the world. Read it through `Bodies::get`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub(super) motion: Motion,
     pub(super) pose: Pose,

@@ -1,7 +1,7 @@
 //! The static world and every query against it and the moving colliders.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glam::{DVec3, Vec3};
 
@@ -32,7 +32,7 @@ impl Triangle {
 }
 
 /// What a query found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ObjectId {
     /// Index into the triangles given to `StaticWorld::build`.
     Triangle(u32),
@@ -112,28 +112,53 @@ impl Overlap {
     };
 }
 
-static BUILT: AtomicU64 = AtomicU64::new(1);
-
 /// Geometry that never moves. Built once while loading; the arrays are flat and pointer-free apart
 /// from hull points.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct StaticWorld {
     /// In leaf order, with the index the caller knows.
-    triangles: Vec<(Triangle, u32)>,
+    pub(super) triangles: Vec<(Triangle, u32)>,
     /// Which edges of each triangle a body can catch on. See `active_edges`.
     edges: Vec<u8>,
     triangle_tree: Bvh,
-    solids: Vec<Collider>,
+    pub(super) solids: Vec<Collider>,
     solid_tree: Bvh,
     skipped: usize,
-    /// Different for every build. Tells `Bodies` that it is given another world.
+    /// Content identity survives a level reload.
     pub(super) serial: u64,
+}
+
+impl Default for StaticWorld {
+    fn default() -> Self {
+        Self::build(&[], &[])
+    }
 }
 
 impl StaticWorld {
     /// Allocates. Triangles without area or with non-finite points are left out and counted in
     /// `skipped_triangles`; the others keep their index.
     pub fn build(triangles: &[Triangle], solids: &[Collider]) -> Self {
+        let mut hash = DefaultHasher::new();
+        triangles.len().hash(&mut hash);
+        for t in triangles {
+            (t.layers.0, t.surface.0).hash(&mut hash);
+            for p in t.points {
+                p.to_array().map(f32::to_bits).hash(&mut hash);
+            }
+        }
+        for c in solids {
+            (c.id, c.layers.0, c.surface.0).hash(&mut hash);
+            c.pose().position().to_array().map(f32::to_bits).hash(&mut hash);
+            c.pose().rotation().to_array().map(f32::to_bits).hash(&mut hash);
+            let cloud = c.shape().cloud(super::Pose::at(Vec3::ZERO));
+            let view = cloud.view();
+            std::mem::discriminant(&c.shape().0).hash(&mut hash);
+            view.radius.to_bits().hash(&mut hash);
+            view.points.len().hash(&mut hash);
+            for p in view.points {
+                p.to_array().map(f64::to_bits).hash(&mut hash);
+            }
+        }
         let kept: Vec<(Triangle, u32)> = triangles.iter().copied().zip(0..).filter(|t| !t.0.is_degenerate()).collect();
         let boxes: Vec<Aabb> = kept.iter().map(|t| Aabb::around(&t.0.points)).collect();
         let (triangle_tree, order) = Bvh::build(&boxes);
@@ -145,15 +170,7 @@ impl StaticWorld {
         let boxes: Vec<Aabb> = placed.iter().map(|c| c.aabb()).collect();
         let (solid_tree, order) = Bvh::build(&boxes);
         let solids = order.iter().map(|&i| placed[i as usize].clone()).collect();
-        Self {
-            triangles,
-            edges,
-            triangle_tree,
-            solids,
-            solid_tree,
-            skipped,
-            serial: BUILT.fetch_add(1, Ordering::Relaxed),
-        }
+        Self { triangles, edges, triangle_tree, solids, solid_tree, skipped, serial: hash.finish().max(1) }
     }
 
     pub fn skipped_triangles(&self) -> usize {

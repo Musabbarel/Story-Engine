@@ -370,10 +370,10 @@ pub(super) fn overlap(a: Convex, b: Convex) -> Option<Contact> {
 }
 
 /// Vertex pairs that spanned the last answer of `separate` for a pair of shapes.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Warm {
-    pairs: [(u8, u8); 3],
-    len: u8,
+    pub(super) pairs: [(u8, u8); 3],
+    pub(super) len: u8,
 }
 
 /// Direction from core `b` to core `a`, the closest point of `b`, and a bit for each corner of `b`

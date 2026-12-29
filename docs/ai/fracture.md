@@ -125,7 +125,11 @@ An optional argument after `--` sets the spawn limit for comparison.
    instead of spawning. The queue recycles oldest on overflow.
    Call `draw(&bodies, alpha, |mesh, pose| ...)` to submit intact or piece groups
    without allocating. `masses` returns attached and detached kg including dust.
-5. Between steps serialize `save(&bodies)` as `Vec<Saved>`. Register the same
+5. For a complete checkpoint, capture `fractures.save_with_bodies(&bodies)` and
+   `bodies.save()` together. Register objects on a fresh scene, restore Bodies, then
+   call `fractures.adopt(&saved_bodies, &snapshot)` where saved_bodies is the restored
+   Bodies instance. This preserves pending spawns, live handles and eviction order.
+6. Between steps serialize `save(&bodies)` as `Vec<Saved>`. Register the same
    fresh scene before `restore`. It validates all objects before changing any,
    restores poses and disconnected pieces, then respawns through the usual budget.
    Save intact body velocities separately in the game. Solver contacts and eviction

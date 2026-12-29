@@ -8,8 +8,22 @@ use super::shape::{Layers, Pose, Radians, Shape, SurfaceId};
 use super::world::{Filter, Hit, ObjectId, Overlap, Scene, StaticWorld};
 use crate::core::error::{AngineError, CHARACTER_CONFIG_INVALID, SAVED_STATE_INVALID};
 use crate::core::pool::Handle;
-use crate::core::state::CharacterSave;
 use crate::core::step::FixedStep;
+use serde::{Deserialize, Serialize};
+
+/// Point, normal, (0 triangle, 1 solid, 2 moving), its index, surface.
+pub(crate) type GroundSave = ([f32; 3], [f32; 3], u8, u32, u16);
+
+/// Everything of a `physics::Character` that a save keeps. Its body is saved with `Bodies`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CharacterSave {
+    pub(crate) position: [f32; 3],
+    pub(crate) velocity: [f32; 3],
+    pub(crate) wish: [f32; 3],
+    pub(crate) ground: Option<GroundSave>,
+    pub(crate) crouching: bool,
+    pub(crate) walk_speed: f32,
+}
 
 /// Contacts handled in one move. The motion left after the last one is dropped.
 const MAX_PLANES: usize = 6;
@@ -218,6 +232,34 @@ impl Character {
     /// Takes over a saved state and moves its own body there. Restore `bodies` before this. A save
     /// is untrusted: every field is checked first and a bad one changes nothing (E1302).
     pub fn restore(&mut self, save: &CharacterSave, bodies: &mut Bodies) -> Result<(), AngineError> {
+        let crouched = self.crouching;
+        self.read_state(save)?;
+        if crouched != self.crouching {
+            bodies.replace_shape(self.body, self.shape(), Pose::at(Vec3::Y * (0.5 * self.height())));
+        }
+        bodies.set_ignored(self.body, self.ground.map(|g| g.object));
+        if bodies.get(self.body).is_some_and(|b| b.pose().position() != self.position) {
+            bodies.teleport(self.body, Pose::at(self.position));
+        }
+        Ok(())
+    }
+
+    /// Bind to a restored pool without teleporting or invalidating its contact cache.
+    pub fn adopt(&mut self, save: &CharacterSave, body: Handle<Body>, bodies: &Bodies) -> Result<(), AngineError> {
+        let mut candidate = self.clone();
+        candidate.read_state(save)?;
+        if !bodies.matches_character(body, candidate.shape(), candidate.position) {
+            return Err(AngineError::new(SAVED_STATE_INVALID, "Character", "body", "matching kinematic capsule"));
+        }
+        candidate.bind(body);
+        *self = candidate;
+        Ok(())
+    }
+    pub(crate) fn bind(&mut self, body: Handle<Body>) {
+        self.body = body;
+        self.filter.exclude = Some(Bodies::object(body));
+    }
+    pub(crate) fn read_state(&mut self, save: &CharacterSave) -> Result<(), AngineError> {
         let finite = |v: &[f32; 3]| v.iter().all(|x| x.is_finite());
         let bad: Vec<&str> = [
             (finite(&save.position), "position"),
@@ -233,7 +275,7 @@ impl Character {
         if !bad.is_empty() {
             return Err(AngineError::new(SAVED_STATE_INVALID, "Character", bad.join(", "), "finite numbers"));
         }
-        let crouched = self.crouching;
+
         (self.position, self.velocity) = (save.position.into(), save.velocity.into());
         (self.wish, self.crouching) = (save.wish.into(), save.crouching);
         self.config.walk_speed = save.walk_speed;
@@ -245,13 +287,6 @@ impl Character {
             };
             Ground { point: point.into(), normal: normal.into(), object, surface: SurfaceId(surface) }
         });
-        if crouched != self.crouching {
-            bodies.replace_shape(self.body, self.shape(), Pose::at(Vec3::Y * (0.5 * self.height())));
-        }
-        bodies.set_ignored(self.body, self.ground.map(|g| g.object));
-        if bodies.get(self.body).is_some_and(|b| b.pose().position() != self.position) {
-            bodies.teleport(self.body, Pose::at(self.position));
-        }
         Ok(())
     }
 

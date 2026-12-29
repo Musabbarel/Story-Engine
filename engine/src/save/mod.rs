@@ -203,12 +203,22 @@ fn unreadable(path: &Path, e: &io::Error) -> AngineError {
 }
 
 /// `None` when the file does not exist.
-fn read_save<G: DeserializeOwned>(path: &Path) -> Result<Option<Loaded<G>>, AngineError> {
-    let data = match fs::read(path) {
+fn read_save<G: DeserializeOwned>(path: &Path, max_bytes: u64) -> Result<Option<Loaded<G>>, AngineError> {
+    let file = match fs::File::open(path) {
         Ok(d) => d,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(unreadable(path, &e)),
     };
+    let mut data = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut data).map_err(|e| unreadable(path, &e))?;
+    if data.len() as u64 > max_bytes {
+        return Err(fail(
+            error::SAVE_DAMAGED,
+            path.display().to_string(),
+            "oversized save",
+            &format!("at most {max_bytes} bytes"),
+        ));
+    }
     let (meta, body) = split(&data, path)?;
     let meta = parse(meta, path)?;
     let body: Body<SaveState, G> = parse(body, path)?;
@@ -347,10 +357,15 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> SaveStore<G> {
     /// Waits for pending writes, then reads the slot. A damaged or missing save falls back to the
     /// backup and says so in `Loaded::damaged`. Damaged files are never deleted.
     pub fn load(&self, slot: &str) -> Result<Loaded<G>, AngineError> {
+        self.load_bounded(slot, u64::MAX)
+    }
+
+    /// Like load, with a byte limit on each copy before deserialization.
+    pub fn load_bounded(&self, slot: &str, max_bytes: u64) -> Result<Loaded<G>, AngineError> {
         let slot = SlotName::new(slot)?;
         self.flush();
         let path = self.path(slot);
-        match newest(&path, read_save::<G>)? {
+        match newest(&path, |p| read_save::<G>(p, max_bytes))? {
             Some((mut loaded, damaged)) => {
                 loaded.damaged = damaged;
                 Ok(loaded)

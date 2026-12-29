@@ -427,3 +427,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Oynanabilir test dünyası (`test-dunyasi`) temiz kopyada GEÇTİ (456 test, clippy, fmt, doğrulama katmanı açık), 12 resim incelendi, commit edildi. Ölçüm yük 26 altında; kare %1 sınırı tutmuyor, boş makinede ölçülecek. Astra-1'in tam kayıt işi incelendi: yüklemede her temas için bütün üçgenler taranıyordu, küme ile tek geçişe indirildi; test sırada.
+
+## 2026-12-30 00:47
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Gemini kotası açılma saati geldi; Carbon-1 (F7) ve Carbon-2 (F2b hız) yarım işleri sürdürüldü. Çalışan ajan 5/5.
+
+## 2026-12-30 00:52
+- Ajan: F7 araç modelleri (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: vehicle_assets üreticisi, otomobil, tekne, dört yol parçası, iskeleli havuz ve README tabloları. 914208 bayt, iki üretimde SHA-256 aynı. Sekiz CPU görüntüsü, sekiz uç profili, araç başına dokuz soket doğrulandı. 30 paket testi, Clippy, fmt, dört paket ve iki preview bake geçti. check 0 hata, 2 E0714 uyarısı (pack/src/source.rs:306 BLEND camı alfa testine çeviriyor).
+
+## 2026-12-30 01:10
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Tam kayıt (Astra-1) temiz kopyada GEÇTİ (460 test, clippy, fmt, 10 büyük fizik testi), commit edildi. Yük 28-32 altında oyun kare %1 25-33 ms, GPU %1 3,8-3,9 ms; süre ölçümü bu yükte karar için kullanılamaz. Kayıt karesinde bir kez 119 ayırma var, diğer karelerde ölçülmedi. Astra-1 araç modellerini teslim etti, denetim sırada; Astra-2 test dünyasını bağımsız test ediyor.

@@ -189,7 +189,7 @@ pub(super) struct Row {
 }
 
 /// What a contact brings to the solver and what it takes back.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Impulses {
     pub normal: [f32; 4],
     /// World-space friction impulse, and twist about the normal.
@@ -404,7 +404,7 @@ pub(super) fn integrate_positions(movers: &mut [Mover], speeds: &[Speed], drifts
 
 // --------------------------------------------------------------- joints
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum JointKind {
     /// Holds the anchor points together. Turns freely.
     Ball,
@@ -419,7 +419,7 @@ pub(super) enum JointKind {
 }
 
 /// A joint in solver form. Anchors and frames are local to each body, anchors from its mass centre.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct JointRow {
     pub a: u32,
     pub b: u32,

@@ -28,11 +28,11 @@ impl Radians {
 }
 
 /// Material number carried by every collision object (footstep sound, bullet mark).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceId(pub u16);
 
 /// 32 collision layers as bits. An object is seen by a query when they share at least one bit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Layers(pub u32);
 
 impl Layers {
@@ -49,13 +49,18 @@ impl Layers {
 }
 
 /// Position in metres and a unit rotation. `new` normalises, so a pose never scales a shape.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pose {
     position: Vec3,
     rotation: Quat,
 }
 
 impl Pose {
+    /// A validated saved rotation already has the exact bits used by the simulation.
+    pub(crate) fn from_saved(position: Vec3, rotation: Quat) -> Self {
+        Self { position, rotation }
+    }
+
     /// A rotation that cannot be normalised becomes the identity.
     pub fn new(position: Vec3, rotation: Quat) -> Self {
         let len = rotation.length();
@@ -219,7 +224,7 @@ pub(super) struct UnitMass {
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Hull {
-    points: Vec<Vec3>,
+    pub(super) points: Vec<Vec3>,
     /// Outward normal and range in `corners`.
     faces: Vec<(Vec3, u16, u16)>,
     corners: Vec<u8>,

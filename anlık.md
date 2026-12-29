@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 00:35. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 01:10. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. Kullanıcı 30 Aralık 00:23'te "biraz daha gece modundan devam et, ben geleceğim, o zaman testi yaparız" dedi. Dönünce: `cargo run --release -p angine-game` ekranında açılacak ve mod sorulacak. Kendiliğinden pencere açma.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -10,7 +10,7 @@ Son güncelleme: 2026-12-30 00:35. `/clear` sonrası önce bu dosyanın tamamın
 
 1. Çalışan 4 ajanın durumuna `t3_thread_list` (`includeSubagents: true`) ile BİR kez bak. Bitenin raporunu `t3_thread_read` ile oku. Çalışanları yoklama, biterken bildirim gelir.
 2. Bitenleri aşağıdaki "Teslim döngüsü" ile test et, commit et, yeni iş ver.
-3. Gemini kotası yaklaşık 00:40'ta (30 Aralık) açılır. O zaman Carbon-1 (F7) ve Carbon-2 (F2b) yarım işini `mode: "auto"` ile sürdür; biri bitince Neon-1'e bağımsız test ver. Kendiliğinden bildirim gelmez.
+3. Carbon'lardan biri bitince Neon-1'e bağımsız test ver: test dünyası (oynanış), çizim (F2d), kırılma, ışık pişirici. Aynı anda en fazla 2 Gemini.
 4. `error.rs` içindeki `VEHICLE_*` satırları Carbon-1'in, commit edilmedi.
 
 ## Ajan havuzu
@@ -22,11 +22,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (23:32): F2d-2 saydam yüzey (cam), `load_level` ışık bölümü, parçacık ışığı, 1080p GPU 5,5 ms -> 5 ms. F2d\'yi teslim etti |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (00:25): F10 parçaları (`errors.md`/`costs.md` üretimi, `bench` gerileme kapısı, `angine new`). `test-dunyasi` teslim edildi, overseer test ediyor |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F8b commit edildi (overseer düzeltmesiyle, sınır 64) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. Tam kayıt işini teslim etti, overseer test ediyor |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR: test dünyası ve F2d çiziminin bağımsız testi (`game/tests/play_stress.rs`) |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F7 3B varlıklarını teslim etti; resimler iyi, denetim `scratchpad/av.sh` (temiz kopya `av_yol`) |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (00:40): yarım kaldı, F7 araba, tekne, dönen yol |
-| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (00:40): yarım kaldı, F2b parçacık hızlandırma |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | ÇALIŞIYOR (00:47 sürdürüldü): F7 araba, tekne, su, yol (`engine/src/vehicle`), kayıt desteği dahil |
+| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | ÇALIŞIYOR (00:47 sürdürüldü): F2b parçacık hızlandırma, 1,25 ms -> 0,3 ms |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
 
@@ -69,10 +69,9 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 
 
-- Carbon-2'ye söyle: `Particles::pack` içinde `let f = &self.emitters.get(id).unwrap().effect;` satırı değişti.
 - Boş makinede ölç: oyun adımı `e660d52` ile karşılaştır (Sonnet-2 yoğun adımlarda %10 yavaşlama ihtimali yazdı).
 - `test-dunyasi` commit edildi. Pencereli duman testi yapılmadı: kullanıcı dönünce birlikte (fare yakalama, odak, ses, gamepad).
-- Tam kayıt (Astra-1: `Bodies` durumu, `game/src/save.rs`): temiz kopya `scratchpad/ky_yol`, test `ky.sh`, liste `ky_list`. Overseer `bodies/save.rs` içinde üçgen aramasını kümeye çevirdi. Geçerse commit et.
+- Boş makinede ölç (yük hep 20-30): `test-dunyasi` kare %1 (yük altında 25-33 ms), `bodies_bench`, gece sokağı.
 
 ## Açık sorunlar
 

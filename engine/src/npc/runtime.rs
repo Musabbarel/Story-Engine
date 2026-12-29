@@ -112,7 +112,7 @@ pub struct NpcInput {
 }
 
 /// What to show for one NPC.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Anim {
     /// Index for `Npcs::action_name`.
     pub action: u16,
@@ -207,6 +207,13 @@ pub struct NpcsSave {
     /// Dialogues running, one inside the other.
     #[serde(default)]
     dialogue: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NpcsBodiesSave {
+    state: NpcsSave,
+    actors: Vec<(Handle<Body>, crate::physics::CharacterSave, Anim, bool)>,
+    arrived: u16,
 }
 
 pub struct Npcs {
@@ -716,6 +723,66 @@ impl Npcs {
         }
         let limit = "values these npcs can have (docs/ai/npc.md)";
         Err(AngineError::new(error::NPC_SAVE, "npc save", bad.join(", "), limit))
+    }
+
+    pub fn save_with_bodies(&self) -> NpcsBodiesSave {
+        NpcsBodiesSave {
+            state: self.save(),
+            actors: self.npcs.iter().map(|n| (n.body.body(), n.body.save(), n.anim, n.lost)).collect(),
+            arrived: self.arrived,
+        }
+    }
+
+    pub fn adopt(&mut self, s: &NpcsBodiesSave, bodies: &Bodies) -> Result<(), AngineError> {
+        let bad = || AngineError::new(error::NPC_SAVE, "npc save", "actors", "matching restored bodies");
+        self.check_save(&s.state)?;
+        if s.actors.len() != self.npcs.len() || (s.arrived as u32) >> self.npcs.len() != 0 {
+            return Err(bad());
+        }
+        let mut actors = Vec::with_capacity(self.npcs.len());
+        for (i, &(h, ref state, anim, lost)) in s.actors.iter().enumerate() {
+            let old = &s.state.npcs[i];
+            if anim.action as usize >= self.set.defs[i].actions.len()
+                || !anim.rate.is_finite()
+                || !anim.yaw.is_finite()
+                || anim.look.is_some_and(|v| !v.is_finite())
+                || state.position != old.position
+                || state.velocity != old.velocity
+                || s.actors[..i].iter().any(|a| a.0 == h)
+            {
+                return Err(bad());
+            }
+            let mut c = self.npcs[i].body.clone();
+            if lost || old.health == Some(0.) {
+                if bodies.get(h).is_some() {
+                    return Err(bad());
+                }
+                c.read_state(state)?;
+                c.bind(h);
+            } else {
+                c.adopt(state, h, bodies)?;
+            }
+            actors.push(c);
+        }
+        self.step = s.state.step;
+        self.arrived = s.arrived;
+        self.dialogue = s.state.dialogue;
+        for (to, from) in self.blocked.iter_mut().zip(&s.state.blocked) {
+            *to = from[0] as u128 | (from[1] as u128) << 64;
+        }
+        for (i, (n, c)) in self.npcs.iter_mut().zip(actors).enumerate() {
+            let old = &s.state.npcs[i];
+            n.body = c;
+            n.mind = old.mind.clone();
+            n.mind.path.reserve(MAX_POINTS + 1 - n.mind.path.len());
+            n.speed = old.speed;
+            n.anim = s.actors[i].2;
+            n.lost = s.actors[i].3;
+            n.health = self.set.defs[i].health.map(|max| Health::from_current(max, old.health.unwrap_or(max)));
+        }
+        self.events.clear();
+        self.deaths.clear();
+        Ok(())
     }
 
     /// A save that does not match changes nothing. Every NPC gets a new body at its saved place, so

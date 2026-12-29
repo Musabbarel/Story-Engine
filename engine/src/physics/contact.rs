@@ -13,7 +13,7 @@ const MAX_CORNERS: usize = 64;
 /// Candidates kept before the choice of four.
 const MAX_POINTS: usize = 16;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Point {
     /// Midway between the surfaces, relative to `origin`.
     pub at: Vec3,

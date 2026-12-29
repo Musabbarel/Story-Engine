@@ -521,6 +521,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - Kabul: kayıt sırasında süreç öldürülünce eski kayıt açılır.
 - Ses (2026-12-29): GEÇTİ. 32 adet 3B ses bir çekirdeğin %0,6'sı; perde değişimiyle %1,8; hepsi duvar arkası filtreliyse %2,4 (hedef %2, uç durum, kabul edildi).
 - Kayıt (2026-12-29): GEÇTİ. 300 kez öldürülen yazma sürecinde 300 açılabilir kayıt. Arayüz verisi hazır, GPU çizimi ve ayarları motora uygulama kaldı.
+- Tam kayıt (2026-12-30): GEÇTİ (460 test). `Bodies` dahil bütün durum kaydedilir, yükleyince bit düzeyinde aynı devam; 20 rastgele kayıt noktası, 100.000 bozuk kayıt paniksiz. 512 cisim, 5.068 temas: yakalama 0,31 ms, dosya 3,3 MB, okuma + yükleme 122 ms (yük 28). 30 dakika sınırı kalktı.
 
 ### F10 AI katmanı ve örnek oyun
 

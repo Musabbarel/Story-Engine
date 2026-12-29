@@ -17,7 +17,7 @@ use std::sync::Arc;
 pub use data::StoryConfig;
 pub use load::{Space, StoryErrors};
 pub use play::{Command, play};
-pub use run::{ChoiceView, Input, Story, StoryEvent};
+pub use run::{ChoiceView, Input, InteractionSave, Story, StoryEvent};
 pub use save::{SAVE_VERSION, SaveState};
 pub use subtitle::wrap as wrap_subtitle;
 

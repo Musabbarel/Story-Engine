@@ -10,9 +10,9 @@ mod melee;
 mod tests;
 mod weapon;
 
-pub use ballistics::{Ballistics, Casing, MARKS, Mark, Projectile, SHELLS, SHOTS};
+pub use ballistics::{Ballistics, BallisticsSave, Casing, MARKS, Mark, Projectile, SHELLS, SHOTS};
 pub use item::{ActionDef, ClipInfo, ClipName, Item, ItemSet, Marker, Markers, MeleeDef, Names, ShotDef, SoundName};
-pub use melee::{MAX_TARGETS, Melee};
+pub use melee::{MAX_TARGETS, Melee, MeleeSave};
 pub use weapon::{Recoil, Weapon, WeaponInput, WeaponOut, WeaponSave, WeaponState};
 
 use glam::Vec3;
@@ -63,6 +63,10 @@ pub struct Health {
 }
 
 impl Health {
+    pub(crate) fn from_current(max: f32, current: f32) -> Self {
+        Self { current, ..Self::new(max, 0.) }
+    }
+
     /// `invulnerable` is the time after a hit in which further damage is ignored, in seconds.
     /// A `max` that is not positive gives a target that is already dead.
     pub fn new(max: f32, invulnerable: f32) -> Self {

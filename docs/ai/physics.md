@@ -2,7 +2,7 @@
 
 `engine/src/physics/`. Rigid bodies with joints, collision queries, and a capsule character.
 
-Units: metres, seconds, radians. Y up, right-handed. Only building worlds and shapes allocates;
+Units: metres, seconds, radians. Y up, right-handed. Building worlds and shapes and taking or loading snapshots allocate;
 spawning and removing bodies, steps and queries never do (tested with the counting allocator).
 
 ## Order of one 60 Hz step
@@ -136,10 +136,34 @@ CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
 ```
 
 `player.set_walk_speed(metres_per_second)` changes `walk_speed` while the game runs (running,
-walking, wading). `player.save()` gives a serde `angine_engine::core::state::CharacterSave`;
-`player.restore(&save, &mut bodies)` takes it over and moves the body there. Restore `bodies` first;
-`Bodies` itself has no save yet, so the bit-for-bit promise holds only where the bodies are the same.
-A damaged save is E1302 and changes nothing.
+walking, wading). `player.save()` gives a serde `physics::CharacterSave`.
+`player.restore(&save, &mut bodies)` moves the character's own body. With a complete snapshot use
+`player.adopt(&save, handle, &bodies)` to keep the restored solver cache untouched.
+
+## Between-step checkpoints
+
+Run `cargo run --release -p angine-engine --example bodies_save` for a compiled JSON round trip.
+Drain impacts and game events first, or save any events the next step consumes. Keep the game’s
+handles and `bodies.save()` (serde `BodiesSave`) together. Use the same build and floating-point
+environment. The workspace enables serde_json's float_roundtrip feature.
+
+1. Build the same static world, create the same BodiesConfig and register game objects, NPCs
+   and fractures as at level start. A fresh scene lets the game reject the whole load atomically.
+2. Call `bodies.restore(&snapshot, &world)?`. It also works over a later simulation. It checks
+   capacity, static collision geometry (after the first step), pools, links, shapes, transforms,
+   joint rows and contact caches in a replacement pool. E1302 leaves the original untouched.
+3. Adopt the player, NPCs and fractures. Keep handles from the saved timeline only. A handle
+   issued after the checkpoint may be issued again when its spawn is repeated.
+
+Static triangles and solids stay with the level. At build time the world computes a content
+fingerprint, so rebuilding the same level does not spuriously wake a pile. Bodies can spawn,
+change shape or disappear during play. Each live part therefore stores primitive dimensions or
+the original hull points and local pose. Faces, clouds and bounds are rebuilt. The save keeps
+dense and free slot order, generations, spawn age, broad-phase order, joints, sleep groups,
+steady marks and both active and sleeping contacts. Awake order follows dense iteration each
+step. Scratch arrays are allocated from the trusted destination configuration. As with other
+serde data, bound input bytes before decoding. The test world uses `SaveStore::load_bounded`
+with a 16 MiB limit per checkpoint copy. The limit is independent of play time.
 
 | `CharacterConfig` field | Default |
 |---|---|

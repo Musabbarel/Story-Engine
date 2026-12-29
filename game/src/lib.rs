@@ -85,11 +85,10 @@ impl Game {
             self.load_checkpoint();
             return;
         }
-        self.saves.record(*input);
         self.simulate(*input);
         if std::mem::take(&mut self.world.checkpoint) {
-            let saved = self.saves.checkpoint(&self.content.map, &self.world.story, self.world.steps);
             self.world.checkpoints += 1;
+            let saved = self.saves.checkpoint(&self.world);
             self.world.notice = (if saved { "hud.saved" } else { "hud.save_failed" }, 180);
         }
         if self.saves.failed() {
@@ -110,7 +109,6 @@ impl Game {
         if let Ok(world) = World::new(self.content.clone()) {
             self.world = world;
             self.scheduler = systems::scheduler();
-            self.saves.restart();
         }
     }
 

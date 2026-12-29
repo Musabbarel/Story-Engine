@@ -108,7 +108,7 @@ pub(super) struct Clip {
 }
 
 /// Numbers of one bullet. Metres, seconds, radians.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ShotDef {
     pub damage: f32,
     pub impulse: f32,

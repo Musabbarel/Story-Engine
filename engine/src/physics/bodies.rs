@@ -3,7 +3,9 @@
 //! Order of a step: find pairs, make contacts, solve, move, put quiet groups to sleep, report impacts.
 //! Bodies are addressed by pool slot in every array here; slot `capacity` stands for the static world.
 
+mod save;
 use glam::{DVec3, Mat3, Mat3A, Quat, Vec3, Vec3A};
+pub use save::BodiesSave;
 
 use super::body::{Body, BodyDesc, MAX_PARTS, Motion};
 use super::bvh::MovingBox;
@@ -32,7 +34,7 @@ const NONE: u32 = u32::MAX;
 const MESH: u32 = u32::MAX;
 const SOLID: u32 = 1 << 31;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Material {
     /// 0 is ice, 1 is rubber. The pair uses the geometric mean.
     pub friction: f32,
@@ -45,7 +47,7 @@ impl Material {
 }
 
 /// Capacities are fixed: everything is allocated in `Bodies::new`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BodiesConfig {
     pub bodies: usize,
     pub joints: usize,
@@ -80,7 +82,7 @@ pub struct Impact {
     pub other_surface: SurfaceId,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BodyStats {
     /// Dynamic bodies that took part in the last step.
     pub awake: usize,
@@ -94,7 +96,7 @@ pub struct BodyStats {
 }
 
 /// A touching pair, kept from step to step.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Contact {
     /// Shape of `a` (slot * 4 + part) and what it touches.
     key: (u32, u32),
@@ -295,7 +297,8 @@ impl Bodies {
             self.stats.rejected += 1;
             return None;
         }
-        if self.pool.len() == self.pool.stats().capacity {
+        let stats = self.pool.stats();
+        if self.pool.len() == stats.capacity - stats.retired {
             // Removing a piece wakes its pile, so pieces that lay still until now count as well.
             let sleeping = self.pool.iter().filter(|(_, b)| b.piece && (b.asleep || b.still >= WOKEN));
             let Some((oldest, _)) = sleeping.min_by_key(|(_, b)| b.born) else {
@@ -304,6 +307,11 @@ impl Bodies {
             };
             self.despawn(oldest);
             self.stats.recycled += 1;
+            // A final-generation piece retires its slot instead of freeing it.
+            if self.pool.stats().retired != stats.retired {
+                self.stats.rejected += 1;
+                return None;
+            }
         }
         let (mass, center, inertia) = desc.mass();
         let dynamic = desc.motion == Motion::Dynamic;

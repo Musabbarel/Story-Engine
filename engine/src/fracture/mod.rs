@@ -130,7 +130,7 @@ impl From<Pose> for Transform {
 }
 impl Transform {
     fn pose(self) -> Pose {
-        Pose::new(self.0.into(), Quat::from_array(self.1))
+        Pose::from_saved(self.0.into(), Quat::from_array(self.1))
     }
     fn valid(self) -> bool {
         Vec3::from(self.0).is_finite() && Quat::from_array(self.1).is_normalized()
@@ -168,6 +168,12 @@ pub struct Fractures {
     objects: Vec<Object>,
     pool: VecDeque<(usize, usize)>,
     pub events: EventQueue<Event>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FracturesSave {
+    objects: Vec<Saved>,
+    handles: Vec<Vec<Option<Id>>>,
+    pool: Vec<(usize, usize)>,
 }
 impl Fractures {
     pub fn new(event_capacity: usize) -> Self {
@@ -525,6 +531,78 @@ impl Fractures {
     }
     /// Restore into a freshly registered scene. No mutation on invalid input.
     pub fn restore(&mut self, b: &mut Bodies, saved: &[Saved]) -> Result<(), Vec<AngineError>> {
+        self.validate(saved)?;
+        self.apply(Some(b), saved);
+        Ok(())
+    }
+
+    pub fn save_with_bodies(&self, b: &Bodies) -> FracturesSave {
+        FracturesSave {
+            objects: self.save(b),
+            handles: self
+                .objects
+                .iter()
+                .map(|o| if o.intact.is_some() { vec![o.intact] } else { o.pieces.iter().map(|p| p.body).collect() })
+                .collect(),
+            pool: self.pool.iter().copied().collect(),
+        }
+    }
+
+    /// After Bodies::restore, on a freshly registered scene.
+    pub fn adopt(&mut self, b: &Bodies, s: &FracturesSave) -> Result<(), Vec<AngineError>> {
+        self.validate(&s.objects)?;
+        let bad = || vec![bad("piece handles or order", "invalid", "matching restored bodies")];
+        if s.handles.len() != self.objects.len() || s.pool.len() > CAPACITY {
+            return Err(bad());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut queued = std::collections::HashSet::new();
+        for (id, (o, handles)) in s.objects.iter().zip(&s.handles).enumerate() {
+            if handles.len() != o.pieces.len().max(1) {
+                return Err(bad());
+            }
+            for (i, &h) in handles.iter().enumerate() {
+                let t = if o.pieces.is_empty() {
+                    if h.is_none() {
+                        return Err(bad());
+                    }
+                    o.origin
+                } else {
+                    let (state, t) = o.pieces[i];
+                    if matches!(state, State::Gone | State::Rest) && h.is_some() {
+                        return Err(bad());
+                    }
+                    if state == State::Rest || (matches!(state, State::Moving { .. }) && h.is_some()) {
+                        queued.insert((id, i));
+                    }
+                    t
+                };
+                if let Some(h) = h
+                    && (!seen.insert(h) || b.get(h).is_none_or(|body| Transform::from(body.pose()) != t))
+                {
+                    return Err(bad());
+                }
+            }
+        }
+        if !s.pool.iter().all(|key| queued.remove(key)) || !queued.is_empty() {
+            return Err(bad());
+        }
+        self.apply(None, &s.objects);
+        for (o, handles) in self.objects.iter_mut().zip(&s.handles) {
+            if o.intact.is_some() {
+                o.intact = handles[0]
+            } else {
+                for (p, &h) in o.pieces.iter_mut().zip(handles) {
+                    p.body = h;
+                }
+            }
+        }
+        self.pool.clear();
+        self.pool.extend(&s.pool);
+        self.events.clear();
+        Ok(())
+    }
+    fn validate(&self, saved: &[Saved]) -> Result<(), Vec<AngineError>> {
         let mut errors = Vec::new();
         if saved.len() != self.objects.len() {
             errors.push(bad("object count", saved.len(), "same scene"));
@@ -570,13 +648,21 @@ impl Fractures {
         if !errors.is_empty() {
             return Err(errors);
         }
+        Ok(())
+    }
+    fn apply(&mut self, mut bodies: Option<&mut Bodies>, saved: &[Saved]) {
         for (id, (o, s)) in self.objects.iter_mut().zip(saved).enumerate() {
             o.pose = s.origin.pose();
             if s.pieces.is_empty() {
-                b.teleport(o.intact.unwrap(), o.pose);
+                if let Some(b) = bodies.as_deref_mut() {
+                    b.teleport(o.intact.unwrap(), o.pose);
+                }
                 continue;
             }
-            b.despawn(o.intact.take().unwrap());
+            let h = o.intact.take().unwrap();
+            if let Some(b) = bodies.as_deref_mut() {
+                b.despawn(h);
+            }
             for (i, (state, t)) in s.pieces.iter().enumerate() {
                 let p = &mut o.pieces[i];
                 p.state = *state;
@@ -589,7 +675,6 @@ impl Fractures {
                 }
             }
         }
-        Ok(())
     }
 }
 
