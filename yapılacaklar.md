@@ -382,14 +382,15 @@ F1'den itibaren her fazın ortak teslimi:
 
 Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareketi ve etkileşimi burada elle dener. Biten her faz kendi köşesini ekler.
 
-- [~] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
-- [~] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
+- [x] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
+- [x] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
 - [ ] F7: araba pisti, tekne havuzu. (Sonnet)
 - [~] F8: kırılabilir cam, sandık, duvar. (Sonnet)
-- [ ] F9: ses alanı, kayıt noktası. (Sonnet)
-- [~] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
+- [~] F9: ses alanı, kayıt noktası. (Sonnet)
+- [x] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
 - [x] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
 - Simülasyon ve varlıklar (2026-12-29): ekransız GEÇTİ; 12 oyun testi, adım ortalama 0,072 ms, %1 0,27 ms (yük 14), ayırma 0. Kalan: çizime ve pencereye bağlama (F2d sonrası), sesleri dinleme. Kayıt şimdilik girdiyi yeniden oynatır (en çok 30 dakika).
+- Oynanabilir sürüm (2026-12-30): `cargo run --release -p angine-game`. 456 test GEÇTİ. 68 s yürüyüş, yük 26: GPU %1 720p 3,6-3,7 ms, 1080p 4,2 ms; kare %1 18,6-21,6 ms (sınır 16,67: yük altında TUTMUYOR, boş makinede ölçülecek). Kalan: gerçek pencerede deneme (fare, ses, gamepad), saydam cam.
 - Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
 
 ### F0 Kurulum ve ölçüm

@@ -15,6 +15,8 @@ use crate::world::{RUN_SPEED, TARGET_STEPS, Thing, WALK_SPEED, World};
 
 /// Radians per look unit (a mouse pixel).
 pub const LOOK: f32 = 0.0025;
+/// Radians per second with the look stick all the way.
+const STICK: f32 = 2.8;
 const REACH: f32 = 2.6;
 const STEP: usize = 1;
 const HIT: usize = 2;
@@ -49,9 +51,9 @@ impl System<World> for PhysicsSystem {
         when_full: WhenFull::Reject,
     };
     fn run(&mut self, w: &mut World, _: StepContext) {
-        w.yaw -= axis(w, "look_x") * LOOK;
+        w.yaw -= axis(w, "look_x") * LOOK + axis(w, "stick_x") * STICK / 60.0;
         w.yaw = (w.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        w.pitch = (w.pitch - axis(w, "look_y") * LOOK).clamp(-1.5, 1.5);
+        w.pitch = (w.pitch - axis(w, "look_y") * LOOK + axis(w, "stick_y") * STICK / 60.0).clamp(-1.5, 1.5);
 
         for t in &mut w.targets {
             if t.left > 0 {
@@ -178,13 +180,12 @@ impl CombatSystem {
                 let me = Bodies::object(w.player.body());
                 w.ballistics.fire(scene, item, eye, aim * Vec3::NEG_Z, me, &mut w.damage);
                 w.npcs.noise(0, eye, 20.0);
-                let muzzle = eye + aim * Vec3::new(0.15, -0.12, -0.6);
+                // The end of the barrel, in the space of the hand socket.
+                let muzzle = hand(w, eye).transform_point3(Vec3::new(0.0, 0.05, -0.17));
                 let _ = w.particles.start(content.effects[0].clone(), muzzle, w.steps);
             }
             if i == 1 {
-                let socket = w.content.hands.skeleton.socket("hand_r").expect("checked by Content::load");
-                let camera = Mat4::from_rotation_translation(w.view(), eye);
-                let blade = w.melee.blade(w.palette.socket_world(camera * w.content.hands.armature, socket));
+                let blade = w.melee.blade(hand(w, eye));
                 let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
                 let me = Bodies::object(w.player.body());
                 w.melee.step(scene, blade, out.swing_started, out.swinging, me, &mut w.damage);
@@ -246,6 +247,12 @@ impl System<World> for CombatSystem {
         Self::weapons(w);
         Self::damage(w);
     }
+}
+
+/// World matrix of the right hand's socket, as of the last step's pose.
+fn hand(w: &World, eye: Vec3) -> Mat4 {
+    let socket = w.content.hands.skeleton.socket("hand_r").expect("checked by Content::load");
+    w.palette.socket_world(w.hands_matrix(eye), socket)
 }
 
 fn drop_item(w: &mut World) {

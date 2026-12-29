@@ -8,7 +8,7 @@ use glam::Vec3;
 use serde::Serialize;
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -729,4 +729,99 @@ pub fn run_headless(opts: RunOptions) -> Result<RunReport, AngineError> {
         validation_messages: validation_messages(),
         allocs: Allocs { per_frame_max, total, scope: ALLOC_SCOPE },
     })
+}
+
+/// A program with its own frame loop, on the window and 60 FPS pacing of this module. It owns its
+/// renderer; the simulation step (`core::step`) is its own business.
+pub trait Program {
+    /// The window exists: build the renderer.
+    fn start(&mut self, window: &Window) -> Result<(), AngineError>;
+    fn window_event(&mut self, window: &Window, event: &WindowEvent);
+    fn device_event(&mut self, event: &DeviceEvent);
+    /// One paced frame. `false` closes the program.
+    fn frame(&mut self, window: &Window) -> Result<bool, AngineError>;
+    /// Drop whatever draws into the window: it closes next.
+    fn stop(&mut self);
+}
+
+struct Host<'a> {
+    program: &'a mut dyn Program,
+    title: &'a str,
+    size: (u32, u32),
+    window: Option<Window>,
+    pacer: Pacer,
+    error: Option<AngineError>,
+}
+
+impl Host<'_> {
+    fn fail(&mut self, el: &ActiveEventLoop, e: AngineError) {
+        self.error = Some(e);
+        el.exit();
+    }
+}
+
+impl ApplicationHandler for Host<'_> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let size = PhysicalSize::new(self.size.0, self.size.1);
+        match el.create_window(Window::default_attributes().with_title(self.title).with_inner_size(size)) {
+            Ok(window) => {
+                let started = self.program.start(&window);
+                self.window = Some(window);
+                if let Err(e) = started {
+                    self.fail(el, e);
+                }
+            }
+            Err(e) => {
+                let e = AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
+                self.fail(el, e);
+            }
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(window) = &self.window else { return };
+        self.program.window_event(window, &event);
+        if matches!(event, WindowEvent::CloseRequested) {
+            el.exit();
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        self.program.device_event(&event);
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let (Some(window), false) = (&self.window, el.exiting()) else { return };
+        let size = window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            // Minimized: sleep until the next window event instead of spinning.
+            el.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        el.set_control_flow(ControlFlow::Poll);
+        self.pacer.wait();
+        match self.program.frame(window) {
+            Ok(true) => {}
+            Ok(false) => el.exit(),
+            Err(e) => self.fail(el, e),
+        }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.program.stop();
+        self.window = None;
+    }
+}
+
+/// Opens a window and runs `program` in it until it says stop or the window is closed.
+pub fn run_program(title: &str, size: (u32, u32), program: &mut dyn Program) -> Result<(), AngineError> {
+    let win = |what: &str, e: String| AngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
+    let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
+    let pacer = Pacer::new(TARGET_FPS, Instant::now());
+    let mut host = Host { program, title, size, window: None, pacer, error: None };
+    event_loop.run_app(&mut host).map_err(|e| win("run_app", e.to_string()))?;
+    host.error.map_or(Ok(()), Err)
 }

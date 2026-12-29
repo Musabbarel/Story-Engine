@@ -48,7 +48,16 @@ pub struct Game {
 impl Game {
     /// `assets` holds `test_world.glb`, `person.glb` and `hands.glb`; `data` is `game/data`.
     pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Vec<AngineError>> {
-        let content = Arc::new(Content::load(assets.as_ref(), data.as_ref())?);
+        Self::load_level(assets, data, None)
+    }
+
+    /// `load` with a level package the caller built from the same `test_world.glb`.
+    pub fn load_level(
+        assets: impl AsRef<Path>,
+        data: impl AsRef<Path>,
+        level: Option<Package>,
+    ) -> Result<Game, Vec<AngineError>> {
+        let content = Arc::new(Content::load(assets.as_ref(), data.as_ref(), level)?);
         let font = Font::load(DEFAULT_FONT, 1080, false).map_err(|e| vec![e])?;
         let mut ui = Ui::new(font, 1920, 4096);
         ui.clear();
@@ -202,7 +211,7 @@ impl Game {
     /// with its model matrix.
     pub fn hands(&self, alpha: f32, palette: &mut Palette) -> (Mat4, Option<(u32, Mat4)>) {
         let (eye, _, _) = self.eye(alpha);
-        let model = Mat4::from_rotation_translation(self.world.view(), eye) * self.content.hands.armature;
+        let model = self.world.hands_matrix(eye);
         self.world.hands.render(alpha, palette);
         let held = self.world.current.and_then(|i| {
             let socket = self.content.hands.skeleton.socket("hand_r")?;
@@ -224,13 +233,19 @@ impl Game {
         Ok(())
     }
 
+    /// The draw list of the HUD, for a screen of the drawer's own (the pause menu).
+    pub fn ui_mut(&mut self) -> &mut Ui<'static> {
+        &mut self.ui
+    }
+
     /// The HUD of this frame. `fps` is the drawer's own measurement.
     pub fn draw_ui(&mut self, fps: u32) -> &Ui<'static> {
         let (w, ui) = (&self.world, &mut self.ui);
         let line = |key: &str| w.story.id(Space::Line, key).map_or("?", |id| w.story.text(id));
         ui.clear();
         ui.crosshair();
-        if let Some((prompt, _)) = w.prompt {
+        // Not over a running dialogue, which the prompt would overlap.
+        if let Some((prompt, _)) = w.prompt.filter(|_| w.story.idle()) {
             ui.prompt(w.story.text(prompt), w.story.hold_progress());
         }
         if let Some((speaker, lines)) = w.story.subtitle() {
@@ -253,8 +268,12 @@ impl Game {
         }
         ui.timings(fps, &times[..rows]);
         let rows = KEYS.map(|(label, bound)| (line(label), line(bound)));
-        ui.keys(line("keys.title"), &rows);
-        if let Some(i) = w.current {
+        // The dialogue's choices stand where the key list does.
+        if count == 0 {
+            ui.keys(line("keys.title"), &rows);
+        }
+        // A blade has nothing to count.
+        if let Some(i) = w.current.filter(|&i| w.weapons[i].ammo() > 0 || w.weapons[i].reserve() > 0 || i != 1) {
             let mut buffer = [0u8; 32];
             let mut out = &mut buffer[..];
             let weapon = &w.weapons[i];

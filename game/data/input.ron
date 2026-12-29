@@ -10,12 +10,15 @@
         "slot2": [Key(Digit2), Pad(DPadUp)],
         "slot3": [Key(Digit3), Pad(DPadRight)],
         "reset": [Key(F5), Pad(Select)],
-        "load": [Key(F9), Pad(Start)],
+        "load": [Key(F9), Pad(Mode)],
+        "pause": [Key(Escape), Pad(Start)],
     },
     axes: {
         "move_x": [Keys(neg: KeyA, pos: KeyD), Pad(axis: LeftStickX)],
         "move_y": [Keys(neg: KeyS, pos: KeyW), Pad(axis: LeftStickY)],
-        "look_x": [MouseX(), Pad(axis: RightStickX)],
-        "look_y": [MouseY(), Pad(axis: RightStickY)],
+        "look_x": [MouseX()],
+        "look_y": [MouseY()],
+        "stick_x": [Pad(axis: RightStickX)],
+        "stick_y": [Pad(axis: RightStickY)],
     },
 )

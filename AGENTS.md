@@ -32,6 +32,15 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     angine explain <code> [--json]
     angine help
 
+    cargo run --release -p angine-game                    # binary: test-dunyasi, the playable test world (window)
+    test-dunyasi [--record FILE]
+    test-dunyasi --headless --frames N [--input FILE] [--size WxH] [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]
+
+- `test-dunyasi` runs from any directory inside the repo. Keys are on screen; Escape pauses, a click or
+  "Devam" goes on. It packs `game/assets` into `target/test-dunyasi/` and bakes the sky light on first start.
+- `--headless` replays recorded input, one 60 Hz step per frame, and prints a JSON report (same input, same
+  report). `--bench` paces to 60 FPS and adds load, frame, CPU and GPU times. Recorded inputs for pictures and
+  a 68 s walk: `cargo test --release -p angine-game --test tour -- --ignored`.
 - `run` shows a scene in a window with a moving camera until it is closed or Escape is pressed. For people.
 - `run --headless` renders a built-in scene (default: sample) without a window or display server, writes frame FRAME
   (default: the last) as PNG and prints the state as JSON. This is how you look at your work.
@@ -67,11 +76,11 @@ No other commands exist. `new` and the like are planned, not built.
     engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
-    engine/src/app.rs           what `bench` and `run` do, winit loop
+    engine/src/app.rs           what `bench` and `run` do, winit loop, `run_program` for a game's own loop
     cli/src/main.rs             `angine` binary, argument parsing
     pack/                       glTF -> package library             docs/ai/assets.md
     bench/                      comparison with Rapier (`--example rapier`)
-    game/                       empty stub
+    game/                       playable test world: simulation (`Game`), drawing and window (`test-dunyasi`), data in game/data
     yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
 
 ## Error format

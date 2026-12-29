@@ -27,6 +27,9 @@ pub const WALK_SPEED: f32 = 3.3;
 pub const RUN_SPEED: f32 = 5.5;
 pub const EYE: f32 = 1.65;
 pub const DOOR_ANGLE: f32 = 100.0;
+/// Moves the hands from where the model has them, in view space: closer to the eye the forearms fill
+/// the picture.
+pub const HANDS_AT: Vec3 = Vec3::new(0.0, -0.08, -0.16);
 /// Set in the `fracture` mesh id of a whole object, to tell it from a piece's.
 pub const INTACT: u32 = 1 << 31;
 /// Steps a target takes to fall back and stand up again.
@@ -406,6 +409,12 @@ impl World {
 
     pub fn view(&self) -> Quat {
         Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch)
+    }
+
+    /// The hands' model matrix for an eye there. What is drawn and what a blade sweeps.
+    pub fn hands_matrix(&self, eye: Vec3) -> Mat4 {
+        let view = self.view();
+        Mat4::from_rotation_translation(view, eye + view * HANDS_AT) * self.content.hands.armature
     }
 
     /// Choices of the running dialogue, for the UI.

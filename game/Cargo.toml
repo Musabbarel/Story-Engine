@@ -11,6 +11,11 @@ glam = "0.34.4"
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+winit = "0.30.13"
+
+[[bin]]
+name = "test-dunyasi"
+path = "src/main.rs"
 
 [dev-dependencies]
 png = "0.17.16"

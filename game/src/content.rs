@@ -3,14 +3,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use angine_engine::anim::{Bone, Character, Clip, Skeleton, Socket, Tracks, Transform};
+use angine_engine::anim::{Character, Clip, Skeleton};
 use angine_engine::combat::{ClipInfo, ItemSet, Names};
 use angine_engine::core::error::{self, AngineError};
 use angine_engine::core::input::ActionMap;
 use angine_engine::particles::Effect;
 use angine_pack::Package;
-use angine_pack::package::NONE;
-use glam::{Mat4, Quat, Vec3};
+use glam::Mat4;
 use serde::Deserialize;
 
 /// Item names, in slot order.
@@ -77,77 +76,27 @@ fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<Angin
 /// Skeleton, clips and actions of the first skin of a package.
 fn rig(path: &Path, actions: &Path) -> Result<Rig, Vec<AngineError>> {
     let package = package(path)?;
-    let label = path.display().to_string();
-    let joints: Vec<_> = package.joints.iter().filter(|j| j.skin == 0).collect();
-    let bone_of = |node: u32| joints.iter().position(|j| j.node == node);
-    let local = |node: usize| {
-        let n = &package.nodes[node];
-        Mat4::from_scale_rotation_translation(n.s.into(), Quat::from_array(n.r), n.t.into())
-    };
-    let mut armature = Mat4::IDENTITY;
-    let mut bones = Vec::new();
-    for (i, joint) in joints.iter().enumerate() {
-        let node = &package.nodes[joint.node as usize];
-        let parent = if node.parent == NONE { None } else { bone_of(node.parent) };
-        if parent.is_some_and(|p| p >= i) {
-            // Skin vertices index joints by position, so they cannot be reordered here.
-            return Err(vec![fail(label, "a joint listed before its parent", "parent joints first")]);
-        }
-        if parent.is_none() {
-            let mut above = node.parent;
-            armature = Mat4::IDENTITY;
-            while above != NONE {
-                armature = local(above as usize) * armature;
-                above = package.nodes[above as usize].parent;
-            }
-        }
-        bones.push(Bone {
-            name: package.name(node.name).to_owned(),
-            parent,
-            rest: Transform { translation: node.t.into(), rotation: Quat::from_array(node.r), scale: node.s.into() },
-            inverse_bind: Mat4::from_cols_array(&joint.inverse_bind),
-        });
-    }
-    let sockets = bones
-        .iter()
+    let one = |e| vec![e];
+    let skin = package.skin(0).map_err(one)?;
+    let clips = package
+        .clip_names()
         .enumerate()
-        .filter(|(_, b)| b.name == "hand_r")
-        .map(|(bone, _)| Socket { name: "hand_r".into(), bone, offset: Mat4::IDENTITY })
-        .collect();
-    let skeleton = Skeleton::new(bones, sockets).map_err(|e| vec![e])?;
-
-    let mut clips: Vec<(String, Clip)> = Vec::new();
-    let count = package.channels.last().map_or(0, |c| c.clip + 1);
-    for clip in 0..count {
-        let mut tracks: Vec<Tracks> = (0..skeleton.bones().len())
-            .map(|_| Tracks { translation: vec![], rotation: vec![], scale: vec![] })
-            .collect();
-        let (mut name, mut duration) = (String::new(), 0.0f32);
-        for c in package.channels.iter().filter(|c| c.clip == clip) {
-            name = package.name(c.clip_name).to_owned();
-            let times = &package.anim[c.first_time as usize..(c.first_time + c.count) as usize];
-            duration = times.iter().fold(duration, |a, &t| a.max(t));
-            let Some(bone) = bone_of(c.node) else { continue };
-            let width = if c.path == 1 { 4 } else { 3 };
-            let values = &package.anim[c.first_value as usize..][..times.len() * width];
-            let keys = times.iter().copied().zip(values.chunks_exact(width));
-            let track = &mut tracks[bone];
-            match c.path {
-                0 => track.translation = keys.map(|(t, v)| (t, Vec3::from_slice(v))).collect(),
-                1 => track.rotation = keys.map(|(t, v)| (t, Quat::from_slice(v).normalize())).collect(),
-                _ => track.scale = keys.map(|(t, v)| (t, Vec3::from_slice(v))).collect(),
-            }
-        }
-        clips.push((name, Clip::new(&skeleton, f64::from(duration), &tracks).map_err(|e| vec![e])?));
-    }
-    let named: Vec<(&str, &Clip)> = clips.iter().map(|(name, clip)| (name.as_str(), clip)).collect();
+        .map(|(i, name)| Ok((name, package.clip(i, &skin)?)))
+        .collect::<Result<Vec<(&str, Clip)>, _>>()
+        .map_err(one)?;
+    let named: Vec<(&str, &Clip)> = clips.iter().map(|(name, clip)| (*name, clip)).collect();
     let character = Character::load(actions, &named, &EVENTS)?;
-    Ok(Rig { package, skeleton, character, armature })
+    drop(clips);
+    Ok(Rig { package, skeleton: skin.skeleton, character, armature: skin.root })
 }
 
 impl Content {
-    pub fn load(assets: &Path, data: &Path) -> Result<Content, Vec<AngineError>> {
-        let level = package(&assets.join("test_world.glb"))?;
+    /// `level` is the packed `test_world.glb` when the caller has one (with baked light, say).
+    pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Vec<AngineError>> {
+        let level = match level {
+            Some(level) => level,
+            None => package(&assets.join("test_world.glb"))?,
+        };
         let person = rig(&assets.join("person.glb"), &data.join("characters/person.ron"))?;
         let hands = rig(&assets.join("hands.glb"), &data.join("characters/hands.ron"))?;
 

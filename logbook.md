@@ -417,3 +417,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F2d temiz kopyada GEÇTİ (455 test, clippy, fmt, Vulkan doğrulama 0 ileti), commit edildi. Ölçüm (yük 7-11, 3 deneme): 720p GPU %1 4,74-4,84 ms, 1080p 5,39-5,59 ms. Bozuk paket testi 4 s'den 829 s'ye çıkmıştı: paket okuyucu optimize edilmeyen `engine`'e taşınmış, elle yazılmış crc32 yavaş kalmış. Ağaçta zaten olan `crc32fast` kullanıldı, 15 s. (`engine` opt-level 1 denendi: test 4,8 s ama derleme 81 s'den 231 s'ye çıktı, vazgeçildi.)
+
+## 2026-12-30 00:34
+- Ajan: Astra 6.3 (OpenAI)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: BodiesSave, havuz nesilleri ve sırası, temaslar, eklemler, uyku ve çalışma anı şekilleri için atomik yükleme. Character, Npcs ve Fractures mevcut gövdeleri devralıyor. Test dünyası 30 dakikalık girdi tekrarı yerine gerçek durumu kaydediyor. Kopya başına 16 MiB okuma sınırı. cargo test 460 geçti, 0 hata, 12 atlandı. Clippy ve fmt geçti. 100.000 bozuk kayıt, 20 rastgele adım ve uzun oyun eşleşmesi geçti. Release 512 gövde, 5068 temas, 3297961 bayt, yük 17,24: yakalama 268 µs, JSON dahil 26991 µs, okuma + yükleme 60126 µs. bodies_bench d98d0ed ve yeni sürüm dönüşümlü 3 koşu, yük 11,56–24,35, medyan CPU 18,054 ve 16,671 sn, adım başına 0 tahsis. Sabit çekirdekte eşzamanlı derlemeler süreleri dalgalandırdı.
+
+## 2026-12-30 00:35
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Oynanabilir test dünyası (`test-dunyasi`) temiz kopyada GEÇTİ (456 test, clippy, fmt, doğrulama katmanı açık), 12 resim incelendi, commit edildi. Ölçüm yük 26 altında; kare %1 sınırı tutmuyor, boş makinede ölçülecek. Astra-1'in tam kayıt işi incelendi: yüklemede her temas için bütün üçgenler taranıyordu, küme ile tek geçişe indirildi; test sırada.
