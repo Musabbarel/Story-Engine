@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 22:24. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-29 22:30. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. Kullanıcı 22:00'de ayrıldı ve "ben gelene kadar gece modu" dedi: dönünce modu sor.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -23,7 +23,7 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: test dünyasının simülasyon yarısı, `game/` (çizim hariç; çizim F2d sonrası bağlanacak). NPC 10 hata düzeltmesini teslim etti |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F8b commit edildi (overseer düzeltmesiyle, sınır 64) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR: test dünyası 3B varlıkları (`game/assets/`, `pack/examples/test_assets.rs`). F3b-2 teslim etti |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | DURDU, Codex kotası (23:57). Test dünyası varlıkları bitmişti, yalnızca son denetimi kalmıştı; overseer denetledi ve commit etti, sürdürmeye gerek yok |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (00:40): yarım kaldı, F7 araba, tekne, dönen yol |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (00:40): yarım kaldı, F2b parçacık hızlandırma |

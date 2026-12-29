@@ -382,3 +382,8 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: NPC düzeltmeleri (28/28 bağımsız test) ve F3b-2 temiz kopyada GEÇTİ (tüm testler, clippy, fmt), commit edildi. NPC ölçümü yük 21: 60 Hz ortalama 0,248 ms, işlemci süresi 0,204 ms, ayırma 0. Not: 21:35-22:30 arası kayıtlarımın saatleri birkaç dakika ileri yazılmış.
+
+## 2026-12-29 22:35
+- Ajan: Astra-1 (Astra 6.3), kaydı overseer yazdı (kota ajanı durdurdu)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Test dünyası varlıkları: `pack/examples/test_assets.rs` üreticisi, `game/assets/{test_world,person,hands}.glb`, isim tablosu. Overseer temiz kopyada denetledi: üretim bit düzeyinde aynı, `angine check` 0 hata, ışıklı paketleme çalıştı (dünya 5.490 üçgen, paket 3,0 MB), pack testleri, clippy, fmt geçti. Commit edildi.
