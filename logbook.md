@@ -442,3 +442,28 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Tam kayıt (Astra-1) temiz kopyada GEÇTİ (460 test, clippy, fmt, 10 büyük fizik testi), commit edildi. Yük 28-32 altında oyun kare %1 25-33 ms, GPU %1 3,8-3,9 ms; süre ölçümü bu yükte karar için kullanılamaz. Kayıt karesinde bir kez 119 ayırma var, diğer karelerde ölçülmedi. Astra-1 araç modellerini teslim etti, denetim sırada; Astra-2 test dünyasını bağımsız test ediyor.
+
+## 2026-12-30 01:24
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (spesifik istek: Gemini kotası neden 30 dakikada bitti)
+- Yapılan iş: Yerel kullanım kayıtları incelendi. Neden: overseer yarım işleri temizlemeden sürdürdü. Carbon-1 benzer sayıda adımda temiz bağlamla 2,08M, eski bağlamla 6,85M girdi token'ı harcadı. Kural değişti: yarım iş de temiz bağlam ve kısa devir notuyla başlar.
+
+## 2026-12-30 01:29
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (spesifik istek: hiçbir ajan 400k context'i geçemez)
+- Yapılan iş: Ölçüldü: Opus-1 879k, overseer 467k, Sonnet-2 en çok 652k olmuş. Opus-1 durduruldu ve temiz bağlamla yeniden başlatıldı (işi commit'liydi). `.claude/settings.json` ile otomatik sıkıştırma 350k'ye kondu, ölçüm betiği `context.py` ve ajan kuralı eklendi. Carbon-2 kotada takılı kaldığı için iptal edildi.
+
+## 2026-12-30 01:33
+- Ajan: Astra-2 (GPT-6.3 Astra)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: 52fb7c8 temiz kopyasında bağımsız headless oyun ve F2d testi. game/tests/play_stress.rs ve engine/tests/render_stress.rs eklendi. 44 sınır denemesinde 24 kaçış, 5×108000 adımda 0 ayırma ve 5 kaçış. Duvar dışına eşya kaybı, duvarı delen kılıç, bırakılan silahın çizimi ve vuruşu, duraklatmada takılan headless girdi için toplam 8 göz ardı edilen hata testi. 50 kırma turu ve 4083 noktada kayıtsız F9/F5 geçti. Vulkan 6 boyutta 0 mesaj, 8 çizim testi geçti. Kaynak değişmedi, commit yok.
+
+## 2026-12-30 01:35
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (spesifik istek: 400k sınırı ve 2 compact sonrası clear sisteme ve sistem promptuna işlensin)
+- Yapılan iş: Claude, Codex ve Gemini genel ayarlarına otomatik compact ve `context_guard.py` kancası eklendi, sistem promptuna bölüm 8 yazıldı, eski ayarlar yedeklendi. Kanca elle verilen olaylarla denendi; gerçek compact ve gerçek Gemini koşusunda henüz görülmedi. Astra-2 test dünyasında 6 hata buldu (en ağırı: oyuncu avlu duvarından atlayıp boşluğa düşüyor).
+
+## 2026-12-30 01:35
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (spesifik istek: "kendini clear'a ayarla")
+- Yapılan iş: F7 varlıkları temiz kopyada GEÇTİ (clippy, fmt, pack ve oyun testleri, üretim bit düzeyinde aynı), commit edildi. Kural güncellendi: gece modunda ana ajan 2 compact'tan sonra kendini temizler. Devir notu `anlık.md` içine yazıldı, overseer kendi thread'ini temiz context ile yeniden başlatıyor.

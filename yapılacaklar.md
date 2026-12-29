@@ -502,6 +502,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] Dönen yol parçaları, orijin kaydırma. (Carbon)
 - [ ] 10 dakikalık otomatik sürüş testi. (Neon)
 - Kabul: 10 dakikada RAM artışı yok, bölge geçişinde takılan kare yok. Tekne dalgada 5 dakika devrilmeden yüzer. Araba ve tekne aynı koltuk, kamera ve girdi kodunu kullanır.
+- F7 varlıkları (2026-12-30): araba 4.588, tekne 1.874, yol 6.792, göl 3.204 üçgen; denetim GEÇTİ. Saydam cam F2d-2 ile gelecek (2 uyarı).
 
 ### F8 Parçalama
 

@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 01:10. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 01:35. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. Kullanıcı 30 Aralık 00:23'te "biraz daha gece modundan devam et, ben geleceğim, o zaman testi yaparız" dedi. Dönünce: `cargo run --release -p angine-game` ekranında açılacak ve mod sorulacak. Kendiliğinden pencere açma.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -8,25 +8,35 @@ Son güncelleme: 2026-12-30 01:10. `/clear` sonrası önce bu dosyanın tamamın
 
 ## İlk yapılacaklar (/clear sonrası)
 
-1. Çalışan 4 ajanın durumuna `t3_thread_list` (`includeSubagents: true`) ile BİR kez bak. Bitenin raporunu `t3_thread_read` ile oku. Çalışanları yoklama, biterken bildirim gelir.
-2. Bitenleri aşağıdaki "Teslim döngüsü" ile test et, commit et, yeni iş ver.
-3. Carbon'lardan biri bitince Neon-1'e bağımsız test ver: test dünyası (oynanış), çizim (F2d), kırılma, ışık pişirici. Aynı anda en fazla 2 Gemini.
-4. `error.rs` içindeki `VEHICLE_*` satırları Carbon-1'in, commit edilmedi.
+Overseer 30 Aralık 01:40 civarı kendini temizledi (context 608k idi). Kullanıcı gece modunun sürmesini istedi; dönünce test dünyası ekranında açılacak.
+
+1. `python3 .tools/overseer/context.py` çalıştır. Kendi context'in 380k ayarıyla mı başladı, bak; ilk gerçek compact'ta `~/.agents/context-guard/` sayacını kontrol et.
+2. Çalışanlar: Opus-1 (F2d-2: saydam cam, paket ışığı, parçacık ışığı) ve Sonnet-2 (F10: `bench --baseline`, `errors.md`, `costs.md`, `angine new`). Bitince bildirim gelir, yoklama.
+3. **Test dünyası hataları (Astra-2 buldu, düzeltilmedi).** Kullanıcı oynamadan önce düzelt. Yeni iş olarak Sonnet-2'ye (boşalınca) veya Astra-1'e ver, `freshContext: true`. Testler: `game/tests/play_stress.rs` (8 `#[ignore]`), `engine/tests/render_stress.rs`; ikisi de commit edilmedi, düzeltmeyle birlikte edilecek.
+   - Kritik: oyuncu (3,17) yönünden koşup zıplayınca 1,1 m avlu duvarını aşıp boşluğa düşüyor (`pack/examples/test_assets.rs:160`): sınır çarpışmasını yükselt.
+   - Yüksek: sınırda bırakılan eşya dünyadan düşüyor (`game/src/systems.rs:265`).
+   - Yüksek: savurup bırakılan kılıç sonradan duvar kırıyor (`systems.rs:191`).
+   - Yüksek: duvara dayalı bırakılan kılıç duvarın öbür yüzünden çıkıyor (`systems.rs:265`).
+   - Orta: şarjör değiştirirken bırakılan tabanca hem elde hem havada (`game/src/lib.rs:216`).
+   - Orta: ekransız oynatıcı duraklatılınca girdiyi tüketmiyor (`game/src/main.rs:453`).
+   - Oynanış: sandıkla kapı zorlanabiliyor; konuşmadan uzaklaşınca seçenekler kalıyor.
+4. 05:47 için alarm kur (`CronCreate`, tek sefer): Gemini kotası açılır. Önce Carbon-1 (F7), o bitince Carbon-2 (F2b hız); teker teker, `freshContext: true`. İlk koşuda `context-guard` kancasının Gemini'de çalıştığını doğrula.
+5. Ajanlar durunca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
 
 ## Ajan havuzu
 
-Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A` + aşağıdaki son ek. Yeni iş: `t3_thread_send(threadId, freshContext: true)`. Yarım işi sürdürme: `mode: "auto"`.
+Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A` + aşağıdaki son ek. Her iş, yarım iş dahil, `t3_thread_send(threadId, freshContext: true)` ile başlar; yarım işte dosyaları, kalan hatayı ve bilinenleri kısa devir notu olarak yaz. `mode: "auto"` yalnızca birkaç dakikalık küçük düzeltme içindir: eski sohbet her adımda yeniden okunur (Carbon-1: temizken 2,1M, sürdürülünce 6,9M girdi token'ı).
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (23:32): F2d-2 saydam yüzey (cam), `load_level` ışık bölümü, parçacık ışığı, 1080p GPU 5,5 ms -> 5 ms. F2d\'yi teslim etti |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (01:31, temiz bağlamla): F2d-2 saydam yüzey, `load_level` ışık bölümü, parçacık ışığı. Önceki koşu 879k context\'te durduruldu; işi `target/f2d-src` commit 927ac8d\'de |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (00:25): F10 parçaları (`errors.md`/`costs.md` üretimi, `bench` gerileme kapısı, `angine new`). `test-dunyasi` teslim edildi, overseer test ediyor |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR: test dünyası ve F2d çiziminin bağımsız testi (`game/tests/play_stress.rs`) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F7 3B varlıklarını teslim etti; resimler iyi, denetim `scratchpad/av.sh` (temiz kopya `av_yol`) |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Test dünyası bağımsız testini teslim etti: 1 kritik, 3 yüksek, 2 orta hata (`game/tests/play_stress.rs`, 8 `#[ignore]`; `engine/tests/render_stress.rs`). Düzeltme Sonnet\'e verilecek |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F7 3B varlıkları commit edildi |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | ÇALIŞIYOR (00:47 sürdürüldü): F7 araba, tekne, su, yol (`engine/src/vehicle`), kayıt desteği dahil |
-| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | ÇALIŞIYOR (00:47 sürdürüldü): F2b parçacık hızlandırma, 1,25 ms -> 0,3 ms |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (yaklaşık 05:45): F7 yarım. 12 testten 3 geçti, 7 kaldı, 2 uzun test atlandı (`cargo test -p angine-engine --lib vehicle`). Dosyalar canlıda; temiz bağlamla sürdür |
+| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (yaklaşık 05:45): F2b hız işi, canlıda değişiklik yok; temiz bağlamla yeniden başlat |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
 
@@ -34,7 +44,8 @@ Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 
 ## Kullanıcı kuralları (bu projede verdiği)
 
-- Gemini: aynı anda en fazla 2 ajan (Carbon + Neon toplam), hepsi `medium`.
+- **KESİN: hiçbir ajan (overseer dahil) 400k context'i geçemez** (30 Aralık). 2 compact sonrası alt ajana `/clear`; overseer 2 compact sonrası kullanıcıdan `/clear` ister, gece modunda sormaz. Uygulama: sistem promptu bölüm 8, `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `~/.agents/context_guard.py` (yedekler `~/.agents/yedek/`). Gerçek Gemini koşusunda henüz denenmedi: ilk Carbon işinde bak. Her teslimde ve her yeni görevden önce `python3 .tools/overseer/context.py`: 300k üstündeki ajana iş vermeden önce temiz bağlam, 400k'ye yaklaşanı durdur. Kural `AGENT_RULES.md` içinde de var.
+- Gemini: aynı anda en fazla 2 ajan (Carbon + Neon toplam), hepsi `medium`. Kota 5 saatte yaklaşık 9-11M girdi token'ı (3 pencerenin kaydından tahmin); mümkünse teker teker çalıştır.
 - Astra: kod da yazabilir, `medium`. Kota hızlı bitti; ağır işlerde teker teker çalıştır.
 - 3B işleri kullanıcının ekranında pencerede göster. Kullanıcı motor yapmadı; sade Türkçe anlat, "eli5" sever.
 - Kritik kodu yazan ajan kendi işini tek başına onaylamaz; başka model de dener.

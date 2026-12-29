@@ -63,3 +63,66 @@ below are for character RON events, in seconds. GLB stores motion only.
 | hands | sword_idle | 2 | — |
 | hands | sword_swing | 0.6 | hit_start 0.18, hit_end 0.36 |
 | hands | use | 0.8 | — |
+
+## Vehicle corner
+
+Run `cargo run -p angine-pack --example vehicle_assets` from the workspace root.
+Each GLB embeds a generated 128 × 128 palette. All coordinates below are XYZ
+metres relative to the vehicle pose, tile centre or basin centre. Right is +X,
+up +Y, forward −Z. Sizes include trim and mirrors unless stated otherwise.
+
+| GLB | Size | Origin | Triangles |
+|---|---|---|---:|
+| car | 2.291 × 1.854 × 4.161 | chassis centre, 0.71 above road at full extension | 4588 |
+| boat | 1.942 × 1.308 × 4.508 | hull centre, keel at −0.35 Y | 1874 |
+| road | four overlapping 25 m alternatives, select by zone | road surface at centre | 6792 |
+| pool | 60 × 3.56 × 60 basin including rim, trees extend beyond | nominal water level, floor at −3 Y | 3204 |
+
+The nine named socket nodes also have matching `spawn` records. Use the node
+transform to rotate a moving mesh. Positions are in the closed, neutral pose.
+For paired rows the negative X value is left.
+
+| Socket | Car | Boat | Motion / axis |
+|---|---|---|---|
+| driver_seat | −0.35,0.30,−0.10 | 0,0.25,0.35 | hip anchor, looks −Z |
+| steering_wheel | −0.35,0.42,−0.50 | 0,0.60,−0.05 | Ø0.36, Z, 444 triangles |
+| speed_needle | −0.4465,0.535,−0.699 | −0.0965,0.715,−0.249 | 0 to −240° about Z, 24 triangles |
+| rpm_needle | −0.2535,0.535,−0.699 | 0.0965,0.715,−0.249 | same sweep, 24 triangles |
+| head_light_l / head_light_r | ±0.62,0.19,−2.046 | ±0.56,0.39,−1.88 | −Z |
+| tail_light_l / tail_light_r | ±0.62,0.19,2.046 | ±0.56,0.39,1.75 | +Z |
+| exhaust | −0.58,−0.209,2.09 | 0,0.23,2.16 | +Z |
+
+Use the simulation eye points (−0.35,0.85,−0.10) and (0,1.05,0.35)
+with 65° vertical FOV. Glass is optional and uses glTF BLEND. Lamps use
+an emissive texture. Both vehicles have a fixed `cockpit` and `lamps`.
+
+| Model and nodes | Pivot / dimensions | Motion | Triangles |
+|---|---|---|---:|
+| car wheel_fl / wheel_fr | ±0.8,−0.38,−1.32, radius 0.33 | steer Y, roll X | 456 each |
+| car wheel_rl / wheel_rr | ±0.8,−0.38,1.28, radius 0.33 | roll X | 456 each |
+| car door_l / door_r | ±0.843,0.155,−0.92, length 1.12 | left −Y, right +Y, glass_l/r children | 98 each including glass |
+| car boot | 0,0.374,1.31, lid 1.55 × 0.075 × 0.72 | open about −X | 36 |
+| car body / cockpit / lamps / windows | chassis origin | fixed | 1092 / 892 / 48 / 8 |
+| boat outboard | 0,0,2 | rudder Y | 48 |
+| boat propeller | 0,−0.20,0 relative to outboard, Ø0.36 | local Z | 48 |
+| boat hull / cockpit / lamps / windscreen | hull origin | fixed | 452 / 784 / 48 / 2 |
+| pool / pool_jetty | deck X ±1.275, Y 0.56, Z 14…28 | fixed, engine supplies water | 2508 / 696 |
+
+Wheel mounts are at Y −0.08. Replace the rest extension of 0.30 with the
+simulation value. The car and boat physics half-extents are respectively
+(0.90,0.42,2.05) and (0.95,0.35,2.25).
+
+### Road tiles
+
+Place the next zone at Z −25 relative to the previous one. Each zone contains
+the named mesh and its `_lights` mesh. Four punctual lights sit at X ±3.88,
+Y 5.34, Z ±6.25. Lane stripes repeat every 5 m. End profiles at Z ±12.5
+match highway. Bridge and checkpoint approach their middle dimensions over
+2 m at each end. Physics uses constant dimensions per tile.
+
+| Zone | Feature | Road width | Curb width × height | Wall height | Triangles including lights |
+|---|---|---:|---|---:|---:|
+| highway | straight | 10 | 1 × 0.14 | 0.9 | 1932 |
+| junction | side street on +X behind the continuous barrier, use highway collision | 10 | 1 × 0.14 | 0.9 | 1836 |
+| bridge | suspension bridge | 9 | 0.8 × 0.16 | 1.3 | 972 |
+| checkpoint | bus shelter on +X | 10 | 1 × 0.14 | 1.4 | 2052 |
