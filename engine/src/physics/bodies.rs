@@ -10,9 +10,9 @@ use super::bvh::MovingBox;
 use super::contact::{MARGIN, Point, Points, Side, collide, triangle_normal};
 use super::joint::{Joint, JointDesc};
 use super::narrow::{self, Cloud, Convex, Warm};
-use super::shape::{Aabb, Collider, Pose, Shape, SurfaceId};
+use super::shape::{Aabb, Collider, Kind, Pose, Shape, SurfaceId};
 use super::solver::{self, Drift, Impulses, Mover, Row, SUBSTEPS, Setup, Speed};
-use super::world::{Filter, ObjectId, Scene, StaticWorld, Target};
+use super::world::{Filter, ObjectId, Scene, StaticWorld, Target, sweep_free_one};
 use crate::core::error::{AngineError, JOINT_INVALID};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, Pool, WhenFull};
@@ -1074,26 +1074,36 @@ impl Bodies {
         }
     }
 
-    /// Tunnelling check: sweeps a ball inside the first shape along the way of this step. Returns
-    /// where the mass centre may go. The rest of the overlap is solved as a contact in the next step.
-    fn stop_at_wall(&self, world: &StaticWorld, handle: Handle<Body>, b: &Body, turned: Quat, to: Vec3) -> Vec3 {
-        let part = b.parts[0] as usize;
-        let shape = self.colliders[part].shape();
-        let radius = 0.75 * shape.inner_radius();
-        let middle = self.places[part].position() + self.places[part].rotation() * shape.unit_mass().center;
-        let start = b.pose.position() + b.pose.rotation() * middle;
-        let end = to + turned * (middle - b.center);
-        let way = end - start;
-        if way.length() < 0.5 * radius {
-            return to;
+    /// Tunnelling check: sweeps a ball inside each shape along the way of this step. Returns where
+    /// the mass centre may go. The rest of the overlap is solved as a contact in the next step.
+    fn stop_at_wall(&self, world: &StaticWorld, handle: Handle<Body>, b: &Body, turned: Quat, mut to: Vec3) -> Vec3 {
+        let slot = handle.slot() as u32;
+        for &part in &b.parts[..b.part_count as usize] {
+            let (shape, place) = (self.colliders[part as usize].shape(), self.places[part as usize]);
+            let radius = 0.75 * shape.inner_radius();
+            let middle = place.position() + place.rotation() * shape.unit_mass().center;
+            let start = b.pose.position() + b.pose.rotation() * middle;
+            let way = to + turned * (middle - b.center) - start;
+            let length = way.length();
+            if length < 0.5 * radius {
+                continue;
+            }
+            // Not `Shape::sphere`: it refuses a ball this small inside the smallest shapes.
+            let (ball, start) = (Shape(Kind::Sphere { radius }), Pose::at(start));
+            let hit = Scene { world, moving: &[] }.sweep_free(&ball, start, way, length, b.collides_with.into());
+            let mut free = hit.map_or(length, |h| h.distance);
+            let path = MovingBox::new(start.position(), Vec3::splat(radius), way / length);
+            for c in &self.colliders {
+                // The same rule as for contacts: masks of both sides, joints and ignored bodies.
+                if c.id != slot && path.enter(free, &c.aabb()).is_some() && self.may_touch(slot, c.id) {
+                    free = sweep_free_one(&ball, start, way, free, c).unwrap_or(free);
+                }
+            }
+            if free < length {
+                to -= way * (1.0 - free / length);
+            }
         }
-        let Ok(ball) = Shape::sphere(radius) else { return to };
-        let scene = Scene { world, moving: &self.colliders };
-        let filter = Filter { layers: b.collides_with, exclude: Some(Self::object(handle)) };
-        match scene.sweep_free(&ball, Pose::at(start), way, way.length(), filter) {
-            Some(hit) => to - way * (1.0 - hit.distance / way.length()),
-            None => to,
-        }
+        to
     }
 
     /// Puts groups of touching bodies to sleep when none of them has moved for a while.

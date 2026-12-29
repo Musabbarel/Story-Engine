@@ -97,7 +97,11 @@ impl BodyDesc {
     pub(super) fn is_usable(&self) -> bool {
         let pose = self.pose.position().is_finite() && self.pose.rotation().is_finite();
         let places = self.parts.iter().flatten().all(|p| p.1.position().is_finite());
-        pose && places && self.velocity.is_finite() && self.spin.is_finite() && self.spin_damping >= 0.0
+        pose && places
+            && self.velocity.is_finite()
+            && self.spin.is_finite()
+            && self.spin_damping.is_finite()
+            && self.spin_damping >= 0.0
     }
 }
 

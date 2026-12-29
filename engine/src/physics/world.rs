@@ -430,6 +430,13 @@ impl Scene<'_> {
     }
 }
 
+/// `Scene::sweep_free` against one collider. Returns the distance.
+pub(super) fn sweep_free_one(shape: &Shape, pose: Pose, dir: Vec3, max: f32, c: &Collider) -> Option<f32> {
+    let (unit, max) = travel(dir, max)?;
+    let hit = narrow::sweep(shape.cloud(pose).view(), c.shape().cloud(c.pose()).view(), unit, f64::from(max), true);
+    hit.map(|h| h.distance as f32)
+}
+
 /// Runs `f` with the target as a convex shape.
 fn against(target: Target, f: impl FnOnce(Convex) -> Option<Contact>) -> Option<Contact> {
     match target {
