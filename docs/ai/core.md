@@ -98,3 +98,24 @@ E0200 arena_exhausted  8 bytes (align 8)
   düzelt: Raise the arena capacity at construction, or allocate less per frame. `high_water()` shows the real peak.
   bilgi: angine explain E0200
 ```
+
+## Measuring allocations
+
+`engine/src/core/measure.rs`. Counts heap allocations so "no allocation inside a frame" can be checked.
+
+```rust
+#[global_allocator]
+static ALLOC: angine_engine::core::measure::CountingAlloc = angine_engine::core::measure::CountingAlloc;
+
+measure::section_begin();           // start counting on this thread, counter = 0
+/* ... code under test ... */
+let allocs: u64 = measure::section_end();   // stop counting, return allocations since section_begin
+```
+
+- Install `CountingAlloc` only in binaries and tests that measure (`angine` does; the engine test build does).
+  Without it installed, `section_end()` always returns 0, which proves nothing.
+- Counts `alloc`, `alloc_zeroed` and `realloc` (a growing `Vec` counts each regrow). Frees are not counted.
+- Scope limits: Rust heap allocations on the thread that called `section_begin`, only. Other threads and
+  allocations made by C code (GPU driver, validation layer) are not seen. Sections do not nest: a second
+  `section_begin` resets the counter.
+- `angine bench` wraps `render_frame` in a section and reports `allocs.per_frame_max` and `allocs.total`.

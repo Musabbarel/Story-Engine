@@ -49,14 +49,37 @@ map.action("jump") -> Option<ActionId>;  map.axis("move_x") -> Option<AxisId>   
 InputSampler::new(map);  sampler.apply(RawEvent);  sampler.sample() -> StepInput;  sampler.set_map(map)
 step_input.held(a) / .pressed(a) / .released(a) -> bool;  step_input.axis(id) -> f32
 
-RawEvent::{Key, Mouse, MouseMotion, Pad, PadAxis}
+pub enum RawEvent {
+    Key { key: Key, down: bool },
+    Mouse { button: MouseButton, down: bool },
+    MouseMotion { dx: f32, dy: f32 },      // relative, device units
+    Pad { button: PadButton, down: bool },
+    PadAxis { axis: PadAxis, value: f32 }, // -1.0..1.0; clamped
+}   // Clone, Copy, Debug, PartialEq
+
 winit_edge::from_window_event(&WindowEvent) -> Option<RawEvent>        // keyboard (repeats ignored), mouse buttons
 winit_edge::from_device_event(&DeviceEvent) -> Option<RawEvent>        // raw mouse motion
-GamepadPoller::new() -> Result<_, AngineError>;  poller.poll(&mut sampler)   // gilrs
+GamepadPoller::new() -> Result<GamepadPoller, AngineError>;  poller.poll(&mut sampler)   // gilrs
 
-Recorder::new(capacity_steps);  rec.record(StepInput) -> bool;  rec.save(path, &map);  rec.lost()
-Replayer::load(path, &map) / from_text(text, &map, origin);  replay.next_step() -> Option<StepInput>
+impl Recorder {
+    pub fn new(capacity_steps: usize) -> Recorder;                      // allocates once
+    pub fn record(&mut self, s: StepInput) -> bool;                    // false + lost += 1 when full; no allocation
+    pub fn len(&self) -> usize;       pub fn is_empty(&self) -> bool;
+    pub fn lost(&self) -> u64;        pub fn steps(&self) -> &[StepInput];
+    pub fn to_text(&self, map: &ActionMap) -> String;                  // allocates; not for use inside a frame
+    pub fn save(&self, path: &Path, map: &ActionMap) -> Result<(), AngineError>;   // E0209
+}
+impl Replayer {
+    pub fn load(path: &Path, map: &ActionMap) -> Result<Replayer, AngineError>;    // E0209, E0208
+    pub fn from_text(text: &str, map: &ActionMap, origin: &str) -> Result<Replayer, AngineError>;   // E0208
+    pub fn next_step(&mut self) -> Option<StepInput>;                  // copies one record; does not allocate
+    pub fn remaining(&self) -> usize; pub fn rewind(&mut self);
+}
 ```
+
+Traits: `StepInput`: Clone, Copy, Debug, Default, PartialEq (not Eq: it holds floats; not Hash).
+`ActionId` and `AxisId`: Clone, Copy, Debug, PartialEq, Eq, Hash. `RawEvent`: Clone, Copy, Debug, PartialEq.
+`Replayer::load` and `from_text` allocate (setup time). Only `next_step` is meant for the frame.
 
 ## Semantics
 
@@ -69,7 +92,9 @@ Replayer::load(path, &map) / from_text(text, &map, origin);  replay.next_step() 
   already held reads as a plain hold.
 - Several steps in one frame: the first step consumes the events; later steps see none (mouse motion 0, no edges).
 - Axes: key and pad contributions sum and clamp to -1..1; mouse motion is summed over the step, scaled,
-  and not clamped. Non-finite pad or mouse values are treated as 0. All connected pads share one state.
+  and not clamped. `StepInput` only ever holds finite numbers: NaN becomes 0 and overflow saturates at
+  +-`f32::MAX` (one shared function), so a recording always loads. Non-finite pad or mouse input is treated as 0.
+  A non-finite `scale` or out-of-range `deadzone` in the RON file is E0207. All connected pads share one state.
 - `apply`, `sample` and `Recorder::record` do not allocate (tested). `GamepadPoller::poll` may, because
   gilrs allocates on hot-plug.
 
@@ -81,7 +106,8 @@ Replayer::load(path, &map) / from_text(text, &map, origin);  replay.next_step() 
   `truncated`), then one JSON array per step: `[held, pressed, released, [8 axes]]`.
   Floats round-trip exactly, so replay yields the identical `StepInput` sequence.
 - `Replayer` checks format, version, action and axis names against the bindings, and the step count.
-  Any mismatch is E0208. Replay ends with `None`; the game decides what happens then.
+  Any mismatch is E0208. That includes a header whose `actions`/`axes` are not arrays of strings, a missing
+  or mistyped `lost_steps`/`truncated`, and step lines that set bits or axes the bindings do not define. Replay ends with `None`; the game decides what happens then.
 
 ## Errors
 

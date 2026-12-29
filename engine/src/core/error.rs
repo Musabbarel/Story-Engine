@@ -102,6 +102,30 @@ catalog! {
     BUDGET_VALUE_INVALID = "E0306", "budget_value_invalid",
         "A budget override in budgets.ron is zero, negative, or exceeds u32::MAX microseconds.",
         "Use an integer microsecond budget of at least 1 (a 60 Hz step is 16667 us).";
+    GPU_OUT_OF_MEMORY = "E0400", "gpu_out_of_memory",
+        "No matching Vulkan memory type exists, or the GPU allocator / shared geometry buffer ran out of space.",
+        "Free unused meshes/textures, lower asset sizes, or raise the buffer/slab capacity in RenderConfig.";
+    INVALID_MESH_DATA = "E0401", "invalid_mesh_data",
+        "Mesh creation received empty vertices/indices, an index count not divisible by 3, or an out-of-bounds vertex index.",
+        "Provide at least 1 triangle (indices.len() >= 3 and divisible by 3) with every index < vertices.len().";
+    INVALID_TEXTURE_DATA = "E0402", "invalid_texture_data",
+        "Texture array creation received zero dimensions/layers, exceeded GPU limits, or had a mismatched RGBA8 byte length.",
+        "Pass non-zero width/height/layers within GPU limits and width * height * layers * 4 RGBA8 bytes.";
+    INVALID_MATERIAL = "E0403", "invalid_material",
+        "Material referenced a stale TextureArrayHandle or a layer index outside the texture array.",
+        "Use a live TextureArrayHandle and a 0-based layer index below texture_array.layers.";
+    RESOURCE_POOL_FULL = "E0404", "resource_pool_full",
+        "A fixed render pool (meshes, texture arrays, materials) or draw/instance buffer reached capacity.",
+        "Despawn unused resources, merge draws, or raise the fixed capacity in RenderConfig at startup.";
+    PIPELINE_AFTER_LOAD = "E0405", "pipeline_created_after_load",
+        "A graphics pipeline creation was attempted after startup loading locked the pipeline table.",
+        "Add the pipeline to the fixed startup pipeline list so all shaders compile during load (R4).";
+    SCREENSHOT_FAILED = "E0406", "screenshot_failed",
+        "Screenshot GPU readback or PNG file encoding/writing failed.",
+        "Ensure the output directory exists and is writable, and that --at is between 1 and --frames.";
+    HEADLESS_REQUIRED = "E0407", "headless_required",
+        "`angine run` was called without `--headless`; the interactive windowed game loop is not built yet.",
+        "Pass `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
 }
 
 pub struct AngineError {

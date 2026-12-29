@@ -62,3 +62,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F1 kodunu test etti (46 birim + 10 doküman testi, 0 ayırma, 60 FPS). Release profilini `thin` LTO yaptı, yayın için `dist` profili ekledi. Karar: F2 ve F5 paralel başladı; Neon bağımsız testi beklenmedi.
+
+## 2026-12-29 15:32
+- Ajan: F1 bağımsız test alt ajanı (Neon)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Bölüm A (yalnızca AGENTS.md ve docs/ai/*.md ile `engine/examples/agent_test_f1.rs`, 1. denemede derlendi, 600 adım x2 tekrar aynı durum, 0 ayırma) ve Bölüm B (`engine/tests/core_stress.rs`, 3M pool işlemi, olaylar, 1 saatlik sabit adım, 36.000 adım zamanlayıcı, 5.000 adım giriş kaydı; 14 geçti, 3 başarısız — 3 gerçek çekirdek hatası yakalandı: `step.rs:36` u64 taşması, `input.rs` MouseMotion sonsuz taşma/JSON bozulması, `input.rs:526` bozuk başlık kabulü) tamamlandı. Motor kaynaklarına ve dokümanlara dokunulmadı.
+
+## 2026-12-29 15:35
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Neon'un F1 raporunu değerlendirdi (temiz ajan testi geçti; zorlama 14 geçti, 3 kaldı). 3 hata ve 5 doküman eksiğini Sonnet'e verdi. F1 kabulü düzeltmeye bağlı.
+
+## 2026-12-29 15:41
+- Ajan: F1 çekirdek alt ajanı, hata düzeltme turu (Sonnet)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Bağımsız testçinin 3 hatası düzeltildi: FixedStep::advance u128 ile taşmasız, StepInput her zaman sonlu (tek ortak finite_f32, fare birikimi doyuyor), Replayer başlık doğrulaması sıkılaştırıldı (E0208). Kardeş düzeltmeler: tanımsız eylem/eksen bitleri reddi, Recorder::record NaN temizleme, Pacer fps=0 koruması. input.md, core.md, systems.md belgeleri tamamlandı. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 15:48
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F1 GEÇTİ (temiz kopyada 48 birim, 17 zorlama, 10 doküman testi). Carbon-1 (F2a) ve Carbon-2 (F5a) Gemini kotasına takıldı, kota yaklaşık 4 saat sonra yenileniyor. Karar: iki yarım iş Opus 5.6 alt ajanlarına devredildi (zor kod, Carbon'a en yakın model). Neon da aynı kotada; bağımsız testler bu sürede Sol 6.3 veya Sonnet'e verilecek. `engine/examples/` içindeki başıboş kopyalar aslıyla karşılaştırılıp silindi.

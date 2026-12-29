@@ -11,7 +11,7 @@ pub struct Pacer {
 
 impl Pacer {
     pub fn new(fps: u32, now: Instant) -> Self {
-        let period = Duration::from_secs_f64(1.0 / f64::from(fps));
+        let period = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
         Self { period, next: now + period }
     }
 

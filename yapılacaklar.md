@@ -1,6 +1,6 @@
 # Yapılacaklar: kısa hikayeli retro oyun motoru
 
-Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1 kodu bitti, bağımsız testi sürüyor. F2 ve F5 başladı.
+Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1 bitti. F2 ve F5 sürüyor.
 "Hedef" yazan sayılar ölçüm değildir. F0 ve F2'de ölçülür, gerekirse düzeltilir.
 
 ## 1. Amaç
@@ -395,9 +395,9 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Sistem kaydı: `budget_us`, `rate`, `capacity`, `when_full` zorunlu. (Carbon)
 - [x] Girdi kaydı ve aynı sonucu veren tekrar oynatma. (Sonnet)
 - [x] Girdi: klavye, fare, gamepad; yeniden atanabilir. (Sonnet)
-- [ ] Havuz testi: rastgele 1 milyon al/bırak, eski kimlik reddi, dolu havuz. (Neon)
+- [x] Havuz testi: rastgele 1 milyon al/bırak, eski kimlik reddi, dolu havuz. (Neon)
 - Kabul: testler geçer, al/bırak sırasında ayırma 0.
-- Ara sonuç (2026-12-29): 46 birim + 10 doküman testi geçti, 0 ayırma, 60 FPS. Neon zorlama ve temiz ajan testi sürüyor.
+- Sonuç (2026-12-29): GEÇTİ. 48 birim + 17 zorlama + 10 doküman testi, 0 ayırma, 60 FPS. Temiz ajan testi ilk denemede geçti. Neon'un bulduğu 3 hata düzeltildi.
 
 ### F2 Temel render
 

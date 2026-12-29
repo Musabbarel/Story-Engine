@@ -32,13 +32,14 @@ impl FixedStep {
     /// Adds the real frame time. If more than `MAX_STEPS_PER_FRAME` steps are due, the extra whole
     /// steps are dropped (not simulated later) and counted in `dropped_steps`.
     pub fn advance(&mut self, frame: Duration) -> StepPlan {
-        let ns = frame.as_nanos().min(u128::from(u64::MAX / u64::from(STEP_HZ))) as u64;
-        self.acc += ns * u64::from(STEP_HZ);
-        let due = self.acc / STEP_UNITS;
-        let steps = due.min(u64::from(MAX_STEPS_PER_FRAME));
-        self.dropped_steps += due - steps;
+        // u128 so even Duration::MAX cannot overflow: acc < 1e9 and ns * 60 < 2^128.
+        let total = u128::from(self.acc) + frame.as_nanos() * u128::from(STEP_HZ);
+        let due = total / u128::from(STEP_UNITS);
+        let steps = due.min(u128::from(MAX_STEPS_PER_FRAME)) as u64;
+        self.dropped_steps =
+            self.dropped_steps.saturating_add(u64::try_from(due - u128::from(steps)).unwrap_or(u64::MAX));
         self.total_steps += steps;
-        self.acc %= STEP_UNITS;
+        self.acc = (total % u128::from(STEP_UNITS)) as u64;
         StepPlan { steps: steps as u32, alpha: (self.acc as f64 / STEP_UNITS as f64) as f32 }
     }
 
@@ -94,6 +95,16 @@ mod tests {
         }
         assert_eq!(n, 60);
         assert_eq!(s.dropped_steps(), 0);
+    }
+
+    #[test]
+    fn huge_durations_do_not_overflow() {
+        let mut s = FixedStep::new();
+        s.advance(Duration::from_millis(1));
+        let p = s.advance(Duration::MAX);
+        assert_eq!(p.steps, 4);
+        assert!(s.dropped_steps() > 1_000_000_000_000);
+        assert!(p.alpha < 1.0);
     }
 
     #[test]

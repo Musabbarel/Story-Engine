@@ -194,6 +194,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F1 | Aşırı büyük kare süresi toplama taşmasına yol açtı | Sınırlama, önceki kalanı hesaba katmıyordu | Taşmayı toplamdan önce sınırla, uç değerle sına | - | "Pratikte olmaz" denilen uç değeri de test et |
+| F1 | Kaydedilen girdi geri açılamadı | İki sonlu sayının toplamı sonsuz oldu, JSON bunu `null` yazdı | Oyun durumuna yalnızca sonlu sayı girsin | - | Girdiyi sınırda bir kez temizle, her kullananda değil |
+| F1 | Kodu yazanın testleri geçti, bağımsız test 3 hata buldu | Yazan kişi kendi varsayımını sınıyor | Testi başka ajana yazdır | 46 geçen teste rağmen 3 hata | Kritik parçayı yazan ajan tek başına onaylamasın |
 | F1 | Olay kuyruğu adım sonunda silinince bazı sistemler olayı kaçırıyor | Üretici, erken çalışan aboneden sonra gelebilir | Her abone kendi okuma konumunu tutar; herkes okuyunca yer boşalır | - | Olayı herkes görmeden silme |
 | F1 | Release derlemesi iki ajan çalışırken 6 dakika | Tam LTO + ortak `target` kilidi | Günlük işte `thin` LTO, pakette `dist` profili, ajan başına ayrı `CARGO_TARGET_DIR` | temizden 86 s, artımlı 23 s | Hızlı deneme derlemesi ile yayın derlemesini ayır |
 | F1 | Arena hizası yanlış olabilir | Tamponun başlangıç adresi hizalı olmak zorunda değil | Konumu değil gerçek adresi hizala | - | Bellek ayırıcıyı Miri ile sına |

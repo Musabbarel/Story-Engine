@@ -124,9 +124,9 @@ pub struct InputConfig {
 
 // -------------------------------------------------------------- action map
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ActionId(u16);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AxisId(u16);
 
 #[derive(Clone, Copy, Debug)]
@@ -293,6 +293,12 @@ impl ActionMap {
 
 // ------------------------------------------------------------ step input
 
+/// Maps NaN to 0 and infinities to +-`f32::MAX`. The single place that keeps `StepInput` finite
+/// (a non-finite value would be written as JSON `null` and break replay).
+fn finite_f32(v: f32) -> f32 {
+    if v.is_nan() { 0.0 } else { v.clamp(-f32::MAX, f32::MAX) }
+}
+
 /// Input of one fixed step. Plain data: `Copy`, no heap, comparable.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepInput {
@@ -389,8 +395,9 @@ impl InputSampler {
             RawEvent::Mouse { button, down } => self.set(SRC_MOUSE + button as usize, down),
             RawEvent::Pad { button, down } => self.set(SRC_PAD + button as usize, down),
             RawEvent::MouseMotion { dx, dy } => {
-                self.mouse[0] += finite(dx);
-                self.mouse[1] += finite(dy);
+                // Saturate instead of overflowing to infinity.
+                self.mouse[0] = (self.mouse[0] + finite(dx)).clamp(-f32::MAX, f32::MAX);
+                self.mouse[1] = (self.mouse[1] + finite(dy)).clamp(-f32::MAX, f32::MAX);
             }
             RawEvent::PadAxis { axis, value } => self.pad_axes[axis as usize] = finite(value).clamp(-1.0, 1.0),
         }
@@ -423,7 +430,7 @@ impl InputSampler {
                     AxisSrc::MouseY(k) => mouse += self.mouse[1] * k,
                 }
             }
-            out.axes[i] = digital.clamp(-1.0, 1.0) + mouse;
+            out.axes[i] = finite_f32(digital.clamp(-1.0, 1.0) + mouse);
         }
         self.went_down = [false; SRC_COUNT];
         self.mouse = [0.0; 2];
@@ -450,8 +457,9 @@ impl Recorder {
     }
 
     /// Returns false (and counts a lost step) when the buffer is full.
-    pub fn record(&mut self, s: StepInput) -> bool {
+    pub fn record(&mut self, mut s: StepInput) -> bool {
         if self.steps.len() < self.cap {
+            s.axes = s.axes.map(finite_f32); // the public fields could hold NaN; the file must stay loadable
             self.steps.push(s);
             true
         } else {
@@ -523,14 +531,26 @@ impl Replayer {
                 "angine-input version 1",
             ));
         }
-        let names = |key: &str| -> Vec<String> {
+        // Every header field must be present with the right type; nothing is silently skipped.
+        let names = |key: &str| -> Result<Vec<String>, AngineError> {
             header[key]
                 .as_array()
-                .map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .and_then(|a| a.iter().map(|v| v.as_str().map(String::from)).collect())
+                .ok_or_else(|| inv(format!("`{key}` is {}", header[key]), "array of strings"))
         };
-        if names("actions") != map.action_names || names("axes") != map.axis_names {
+        let (actions, axes) = (names("actions")?, names("axes")?);
+        let lost = header["lost_steps"]
+            .as_u64()
+            .ok_or_else(|| inv(format!("`lost_steps` is {}", header["lost_steps"]), "non-negative integer"))?;
+        if header["truncated"].as_bool() != Some(lost > 0) {
             return Err(inv(
-                format!("actions {:?} axes {:?}", names("actions"), names("axes")),
+                format!("`truncated` is {} with lost_steps {lost}", header["truncated"]),
+                "boolean, true exactly when lost_steps > 0",
+            ));
+        }
+        if actions != map.action_names || axes != map.axis_names {
+            return Err(inv(
+                format!("actions {actions:?} axes {axes:?}"),
                 &format!("actions {:?} axes {:?}", map.action_names, map.axis_names),
             ));
         }
@@ -538,6 +558,14 @@ impl Replayer {
         for (n, line) in lines.enumerate() {
             let (held, pressed, released, axes): (u64, u64, u64, [f32; MAX_AXES]) = serde_json::from_str(line)
                 .map_err(|e| inv(format!("step line {}: {e}", n + 2), "[held,pressed,released,[8 axes]]"))?;
+            // Bits or axes beyond what the bindings define can only come from a corrupt or foreign file.
+            let used_bits = if map.action_names.len() >= 64 { u64::MAX } else { (1u64 << map.action_names.len()) - 1 };
+            if (held | pressed | released) & !used_bits != 0 || axes[map.axis_names.len()..].iter().any(|&v| v != 0.0) {
+                return Err(inv(
+                    format!("step line {} uses undefined actions or axes", n + 2),
+                    "only defined actions and axes",
+                ));
+            }
             steps.push(StepInput { held, pressed, released, axes });
         }
         let declared = header["steps"].as_u64().unwrap_or(u64::MAX);
@@ -887,7 +915,7 @@ mod tests {
     fn recording_file_roundtrip_and_validation() {
         let m = map();
         let mut rec = Recorder::new(2);
-        let step = StepInput { held: 3, pressed: 1, released: 0, axes: [0.1, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 1e-7] };
+        let step = StepInput { held: 3, pressed: 1, released: 0, axes: [0.1, 1e-7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] };
         assert!(rec.record(step) && rec.record(step) && !rec.record(step));
         assert_eq!((rec.len(), rec.lost()), (2, 1));
         let path = std::env::temp_dir().join(format!("angine-rec-{}.txt", std::process::id()));
@@ -917,6 +945,30 @@ mod tests {
         let ron = doc.split("```ron\n").nth(1).unwrap().split("```").next().unwrap();
         let m = ActionMap::from_ron_str(ron, "docs/ai/input.md").unwrap();
         assert!(m.axis("look_y").is_some() && m.action("fire").is_some());
+    }
+
+    #[test]
+    fn step_input_stays_finite_and_header_is_strict() {
+        let map = ActionMap::from_ron_str(r#"(axes: { "x": [MouseX(scale: 1e30)] })"#, "t").unwrap();
+        let mut s = InputSampler::new(map.clone());
+        s.apply(RawEvent::MouseMotion { dx: 1e30, dy: 0.0 });
+        assert!(s.sample().axes.iter().all(|v| v.is_finite()));
+        let mut rec = Recorder::new(1);
+        rec.record(StepInput { axes: [f32::INFINITY, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], ..Default::default() });
+        let text = rec.to_text(&map);
+        assert!(Replayer::from_text(&text, &map, "m").is_ok());
+        for (from, to) in [
+            ("\"axes\":[\"x\"]", "\"axes\":\"x\""),
+            ("\"lost_steps\":0", "\"lost_steps\":-1"),
+            ("\"truncated\":false", "\"truncated\":true"),
+        ] {
+            let e = Replayer::from_text(&text.replace(from, to), &map, "m").err().unwrap();
+            assert_eq!(e.info.code, "E0208", "{to}");
+        }
+        let mut rp = Replayer::from_text(&text, &map, "m").unwrap();
+        section_begin();
+        let _ = rp.next_step();
+        assert_eq!(section_end(), 0, "next_step must not allocate");
     }
 
     #[test]

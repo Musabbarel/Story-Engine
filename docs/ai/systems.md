@@ -51,6 +51,7 @@ queue.drain() -> Drain<'_, T>                  // single-consumer FIFO by value
 queue.stats() -> EventStats                    // capacity, pending, peak, pushed, recycled, skipped, rejected, dropped()
 
 // Scheduler<W>: deterministic registration order.
+Scheduler::<W>::new() -> Scheduler<W>                                 // empty; also Default
 sched.add_system(sys) -> Result<(), AngineError>                     // E0300..E0302
 sched.add_event_system(&mut world, sys) -> Result<Subscriber<E>, AngineError>
 sched.apply_budgets(path: Option<&Path>) -> Result<(), AngineError>  // E0303..E0306
@@ -155,6 +156,20 @@ budget deviations (1):
 - `over`: number of runs whose duration exceeded `budget_us`. Over-budget runs never alter or skip game logic; they are reported so regressions are visible immediately.
 - `last_us / mean_us / p99_us / max_us`: microseconds per execution (`p99_us` uses a fixed 256-sample ring buffer; `max_us` is the all-time peak since registration or `reset_timings()`). Measured scheduler overhead in `--release` (3 x 500,000 steps x 8 systems) is ~108 ns (`0.11 us`) per executed system and ~7.1 ns (`0.007 us`) per skipped empty-queue `Event` system.
 - `budget deviations`: optional `budgets.ron` (`{ "guard_look": 100 }`) overrides `budget_us` by system name. Unknown names (`E0305`), invalid values (`E0306`), syntax/duplicate-key errors (`E0304`), and unreadable files (`E0303`) fail loudly. Every override differing from `SPEC.budget_us` appears in `budget_deviations()` and `format_report()` so budgets cannot be raised silently.
+
+## Error codes (E0300-E0306)
+
+| Code | Name | Cause | Fix |
+|---|---|---|---|
+| E0300 | system_rate_invalid | `Hz(0)`, `Hz` above 60, or `Rate::Event` used with the wrong registration method | `Rate::EveryStep` or `Rate::Hz(1..=60)` with `add_system`; `Rate::Event` with `add_event_system` |
+| E0301 | system_spec_invalid | empty name, `budget_us` of 0, or an event system bound to a zero-capacity queue | non-empty name, `budget_us >= 1`, queue capacity >= 1 |
+| E0302 | system_name_duplicate | two systems with the same `SystemSpec::name` | give every system a unique name |
+| E0303 | budget_file_unreadable | `budgets.ron` cannot be opened or read | check path and permissions, or pass `None` |
+| E0304 | budget_file_invalid | not a valid RON map of unique system names to integer microseconds | fix syntax or the duplicate key: `{ "door": 80, "patrol": 200 }` |
+| E0305 | budget_unknown_system | `budgets.ron` names a system that is not registered | use a registered name (listed in the error) or delete the entry |
+| E0306 | budget_value_invalid | a budget is zero, negative, or above `u32::MAX` | integer microseconds >= 1 (a 60 Hz step is 16667 us) |
+
+`angine explain E0305` prints the same cause and fix.
 
 ## Complete Example (compiled: `cargo run -p angine-engine --example systems`)
 

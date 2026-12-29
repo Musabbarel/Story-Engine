@@ -2,7 +2,12 @@
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 8
-- Havuzdaki thread'ler: `a424fb4504b99ffac` (Haiku, boşta), `a137c10f409719c56` (Sonnet, boşta), `F1 sistem kaydı ve olaylar` delegate (Carbon-1, F2a render temeli; childThreadId sonu `7ee6eb53-c913-449e-bedf-40f8791fa0e4`)
+- Havuzdaki thread'ler (5/8):
+  - Haiku: yerel ajan `a424fb4504b99ffac`, boşta
+  - Sonnet: yerel ajan `a137c10f409719c56`, F1 hata düzeltme
+  - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, F2a render temeli
+  - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, F5a fizik
+  - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, boşta
 
 ## Konu
 
@@ -13,7 +18,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Planlama sürüyor. Asıl kullanıcı AI ajanları; motor dokümanı onlara göre. Skill bu projede YAZILMAYACAK. `yapılacakskill.md` devir dosyası her faz sonunda güncellenir, kullanıcı başka projeye verir.
 - Plan taslağı hazır: `yapılacaklar.md`, satır haritası `şema.md`.
 - Seçimler: Rust + Vulkan, 427x240 iç çözünürlük, lightmap, kendi fiziğimiz, önceden kırılmış Voronoi parçaları. Voxel önerisi düştü.
-- F0 GEÇTİ. F1 kodu GEÇTİ, bağımsız Neon testi sürüyor. F2a (Carbon-1), F5a (Carbon-2) paralel.
+- F0 GEÇTİ. F1 kodu GEÇTİ, Neon testi 3 hata buldu, Sonnet düzeltiyor. F2a (Carbon-1), F5a (Carbon-2) paralel.
 - Test dünyası plana eklendi: F5'te ilk oynanabilir sürüm, her faz köşe ekler.
 - Rust ve Blender bu makinede bulunamadı.
 
@@ -27,7 +32,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 
 ## Sonraki adım
 
-1. Neon raporundaki API/doküman hatalarını düzelttir.
+1. Sonnet düzeltmesini test et (`core_stress`), F1'i kapat.
 2. F2a sonrası: F2b efektler (Sonnet), F2c malzeme (Carbon). F5a sonrası: F5b cisimler (Carbon-2), mermi (Sonnet), test dünyası.
 
 ## Gece modu notları
