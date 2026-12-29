@@ -1,61 +1,81 @@
 # Anlık durum
 
+Son güncelleme: 2026-12-29 19:15. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+
 - Aktif modlar: gece modu + geniş mod
-- Proje alt-ajan limiti (`X`): 10 (kullanıcı kararı; hepsi birden çalışmaz, aynı anda en fazla 5)
-- Havuzdaki thread'ler (10/10, dolu):
-  - Haiku: yerel ajan `a424fb4504b99ffac`, boşta
-  - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses GEÇTİ, boşta (bağlamı çok dolu, yeni iş verme)
-  - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
-  - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
-  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c GEÇTİ; F2d yazı, karakter, bloom, LOD çizimi
-  - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a GEÇTİ; F5b cisimler
-  - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F6d silah GEÇTİ; F6e NPC
-  - Astra-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A301edf22-9bed-496d-aaa0-9b6943a6a1f5` (medium), animasyon ve F6c arayüz GEÇTİ; F2b parçacık YARIM, Codex kotası doldu (18:54)
-  - Astra-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A894884bf-d31c-476f-9722-8d55350358b8` (medium), F8a GEÇTİ; F4a ışık pişirici YARIM, Codex kotası doldu, 18:54'te yenilenir; aynı thread'e `t3_thread_send` ile devam ettir
-  - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
+- Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 5 çalışır.
 
-## Konu
+## İlk yapılacaklar (/clear sonrası)
 
-Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize motor. Yalnızca `breakable` işaretli nesneler kırılır.
+1. Çalışan 4 ajanın durumuna `t3_thread_list` (`includeSubagents: true`) ile BİR kez bak. Bitenin raporunu `t3_thread_read` ile oku. Çalışanları yoklama, biterken bildirim gelir.
+2. Bitenleri aşağıdaki "Teslim döngüsü" ile test et, commit et, yeni iş ver.
+3. Saat 19:46'yı geçtiyse Gemini kotası açılmıştır: Neon-1'e bağımsız test ver (aşağıda). Alarm `/clear` ile kaybolmuş olabilir.
+4. Parçacık sistemi commit edilmedi: testleri geçiyor ama hızı hedefin altında (aşağıda).
 
-## Durum
+## Ajan havuzu
 
-- Planlama sürüyor. Asıl kullanıcı AI ajanları; motor dokümanı onlara göre. Skill bu projede YAZILMAYACAK. `yapılacakskill.md` devir dosyası her faz sonunda güncellenir, kullanıcı başka projeye verir.
-- Plan taslağı hazır: `yapılacaklar.md`, satır haritası `şema.md`.
-- Seçimler: Rust + Vulkan, 427x240 iç çözünürlük, lightmap, kendi fiziğimiz, önceden kırılmış Voronoi parçaları. Voxel önerisi düştü.
-- F0 ve F1 GEÇTİ, yüklendi (4cb8d70). F2a GEÇTİ. F2c (Opus-1), F5a (Opus-2), F9 ses (Sonnet), F3a varlık hattı (Sonnet-2) paralel. F6a hikaye GEÇTİ, Neon bağımsız testi bekliyor.
-- Test dünyası plana eklendi: F5'te ilk oynanabilir sürüm, her faz köşe ekler.
-- Rust ve Blender bu makinede bulunamadı.
+Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A` + aşağıdaki son ek. Yeni iş: `t3_thread_send(threadId, freshContext: true)`. Yarım işi sürdürme: `mode: "auto"`.
 
-- İçerik modeli eklendi (bölüm 8.5): yapı taşı, hazır kit (ateşli silah, yakın dövüş, araba, tekne), içerik, özel sistem.
-- Kullanıcı kararı: ağır içerik riskini skill önler (az poligonlu varlık yapımı), `pack` denetimi ikinci kapıdır. `yapılacakskill.md`'ye eklendi.
-- Kullanıcı daha önce motor yapmadı; sistemi sade dille anlat.
+| Ad | Model | Son ek | Durum |
+|---|---|---|---|
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR: F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR: F5b (düşen cisim, yığın, menteşe, uyku, platform, Rapier karşılaştırması) |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: F6e NPC + anim klip bilgisi |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR: F4a ışık pişirici (`pack/src/bake/`) |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F2b parçacık teslim etti |
+| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Kota yaklaşık 19:46'da açılır |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Kota yaklaşık 19:46'da açılır |
+| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | Kota yaklaşık 19:46'da açılır |
+| Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
+| Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
 
-- Üçgen bütçesi 100.000 (F2a ölçümü: GPU ort. 1,1 ms, %1 kare 3,5 ms).
+Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 
-- Görsel teknik desteği eklendi (bölüm 8.6): normal map, sade PBR, bloom, LUT, akış dokusu, özel shader, `techniques.md`. Hepsi seçmeli.
+## Kullanıcı kuralları (bu projede verdiği)
 
-- Kullanıcı 3B testleri ekranda izlemek istiyor: 3B teslimleri pencerede de aç (`angine run --scene`, yoksa `bench --scene stress`).
+- Gemini: aynı anda en fazla 2 ajan (Carbon + Neon toplam), hepsi `medium`.
+- Astra: kod da yazabilir, `medium`. Kota hızlı bitti; ağır işlerde teker teker çalıştır.
+- 3B işleri kullanıcının ekranında pencerede göster. Kullanıcı motor yapmadı; sade Türkçe anlat, "eli5" sever.
+- Kritik kodu yazan ajan kendi işini tek başına onaylamaz; başka model de dener.
+- İsim, logo, lisans metni motor bitince. "angine" geçici ad. Depo onaysız herkese açılmaz.
+- Lisans kuralı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır.
+- Skill bu projede yazılmaz; `yapılacakskill.md` devir dosyası her fazda güncellenir (bölüm 8 ders tablosu).
+- Ağır içeriği önce skill, sonra `pack` denetimi önler. Üçgen bütçesi 100.000 (ölçümle).
 
-- Lisans kararı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır. İsim, logo ve lisans metni motor bitince (kullanıcı kararı); yön `yapılacaklar.md` Lisans bölümünde. Depo onaysız herkese açılmaz.
+## Teslim döngüsü
 
-## Sonraki adım
+Yardımcılar `.tools/overseer/` içinde (git dışı):
 
-1. Gelen teslimi temiz kopyada test et, yalnızca biten dosyaları commit'le (diğer ajanların yarım işini katma).
-2. F2a sonrası: F2b efektler (Sonnet), F2c malzeme (Carbon). F5a sonrası: F5b cisimler (Carbon-2), mermi (Sonnet), test dünyası.
+1. Yeni boş klasör aç (`mktemp -d`), `git archive HEAD | tar -x -C $T`, yalnızca teslim edilen dosyaları kopyala. Yolu `.tools/overseer/son_temiz` dosyasına yaz.
+2. `export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=$PWD/target/temiz`. Temiz kopya ASLA canlı klasörle aynı target'ı kullanmaz (sürücü çökmesi yaptı).
+3. `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, ölçüm, resimlere bak.
+4. Commit: `python3 .tools/overseer/temizden.py <yollar>` test edilen dosyaları index'e koyar; `.tools/overseer/yedek_sec.sh "mesaj" <plan dosyaları>` commit + push + doğrulama yapar. Paylaşılan dosyalarda (lib.rs, error.rs, AGENTS.md, Cargo.toml/lock) başkasının yarım satırını katma.
+5. `yapılacaklar.md` işaretle, `python3 .tools/overseer/map.py` (şema satırları), `yapılacakskill.md` dersi, `logbook.md` kaydı.
+- Ajanlara ortak kurallar: `target/AGENT_RULES.md` (yedek `.tools/overseer/AGENT_RULES.md`). Görev metninde önce onu okut.
+- `rm -rf $DEGISKEN/...` güvenlik denetimine takılır; silme yerine yeni klasör aç.
+- Release: `cargo build --release`; yayın: `--profile dist`. Vulkan doğrulama: `VK_ADD_LAYER_PATH=$PWD/.tools/vvl/usr/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib`.
+- Push HTTPS + `gh auth git-credential` ile; SSH `origin` çalışmıyor.
 
-## Gece modu notları
+## Biten ve GitHub'da olan (son: 163c111)
 
-- Döngü: alt ajan teslim eder, ana ajan testleri kendisi çalıştırır, kabul geçerse commit + push, sonraki faz. Onay sorulmaz.
-- `delegate_task` hedefleri: Neon = `antigravity` / `gemini-4-neon`, Carbon = `antigravity` / `gemini-4-carbon`, Astra = `codex` / `gpt-6.3-astra`. Sonnet ve Haiku: yerel `Agent`.
-- Push: `https://github.com/Musabbarel/ai-angine.git`, `gh auth git-credential` ile. SSH `origin` host key hatası veriyor. Commit kimliği ortam değişkeniyle GitHub noreply adresi.
-- İlk yedek: 24a6cef.
-- Vulkan doğrulama katmanı `.tools/vvl` içinde (git dışı, Arch imzası doğrulandı). Kullanım: `VK_ADD_LAYER_PATH=$PWD/.tools/vvl/usr/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib ./target/debug/angine bench --frames 120`
-- Cargo PATH'te değil: `export PATH=$HOME/.cargo/bin:$PATH`
-- Eski iş tarifleri: scratchpad `briefs/F2a.md`, `briefs/F5a.md`. Kota bitince Neon'a F2/F5 bağımsız testi verilecek; o zamana kadar Sol 6.3 veya Sonnet.
-- Gemini kuralı (kullanıcı kararı): aynı anda en fazla 2 Gemini ajanı (Carbon + Neon toplam), hepsi `medium`.
-- Sıradaki bağımsız işler: F3 doku sıkıştırma + glTF okuma, F8 Voronoi kesici (Carbon). Havuzda 2 yer kaldı, biri Astra'ya ayrıldı.
-- Astra kuralı (kullanıcı kararı): kod da yazabilir, `medium`, aynı anda en fazla 2. Bekleyen bağımsız iş varsa boş yere hemen Astra verilir. Sırada: hikaye bağımsız testi, F8 Voronoi kesici, F9 kayıt dosyası.
-- Ortak ajan kuralları: `target/AGENT_RULES.md` (yedeği scratchpad `kurallar.md`). Temiz kopya her zaman ayrı `CARGO_TARGET_DIR` ister.
-- `pack/examples/fracture.rs` yeni render API'sini kullanıyor; F2c ile birlikte commit edilecek (scratchpad `fracture_ornek.rs`).
-- Codex kotası açılınca Astra'lar teker teker: önce Astra-1 parçacık (kısa kaldı), bitince Astra-2 F4a ışık pişirici. 18:56 alarmı kurulu.
+F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sample|stress|night`); F3a (glTF, BC, paket); F5a (BVH, sorgu, karakter); F6a hikaye; F6b animasyon CPU; F6c arayüz CPU; F6d silah ve hasar; F8a Voronoi kesici; F9 ses; F9b kayıt + ayarlar.
+
+## Commit edilmeyen teslim
+
+- F2b parçacık (Astra-1): `engine/src/particles/`, `engine/examples/particles*`, `docs/ai/particles.md`. 6 testi temiz kopyada geçti, görseller iyi. 4096 parçacık ortalama 1,25 ms (yük 19), hedef 0,3 ms: TUTMUYOR. Şüpheli yer: `pack()` içinde parçacık başına renk/boyut anahtarı örnekleme ve sıralama. Önce boş makinede ölç, sonra Astra-1'e hızlandırt (efekt başına önceden hesaplı 32-64 basamaklı tablo). Biçim sabit: 28 bayt.
+
+## Açık sorunlar
+
+- Gece sokağı hepsi açık: 720p GPU %1 kare 4,9 ms; 1080p 5,0-5,25 ms (sınır 5). LOD ile F2d'de düşecek.
+- CPU %1 kare ve kare takılmaları yalnızca ajanlar derlerken ölçüldü. Boş makinede yeniden ölç.
+- Testler uzun: fizik (F5b'de kısalacak), `engine/tests/save.rs` 17-35 s.
+- `pack` humanoid kemik listesi yer tutucu (Quaternius adayı).
+- F2d paket okuyucuyu taşıyabilir; F4a'nın yeni bölümleriyle birleşmeyi kontrol et.
+
+## Sıradaki işler
+
+1. **Test dünyası, ilk oynanabilir sürüm:** F5b + F2d bitince. `game/` içinde ana döngü (girdi, 60 Hz adım, fizik, hikaye, ses, çizim, arayüz) + düz alan: yürüme, basamak, rampa, kutular, kapı, atış hedefi, FPS paneli, tuş listesi, sıfırlama. Bitince kullanıcının ekranında aç.
+2. Neon-1 bağımsız test: hikaye, arayüz, kayıt, silah, animasyon, ses; önce yalnızca dokümanla temiz ajan testi, sonra zorlama.
+3. Carbon: F8b çalışırken kırılma (F5b sonrası). F7 araba ve tekne (F5b sonrası).
+4. F3b: `angine pack/check/new`, yükleyici thread, serpiştirme, displacement.
+5. F10 örnek oyun, API sürüm 1, `techniques.md`, bench kapısı, Linux + Windows paketi. F11 devir.

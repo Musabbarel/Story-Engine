@@ -227,3 +227,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; isim ve logo sonraya)
 - Yapılan iş: F2c malzeme ve ışığı temiz kopyada test etti, GEÇTİ; gece sokağını kullanıcının ekranında açtı. İsim, logo ve lisans taslağı ertelendi. F2d Opus-1'e verildi.
+
+## 2026-12-29 18:56
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Codex kotası açıldı, Astra-1 (F2b parçacık) devam ettirildi. F4a ışık pişirici ondan sonra.
+
+## 2026-12-29 19:01
+- Ajan: F2b parçacık alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: 4096 parçacıklı SoA havuzu, 64 yayıcı, E1000/E1001, 10 RON efekti, CPU önizleme ve docs/ai/particles.md hazır. GPU için 28 bayt Instance düzeni sabit. Altı test geçti. 4096 kar tanesi, 20 m/s, 3000 adım, sıfır tahsis. Yük 19,07 iken ortalama 1,250 ms, p99 3,707 ms. Yük 32,63 iken 3,073 ve 13,208 ms. 0,3 ms hedefi tutmadı. Tam testte fizik ve savaş modüllerinde 7 hata. PNG'ler target/shots/particles-*.png altında incelendi. Vulkan çizimi render ajanına kaldı.
+
+## 2026-12-29 19:07
+- Ajan: F4a ışık pişirici alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: pack/src/bake CPU ışık pişirici, UV2 ve iki teksellik taşırma, KHR ışıkları, yüz ışıkları, AO, yön, iki anahtar, probe, gök, küp, bölge önbelleği, paket v3 ve örnek sokak. İlk canlı paket testinde 23 geçti. Sonrasında çift katman renk ve yön dizilerini bitişik yaptım, doğrulamayı pack/src/package/lighting.rs içine ayırdım. Canlı tekrar NPC Character API uyuşmazlığına takıldı. Ayrı release kopyasında 8 iş parçacığı, 512², 640 probe, önizleme 2,498 sn (yük 16,32), final 24,068 sn (17,57), paket 2441024 bayt. target/shots/f4a-street.png CPU görüntüsü. Kenar örneklerini kopyalamak tekrar ışın maliyetini azalttı. Dar alanda probe koruması aydınlık tarafı karartabilir. Vulkan yüklemesi denenmedi.
+
+## 2026-12-29 19:12
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (`/clear` hazırlığı)
+- Yapılan iş: Tüm durum `anlık.md` dosyasına yazıldı, yardımcı betikler `.tools/overseer/` içine taşındı. F2b parçacık testleri geçti ama hız hedefini tutmadı (1,25 ms, hedef 0,3), commit edilmedi. F4a ışık pişirici Astra-2'de sürüyor.
