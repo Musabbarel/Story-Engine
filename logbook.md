@@ -292,3 +292,8 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F5b katı cisim fiziğini temiz kopyada test etti, GEÇTİ: dev testleri, 10 büyük release testi, clippy, fmt. Yük yaklaşık 20'de 128 cisim 0,78-1,52 ms, Rapier 0,69-1,51 ms. 1 ms sınırı düşük yükte ajan ölçümüyle tuttu; boş makinede yeniden ölçülecek.
+
+## 2026-12-29 20:10
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F4a ışık pişirici düzeltmesini F5b üstünde temiz kopyada test etti, GEÇTİ (24 test, clippy, fmt, örnek sokak final 45,3 s, yük 31). F8b çalışırken kırılma Astra-2'ye verildi.

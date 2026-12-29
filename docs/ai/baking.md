@@ -57,8 +57,13 @@ The same binary on the same CPU uses fixed texel seeds and path order.
   The baked multiplier includes the Lambertian 1/π.
 - Static emissive faces emit from their winding side. Base colour and
   emissive textures repeat, nearest filtered. Alpha masks use the material
-  cutoff and base alpha. Diffuse transport samples both triangle area and
-  cosine-weighted directions with balance weights. Sky visibility gives
+  cutoff and base alpha. The first segment integrates each
+  emitting triangle at one or three fixed area samples. It also integrates
+  punctual light reflected by the emitting surface when bounces are enabled.
+  Visibility rays are stratified by projected contribution. A cosine ray
+  hitting that front face skips the lamp term already integrated by the
+  previous vertex. Only later segments collect emission on cosine hits.
+  This avoids double counting the lamp housing and its own emission. Sky visibility gives
   ambient occlusion without darkening unoccluded direct light. A local
   colour threshold rejects dissimilar neighbours during filtering.
 - Give a punctual node or emissive node/material a `light_layer` string.
@@ -80,10 +85,11 @@ Upload its `map()` and sample its `grid()`. Composition allocates, so keep
 it outside the frame loop. For instant switches precompute the required
 states. The static cube captures the zone centre with all lights on.
 
+Rebake packages made with the previous 256×128 sky before loading.
 Version 3 adds two CRC-protected sections after fracture data. Lighting
 records have a word offset into light_data, side, probe origin, scalar
 spacing, XYZ counts, names and a two-word cache key. Each payload starts
-with a 256×128 lat-long sky, then a 16² cube in +X -X +Y -Y +Z -Z order.
+with a 512×256 lat-long sky, then a 16² cube in +X -X +Y -Y +Z -Z order.
 All layers of side² RGB9E5 colours come first, then all layers of RGBA8 direction
 and strength, then all probe layers with six RGB9E5 words per probe, X fastest. Probe
 count is limited to 65536. A visibility test clamps both endpoints of

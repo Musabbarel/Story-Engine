@@ -1,7 +1,7 @@
 //! Word counts and validation shared with the package reader.
 use super::{NONE, Package, ZoneRec};
-pub const SKY_WIDTH: usize = 256;
-pub const SKY_HEIGHT: usize = 128;
+pub const SKY_WIDTH: usize = 512;
+pub const SKY_HEIGHT: usize = 256;
 pub const CUBE: usize = 16;
 pub const SKY: usize = SKY_WIDTH * SKY_HEIGHT;
 pub const ENV: usize = SKY + 6 * CUBE * CUBE;

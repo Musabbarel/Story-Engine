@@ -98,18 +98,18 @@ fn street() -> Model {
         for j in 0..4 {
             let z = (j as f32 - 1.5) * 10. + side * 1.6;
             block(&mut m, [side * 4., 2.35, z], [0.13, 4.4, 0.13], 3);
-            block(&mut m, [side * 3.5, 4.52, z], [1.17, 0.12, 0.15], 3);
-            block(&mut m, [side * 3., 4.36, z], [0.58, 0.21, 0.45], 5);
+            block(&mut m, [side * 3.1, 4.52, z], [1.97, 0.12, 0.15], 3);
+            block(&mut m, [side * 2.2, 4.36, z], [0.58, 0.21, 0.45], 5);
             let i = node(&mut m, None);
             m.nodes[i].extras.insert("light_size".into(), 0.22.into());
             m.lights.push((
                 i,
                 Light {
-                    position: Vec3::new(side * 3., 4.09, z),
+                    position: Vec3::new(side * 2.2, 4.09, z),
                     color: Vec3::new(63., 22., 3.),
                     direction: -Vec3::Y,
                     range: 9.,
-                    kind: Kind::Point,
+                    kind: Kind::Spot { inner: 0.44, outer: 0.98 },
                 },
             ));
         }
@@ -167,9 +167,13 @@ fn picture(p: &Package) {
                     + Vec3::from(mat.emissive);
                 c.lerp(Vec3::new(0.035, 0.063, 0.135), 1. - (-h.distance * 0.009).exp())
             } else {
-                let u = (d.x.atan2(-d.z) / std::f32::consts::TAU + 0.5) * 256.;
-                let v = d.y.max(0.).acos() / std::f32::consts::PI * 128.;
-                bake::decode(light.sky[u as usize + v as usize * 256])
+                let w = bake::SKY_WIDTH;
+                let u = (d.x.atan2(-d.z) / std::f32::consts::TAU + 0.5) * w as f32 - 0.5;
+                let v = d.y.max(0.).acos() / std::f32::consts::PI * bake::SKY_HEIGHT as f32 - 0.5;
+                let k = u as usize + v as usize * w;
+                let at = |j| bake::decode(light.sky[j]);
+                let row = |j: usize| at(j).lerp(at(j + 1), u.fract());
+                row(k).lerp(row(k + w), v.fract())
             };
             pixels.extend((color / (1. + color)).powf(1. / 2.2).to_array().map(|x| (x * 255.) as u8))
         }

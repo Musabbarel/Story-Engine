@@ -213,7 +213,7 @@ pub fn bake(mut m: Model, s: Settings, cache: Option<&Package>, mut r: Report) -
             continue;
         };
         let mut hash = DefaultHasher::new();
-        format!("bake6 {:?} {:?} {:?}", Settings { threads: 0, ..s }, z.lights, z.names).hash(&mut hash);
+        format!("bake7 {:?} {:?} {:?}", Settings { threads: 0, ..s }, z.lights, z.names).hash(&mut hash);
         for c in &layout.charts {
             c.start.hash(&mut hash);
         }
@@ -386,5 +386,71 @@ mod tests {
         let w = World::new(&z, &m, &[], Settings { sky: Vec3::ONE, samples: 128, bounces: 1, ..Settings::preview() });
         let v = w.shade(Vec3::X, -Vec3::X, 42)[0].color;
         assert!((v - Vec3::ONE).abs().max_element() < 1e-5)
+    }
+    #[test]
+    fn road_lamp_and_window_wall_falloff() {
+        for road in [true, false] {
+            let mut model = Model::default();
+            model.materials.push(crate::source::Material {
+                name: "emitter".into(),
+                base_image: None,
+                normal_image: None,
+                emissive_image: None,
+                base_color: [1.; 4],
+                emissive: [6., 2.5, 0.45],
+                metallic: 0.,
+                roughness: 1.,
+                alpha_cutoff: 0.,
+                double_sided: false,
+                unlit: false,
+                extras: Default::default(),
+            });
+            let n = if road { Vec3::Y } else { Vec3::Z };
+            let up = n.cross(Vec3::X);
+            let quad =
+                |center: Vec3, x: Vec3, y: Vec3| [center - x - y, center + x - y, center + x + y, center - x + y];
+            let [a, b, c, d] = quad(Vec3::ZERO, Vec3::X * 6., up * 0.5);
+            let (size, height) = if road { (0.25, 4.165) } else { (0.75, 3.) };
+            let [e, f, g, h] = quad(n * height, Vec3::X * size, -up * size);
+            let mut z = Zone {
+                faces: vec![face([a, b, c]), face([a, c, d]), face([e, f, g]), face([e, g, h])],
+                ..Default::default()
+            };
+            z.faces[2].material = Some(0);
+            z.faces[3].material = Some(0);
+            if road {
+                let mut l = lamp(n * 4.);
+                l.0.color = Vec3::new(63., 22., 3.);
+                l.1 = 0.22;
+                z.lights.push(l);
+            }
+            let s = Settings { sky: Vec3::ZERO, threads: 2, bounces: 1, ..Settings::final_quality() };
+            let w = World::new(&z, &model, &[], s);
+            let [a, b, c, d] = [[2., 2.], [50., 2.], [50., 6.], [2., 6.]].map(Vec2::from);
+            let chart = atlas::Chart { start: 0, xy: [0; 2], size: [53, 9], uv: vec![[a, b, c], [a, c, d]] };
+            let b = ZoneRec {
+                side: 64,
+                counts: [1; 3],
+                spacing: 1.,
+                switches: [NONE; 2],
+                origin: n.to_array(),
+                ..Default::default()
+            };
+            let mut p = Package { names: vec!["main".into()], lighting: vec![b], ..Default::default() };
+            format::render(&w, &atlas::Layout { side: 64, charts: vec![chart] }, &b, &mut p.light_data);
+            let map = lighting(&p, 0, 0).unwrap().map;
+            let red = |x: usize| decode(map.color[4 * 64 + x]).x;
+            let peak = red(26);
+            assert!(peak > 0.1 && red(2) < peak * 0.35);
+            for sign in [-1isize, 1] {
+                let mut low = peak;
+                for i in 1..=24 {
+                    let value = red((26 + sign * i) as usize);
+                    // Maximum excursion from the running minimum, including RGB9E5 quantisation.
+                    assert!(value <= low + 0.01 * peak, "road={road} step={i} {value} > {low}, peak {peak}");
+                    low = low.min(value);
+                }
+            }
+        }
     }
 }

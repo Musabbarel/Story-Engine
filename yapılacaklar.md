@@ -445,16 +445,17 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F4 Işık
 
-- [~] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
-- [~] Probe ızgarası. (Carbon)
-- [~] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
-- [~] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
+- [x] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
+- [x] Probe ızgarası. (Carbon)
+- [x] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
+- [x] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
 - [x] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
 - [ ] Referans kareyle görsel karşılaştırma. (Astra)
 - [ ] Bölüm 8.6'daki tüm tekniklerin birlikte açık olduğu sahne; her birinin ayrı GPU maliyeti. (Neon)
 - Kabul: 40 sabit lambalı gece sokağı ve "hepsi açık" sahnesi GPU ≤ 5 ms. Tutmazsa sığmayan seçenek varsayılan kapalı kalır ve maliyeti yazılır.
-- Canlı ışık ve gölge F2c ile bitti. Pişirici (F4a) Codex kotasını bekliyor.
-- F4a (2026-12-29): kod ve 12 yeni test geçti, KABUL EDİLMEDİ: deneme sokağında sarı lekeler var. Önizleme 3,5 s, final 13,7 s. Düzeltme Astra-2'de.
+- Canlı ışık ve gölge F2c ile bitti.
+- F4a (2026-12-29): GEÇTİ. Sarı lekelerin nedeni lamba gövdesinden yansıyan ışıktı, düzeltildi. 24 paket testi geçti. Deneme sokağı, final kalite: ajan 17,1 s (yük 22), overseer 45,3 s (yük 31); yalnızca paketlemede. Paket 2,83 MB.
+- F4a kalan: cephelerde hafif gürültü, lambaların yerdeki ışığı zayıf (sokak loş); örnek sahnede ışık ayarı F4b'de. Pişmiş sokak henüz Vulkan'da gösterilmedi, F2d bekliyor.
 
 ### F5 Fizik
 
