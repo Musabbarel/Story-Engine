@@ -1,0 +1,10 @@
+(
+    character: "person",
+    start: "npc_walker",
+    walk_speed: 1.3, walk_clip_speed: 1.3,
+    route: (mode: Loop, stops: [(point: "route_01", wait: 1.0), (point: "route_02", wait: 1.0),
+                               (point: "route_03", wait: 1.0), (point: "route_04", wait: 1.0)]),
+    look: (distance: 4.0, angle: 1.2),
+    health: 100.0,
+    reactions: [(on: Noise("shot"), do: React("react")), (on: Hurt, do: React("react"))],
+)

@@ -1,0 +1,21 @@
+(
+    actions: {
+        "jump": [Key(Space), Pad(South)],
+        "run": [Key(ShiftLeft), Pad(LeftThumb)],
+        "use": [Key(KeyE), Pad(West)],
+        "fire": [Mouse(Left), Pad(RightTrigger2)],
+        "reload": [Key(KeyR), Pad(North)],
+        "drop": [Key(KeyG), Pad(East)],
+        "slot1": [Key(Digit1), Pad(DPadLeft)],
+        "slot2": [Key(Digit2), Pad(DPadUp)],
+        "slot3": [Key(Digit3), Pad(DPadRight)],
+        "reset": [Key(F5), Pad(Select)],
+        "load": [Key(F9), Pad(Start)],
+    },
+    axes: {
+        "move_x": [Keys(neg: KeyA, pos: KeyD), Pad(axis: LeftStickX)],
+        "move_y": [Keys(neg: KeyS, pos: KeyW), Pad(axis: LeftStickY)],
+        "look_x": [MouseX(), Pad(axis: RightStickX)],
+        "look_y": [MouseY(), Pad(axis: RightStickY)],
+    },
+)

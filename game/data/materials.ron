@@ -1,0 +1,8 @@
+// What a breaking object of each material shows and sounds like.
+(
+    glass: (effect: "dust_glass", sound: "glass"),
+    wood: (effect: "dust_wood", sound: "wood"),
+    brick: (effect: "dust_brick", sound: "brick"),
+    concrete: (effect: "dust_brick", sound: "brick"),
+    ceramic: (effect: "dust_ceramic", sound: "ceramic"),
+)

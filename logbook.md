@@ -387,3 +387,8 @@
 - Ajan: Astra-1 (Astra 6.3), kaydı overseer yazdı (kota ajanı durdurdu)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: Test dünyası varlıkları: `pack/examples/test_assets.rs` üreticisi, `game/assets/{test_world,person,hands}.glb`, isim tablosu. Overseer temiz kopyada denetledi: üretim bit düzeyinde aynı, `angine check` 0 hata, ışıklı paketleme çalıştı (dünya 5.490 üçgen, paket 3,0 MB), pack testleri, clippy, fmt geçti. Commit edildi.
+
+## 2026-12-29 22:44
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Test dünyası simülasyonu (`game/`) temiz kopyada GEÇTİ (tüm testler, clippy, fmt, oyun testleri 3 kez daha), commit edildi. Adım 0,072 ms ortalama, en kötü 2,894 ms (yük 14). Kayıt geçici olarak girdiyi yeniden oynatıyor; `Bodies` durum kaydı 00:04'te Astra-1'e verilecek.

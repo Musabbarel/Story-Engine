@@ -1,0 +1,15 @@
+(actions: [
+    (name: "idle", clip: "idle", fade: 0.1, loop: true),
+    (name: "pistol_idle", clip: "pistol_idle", fade: 0.1, loop: true),
+    (name: "pistol_draw", clip: "pistol_idle", fade: 0.2, speed: 5.0),
+    (name: "pistol_fire", clip: "pistol_fire", events: [(time: 0.05, event: "eject")]),
+    (name: "pistol_reload", clip: "pistol_reload", fade: 0.1, events: [(time: 1.2, event: "reload_done")]),
+    (name: "sword_idle", clip: "sword_idle", fade: 0.1, loop: true),
+    (name: "sword_draw", clip: "sword_idle", fade: 0.2, speed: 4.0),
+    (name: "sword_swing", clip: "sword_swing",
+     events: [(time: 0.18, event: "hit_start"), (time: 0.36, event: "hit_end")]),
+    (name: "use", clip: "use", fade: 0.1),
+    (name: "cup_draw", clip: "idle", fade: 0.2, speed: 5.0),
+    // The items have no holster animation: blend back to the empty hands quickly.
+    (name: "holster", clip: "idle", fade: 0.1, speed: 6.0),
+])

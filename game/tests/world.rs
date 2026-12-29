@@ -1,0 +1,387 @@
+//! The test world played through `Game::step`, headless.
+
+mod common;
+
+use angine_engine::core::input::Key;
+use angine_engine::core::measure::{self, CountingAlloc};
+use angine_game::{Draw, ITEMS, SOUNDS};
+use common::Driver;
+use glam::{Vec3, vec3};
+
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+#[test]
+fn spawns_match_the_npc_points() {
+    let d = Driver::new();
+    let level = d.game.level();
+    let points = std::fs::read_to_string(common::root().join("data/npcs/points.ron")).unwrap();
+    for v in level.volumes.iter().filter(|v| {
+        let n = level.name(v.name);
+        n.starts_with("npc_") || n.starts_with("route_")
+    }) {
+        let [x, y, z] = v.min;
+        let line = format!("(name: \"{}\", at: ({x:.1}, {y:.1}, {z:.1}))", level.name(v.name));
+        assert!(points.contains(&line), "points.ron lacks {line}");
+    }
+}
+
+#[test]
+fn walks_the_steps_stops_at_the_steep_ramp_and_opens_the_door() {
+    let mut d = Driver::new();
+    d.go(0.0, 2.0);
+    d.go(-15.0, 2.0);
+    d.go(-15.0, -6.0);
+    assert!(d.feet().y < 0.05);
+    d.go(-15.0, -10.5);
+    assert!(d.feet().y > 0.5, "not up the steps: {}", d.feet());
+
+    d.go(-15.0, -6.0);
+    d.go(-5.0, -6.0);
+    assert!(!d.walk(-5.0, -11.0, 240), "walked up the 55 degree ramp");
+    assert!(d.feet().y < 0.6, "on the ramp: {}", d.feet());
+
+    // Jump leaves the ground.
+    d.go(-5.0, 0.0);
+    let ground = d.feet().y;
+    d.tap(Key::Space);
+    d.wait(15);
+    assert!(d.feet().y > ground + 0.5);
+    d.wait(60);
+
+    d.go(-10.0, -1.6);
+    assert!(!d.walk(-10.0, -5.0, 120), "walked through the closed door");
+    d.go(-10.0, -1.4);
+    d.look_at(vec3(-10.0, 1.2, -3.0));
+    assert!(d.game.world().prompt.is_some(), "no door prompt");
+    d.tap(Key::KeyE);
+    d.wait(120);
+    d.go(-10.0, -5.0);
+}
+
+#[test]
+fn takes_the_pistol_breaks_the_glass_and_hits_a_target() {
+    let mut d = Driver::new();
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    assert_eq!(d.game.world().current, Some(0), "no pistol in hand");
+
+    d.go(2.0, 0.0);
+    d.go(6.0, -1.0);
+    assert_eq!(d.game.world().fractures.detached(0), 0);
+    d.look_at(vec3(6.0, 1.0, -5.0));
+    d.click();
+    d.wait(3);
+    assert!(d.game.world().sounds.iter().any(|s| SOUNDS[s.0] == "glass"), "no glass sound");
+    let dust = d.game.particles(1.0);
+    assert!(dust.alpha.len() + dust.additive.len() > 50, "no dust");
+    d.wait(27);
+    let world = d.game.world();
+    let broken: Vec<u32> = (0..3).map(|i| world.fractures.detached(i)).collect();
+    assert_eq!(broken.iter().filter(|&&b| b != 0).count(), 1, "only the glass breaks: {broken:?}");
+    assert_eq!(world.weapons[0].ammo(), 11);
+    let mut pieces = 0;
+    d.game.objects(1.0, |what, _| pieces += u32::from(matches!(what, Draw::Piece(_))));
+    assert!(pieces > 0);
+
+    // Through the gap left by the glass, above its frame.
+    for height in [1.5, 1.6, 1.4] {
+        d.look_at(vec3(6.0, height, -9.0));
+        d.click();
+        d.wait(30);
+    }
+    assert!(d.game.world().targets[0].hits > 0, "target_01 not hit");
+
+    // Drop and take back.
+    d.tap(Key::KeyG);
+    d.wait(60);
+    assert!(!d.game.world().owned[0]);
+    let body = d.game.world().items[0].body.expect("dropped pistol is in the world");
+    let at = d.game.world().bodies.get(body).unwrap().center();
+    assert!(at.y < 0.5, "it fell: {at}");
+    d.look_at(at);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    assert!(d.game.world().owned[0], "not picked up again");
+}
+
+#[test]
+fn takes_sword_and_cup_and_breaks_the_box_with_the_sword() {
+    let mut d = Driver::new();
+    d.go(2.5, -1.7);
+    d.look_at(vec3(2.5, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    assert_eq!(d.game.world().current, Some(2), "no cup: {:?}", ITEMS);
+    d.click();
+    d.wait(60);
+    assert_eq!(d.game.world().weapons[2].ammo(), 2);
+
+    d.go(4.0, -0.5);
+    d.look_at(vec3(4.0, 0.32, -2.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(60);
+    assert_eq!(d.game.world().current, Some(1), "no sword");
+
+    d.go(10.0, -3.6);
+    let before = d.game.world().fractures.detached(1);
+    for _ in 0..4 {
+        d.look_at(vec3(10.0, 0.45, -5.0));
+        d.click();
+        d.wait(45);
+    }
+    let w = d.game.world();
+    let after = w.fractures.detached(1);
+    let state = (d.feet(), w.current, w.weapons[1].state(), w.weapons[2].state());
+    assert!(before == 0 && after != 0, "wooden box: {before} then {after}, {state:?}");
+}
+
+#[test]
+fn breaks_the_brick_wall_with_the_sword() {
+    let mut d = Driver::new();
+    d.go(4.0, -0.5);
+    d.look_at(vec3(4.0, 0.32, -2.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(60);
+    d.go(9.0, -1.0);
+    d.go(14.0, -3.8);
+    for _ in 0..4 {
+        d.look_at(vec3(14.0, 1.0, -5.0));
+        d.click();
+        d.wait(45);
+    }
+    assert!(d.game.world().fractures.detached(2) != 0, "the wall is whole");
+}
+
+fn crate_at(d: &Driver, i: usize) -> Vec3 {
+    let w = d.game.world();
+    w.bodies.get(w.crates[i].body.unwrap()).unwrap().center()
+}
+
+#[test]
+fn pushes_and_carries_a_crate() {
+    let mut d = Driver::new();
+    d.go(-7.0, 5.6);
+    let before = crate_at(&d, 6);
+    d.walk(-7.0, 2.0, 90);
+    let after = crate_at(&d, 6);
+    assert!(before.z - after.z > 0.3, "not pushed: {before} to {after}");
+
+    d.look_at(after);
+    d.tap(Key::KeyE);
+    assert_eq!(d.game.world().carried, Some(6), "not picked up");
+    d.wait(60);
+    assert!(crate_at(&d, 6).y > 0.8, "not carried: {}", crate_at(&d, 6));
+    d.tap(Key::KeyE);
+    assert_eq!(d.game.world().carried, None);
+    d.wait(90);
+    assert!(crate_at(&d, 6).y < 0.5);
+}
+
+#[test]
+fn talks_to_the_guard_to_the_end_and_the_walker_walks() {
+    let mut d = Driver::new();
+    let walker = d.game.world().npcs.id("npc_walker").unwrap();
+    let start = d.game.world().npcs.position(walker);
+    d.go(10.0, 9.4);
+    d.look_at(vec3(10.0, 1.3, 11.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    assert!(!d.game.world().story.idle(), "no dialogue");
+    let mut answered = 0;
+    let mut subtitles = 0;
+    for _ in 0..3000 {
+        if d.game.world().choices > 0 {
+            d.tap(Key::Digit1);
+            answered += 1;
+        }
+        d.step();
+        subtitles += u32::from(d.game.world().story.subtitle().is_some());
+        if d.game.world().story.idle() {
+            break;
+        }
+    }
+    assert_eq!(answered, 2);
+    assert!(subtitles > 60 && d.game.world().story.idle());
+    assert!(d.game.world().npcs.position(walker).distance(start) > 3.0, "the walker stands still");
+}
+
+#[test]
+fn checkpoint_saves_and_reset_starts_over() {
+    let mut d = Driver::with_saves("checkpoint");
+    let fresh = Driver::new().game.snapshot();
+    assert_eq!(d.game.snapshot(), fresh);
+    d.go(0.0, 9.0);
+    assert_eq!(d.game.world().checkpoints, 1);
+    assert_eq!(d.game.world().notice.0, "hud.saved");
+    let saved_at = d.feet();
+    d.go(-5.0, 9.0);
+    d.tap(Key::F9);
+    assert!(d.feet().distance(saved_at) < 1.6, "not back at the checkpoint: {}", d.feet());
+    assert_eq!(d.game.world().notice.0, "hud.loaded");
+
+    d.key(Key::F5, true);
+    d.step();
+    d.key(Key::F5, false);
+    assert_eq!(d.game.snapshot(), fresh);
+}
+
+/// Walk, take the pistol, shoot the glass, push a crate, pass the checkpoint.
+fn play(d: &mut Driver, load_after_checkpoint: bool) {
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    d.go(2.0, 0.0);
+    d.go(6.0, -1.0);
+    d.look_at(vec3(6.0, 1.0, -5.0));
+    d.click();
+    d.wait(10);
+    d.walk_until(0.0, 9.0, 900, |g| g.world().checkpoints > 0);
+    assert!(d.game.world().checkpoints > 0);
+    if load_after_checkpoint {
+        let before = d.game.snapshot();
+        let steps = d.game.world().steps;
+        assert!(d.game.load_checkpoint());
+        // The walk took one more step after the checkpoint: the save is from before it.
+        assert_eq!(d.game.world().steps + 1, steps);
+        d.game.step(&d.inputs[d.inputs.len() - 1]);
+        assert_eq!(d.game.world().steps, steps);
+        for (x, y) in before.lines().zip(d.game.snapshot().lines()) {
+            assert!(x == y, "load differs:\n{:.300}\n{:.300}", x, y);
+        }
+    }
+    d.go(-7.0, 5.6);
+    d.walk(-7.0, 2.0, 90);
+    d.wait(60);
+}
+
+#[test]
+fn same_input_same_state_and_a_load_changes_nothing() {
+    let mut a = Driver::with_saves("run-a");
+    play(&mut a, false);
+    let mut b = Driver::new();
+    for input in &a.inputs {
+        b.game.step(input);
+    }
+    let state = a.game.snapshot();
+    assert!(state.len() > 4000);
+    assert!(state == b.game.snapshot(), "two runs of one input differ");
+
+    let mut c = Driver::with_saves("run-c");
+    play(&mut c, true);
+    assert!(state == c.game.snapshot(), "save, load and continue differs from not saving");
+}
+
+#[test]
+fn steady_state_allocates_nothing() {
+    let mut d = Driver::new();
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    d.go(2.0, 0.0);
+    d.go(6.0, -1.0);
+    d.look_at(vec3(6.0, 1.0, -5.0));
+    d.wait(300);
+    d.game.draw_ui(60);
+    let audio = &mut angine_engine::audio::Audio::offline(48_000);
+    let bank = angine_game::SoundBank::new(audio);
+    d.game.sounds(audio, &bank);
+
+    // Shooting, breaking, walking and drawing, with no input record of the test itself.
+    let mut input = angine_engine::core::input::InputSampler::new(d.game.action_map().clone());
+    let mut worst = (0, 0);
+    for n in 0..600u32 {
+        use angine_engine::core::input::{MouseButton, RawEvent};
+        input.apply(RawEvent::Mouse { button: MouseButton::Left, down: n % 40 == 0 });
+        input.apply(RawEvent::Key { key: Key::KeyW, down: n > 200 });
+        input.apply(RawEvent::MouseMotion { dx: if n > 200 { 3.0 } else { 0.0 }, dy: 0.0 });
+        let step = input.sample();
+        measure::section_begin();
+        d.game.step(&step);
+        let in_step = measure::section_end();
+        measure::section_begin();
+        d.game.sounds(audio, &bank);
+        d.game.draw_ui(60);
+        d.game.objects(0.5, |_, _| {});
+        d.game.characters(0.5, |_, _, _, _| {});
+        d.game.particles(0.5);
+        let around = measure::section_end();
+        if in_step + around > worst.0 + worst.1 {
+            worst = (in_step, around);
+        }
+    }
+    let ui = d.game.draw_ui(60);
+    ui.check().expect("the HUD fits");
+    let missing: String = ui.font.missing().collect();
+    assert!(missing.is_empty(), "no glyph for {missing}");
+    assert!(ui.vertices().len() > 400);
+    assert_eq!(worst, (0, 0), "allocations in one step, and in one frame's reads");
+}
+
+#[test]
+fn every_hud_string_is_in_the_language_table() {
+    let text = std::fs::read_to_string(common::root().join("data/story/lang/tr.ron")).unwrap();
+    let keys = ["move", "jump", "use", "fire", "reload", "slot", "save"];
+    let keys = keys.iter().flat_map(|k| [format!("keys.{k}"), format!("keys.{k}.key")]);
+    for key in
+        keys.chain(["keys.title", "hud.saved", "hud.loaded", "hud.save_failed", "hud.load_failed"].map(String::from))
+    {
+        assert!(text.contains(&format!("\"{key}\":")), "tr.ron lacks {key}");
+    }
+}
+
+#[test]
+fn shooting_the_walker_kills_and_a_second_press_reloads() {
+    let mut d = Driver::new();
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    d.go(2.0, 5.0);
+    let walker = d.game.world().npcs.id("npc_walker").unwrap();
+    for _ in 0..10 {
+        let at = d.game.world().npcs.position(walker) + Vec3::Y * 1.0;
+        d.look_at(at);
+        d.click();
+        d.wait(20);
+    }
+    assert!(d.game.world().actors[walker].dead, "still alive: {:?}", d.game.world().npcs.health(walker));
+    let spent = d.game.world().weapons[0].ammo();
+    d.tap(Key::KeyR);
+    d.wait(120);
+    assert!(spent < 12 && d.game.world().weapons[0].ammo() == 12);
+}
+
+/// cargo test --release -p angine-game --test world step_time -- --ignored --nocapture
+#[test]
+#[ignore = "a measurement, not a check"]
+fn step_time() {
+    let mut d = Driver::with_saves("time");
+    play(&mut d, false);
+    let inputs = d.inputs.clone();
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        let mut game = Driver::new().game;
+        for input in &inputs {
+            let start = std::time::Instant::now();
+            game.step(input);
+            times.push(start.elapsed().as_secs_f64() * 1e3);
+        }
+        println!("{}", game.scheduler().format_report());
+    }
+    times.sort_by(f64::total_cmp);
+    let mean = times.iter().sum::<f64>() / times.len() as f64;
+    let p99 = times[times.len() * 99 / 100];
+    println!("{} steps: mean {mean:.3} ms, p99 {p99:.3} ms, max {:.3} ms", times.len(), times[times.len() - 1]);
+}

@@ -382,13 +382,14 @@ F1'den itibaren her fazın ortak teslimi:
 
 Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareketi ve etkileşimi burada elle dener. Biten her faz kendi köşesini ekler.
 
-- [ ] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
-- [ ] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
+- [~] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
+- [~] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
 - [ ] F7: araba pisti, tekne havuzu. (Sonnet)
-- [ ] F8: kırılabilir cam, sandık, duvar. (Sonnet)
+- [~] F8: kırılabilir cam, sandık, duvar. (Sonnet)
 - [ ] F9: ses alanı, kayıt noktası. (Sonnet)
-- [ ] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
+- [~] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
 - [x] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
+- Simülasyon ve varlıklar (2026-12-29): ekransız GEÇTİ; 12 oyun testi, adım ortalama 0,072 ms, %1 0,27 ms (yük 14), ayırma 0. Kalan: çizime ve pencereye bağlama (F2d sonrası), sesleri dinleme. Kayıt şimdilik girdiyi yeniden oynatır (en çok 30 dakika).
 - Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
 
 ### F0 Kurulum ve ölçüm

@@ -1,0 +1,6 @@
+(
+    character: "person",
+    start: "npc_guard",
+    face: 0.84,
+    look: (distance: 6.0, angle: 1.6),
+)

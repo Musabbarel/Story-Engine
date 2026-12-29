@@ -1,0 +1,447 @@
+//! One fixed step, as scheduler systems in the order they run.
+
+use angine_engine::anim::{LookAt, Update};
+use angine_engine::combat::{ClipName, Item, Marker, SoundName, WeaponInput, WeaponState};
+use angine_engine::core::pool::WhenFull;
+use angine_engine::core::system::{Rate, Scheduler, StepContext, System, SystemSpec};
+use angine_engine::npc::{NpcEvent, NpcInput};
+use angine_engine::physics::{Bodies, CharacterInput, Filter, Layers, ObjectId, Pose, Scene, Shape};
+use angine_engine::render::Camera;
+use angine_engine::story::{Input, StoryEvent};
+use glam::{Mat4, Quat, Vec2, Vec3};
+
+use crate::content::{EVENTS, ITEMS};
+use crate::world::{RUN_SPEED, TARGET_STEPS, Thing, WALK_SPEED, World};
+
+/// Radians per look unit (a mouse pixel).
+pub const LOOK: f32 = 0.0025;
+const REACH: f32 = 2.6;
+const STEP: usize = 1;
+const HIT: usize = 2;
+const DOOR: usize = 7;
+const CLICK: usize = 8;
+
+fn held(w: &World, name: &str) -> bool {
+    w.content.map.action(name).is_some_and(|a| w.input.held(a))
+}
+
+fn pressed(w: &World, name: &str) -> bool {
+    w.content.map.action(name).is_some_and(|a| w.input.pressed(a))
+}
+
+fn axis(w: &World, name: &str) -> f32 {
+    w.content.map.axis(name).map_or(0.0, |a| w.input.axis(a))
+}
+
+/// The camera the particle system culls with. A fixed 16:9, so the simulation does not depend on the window.
+pub fn camera(eye: Vec3, view: Quat) -> Camera {
+    Camera::perspective(eye, eye + view * Vec3::NEG_Z, view * Vec3::Y, 1.2, 16.0 / 9.0, 0.05, 200.0)
+}
+
+struct PhysicsSystem;
+impl System<World> for PhysicsSystem {
+    const SPEC: SystemSpec = SystemSpec {
+        name: "physics",
+        budget_us: 3000,
+        rate: Rate::EveryStep,
+        capacity: 256,
+        when_full: WhenFull::Reject,
+    };
+    fn run(&mut self, w: &mut World, _: StepContext) {
+        w.yaw -= axis(w, "look_x") * LOOK;
+        w.yaw = (w.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        w.pitch = (w.pitch - axis(w, "look_y") * LOOK).clamp(-1.5, 1.5);
+
+        for t in &mut w.targets {
+            if t.left > 0 {
+                t.left -= 1;
+                // Falls back quickly, stands up slowly.
+                let done = (TARGET_STEPS - t.left) as f32;
+                let tilt = if done < 10.0 { done / 10.0 } else { t.left as f32 / (TARGET_STEPS - 10) as f32 };
+                let turn = Quat::from_axis_angle(t.base.rotation() * Vec3::X, -1.2 * tilt);
+                let position = t.pivot + turn * (t.base.position() - t.pivot);
+                if let Some(h) = t.prop.body {
+                    w.bodies.move_kinematic(h, Pose::new(position, turn * t.base.rotation()));
+                }
+            } else if let Some(h) = t.prop.body {
+                w.bodies.move_kinematic(h, t.base);
+            }
+        }
+        if let Some(h) = w.carried.and_then(|i| w.crates[i].body) {
+            // Never into the floor or behind the head, however far the player looks down or up.
+            let look = Quat::from_rotation_y(w.yaw) * Quat::from_rotation_x(w.pitch.clamp(-0.4, 0.6));
+            let hold = w.eye() + look * Vec3::new(0.0, -0.25, -1.3);
+            if let Some(b) = w.bodies.get(h) {
+                let velocity = ((hold - b.center()) * 12.0).clamp_length_max(8.0);
+                w.bodies.set_velocity(h, velocity, Vec3::ZERO);
+            }
+        }
+        w.bodies.step(&w.statics, &mut w.impacts);
+
+        let forward = Vec2::new(-w.yaw.sin(), -w.yaw.cos());
+        let right = Vec2::new(w.yaw.cos(), -w.yaw.sin());
+        let wish = (right * axis(w, "move_x") + forward * axis(w, "move_y")).clamp_length_max(1.0);
+        let speed = if held(w, "run") { 1.0 } else { WALK_SPEED / RUN_SPEED };
+        let input = CharacterInput { walk: wish * speed, jump: pressed(w, "jump"), crouch: false };
+        w.previous_feet = w.player.position;
+        w.player.step(&w.statics, &mut w.bodies, input);
+        if w.player.ground().is_some() {
+            w.walked += w.previous_feet.distance(w.player.position);
+            if w.walked > 0.8 {
+                w.walked = 0.0;
+                w.sound(STEP, w.player.position);
+            }
+        }
+
+        for (i, a) in w.actors.iter_mut().enumerate() {
+            a.previous = (w.npcs.position(i), w.npcs.anim(i).yaw);
+        }
+        let view = NpcInput { player: w.player.position, view: w.eye(), view_dir: w.view() * Vec3::NEG_Z };
+        w.npcs.step(&w.statics, &mut w.bodies, &view);
+    }
+}
+
+struct CombatSystem;
+impl CombatSystem {
+    fn weapons(w: &mut World) {
+        // Slot keys answer a dialogue while one offers choices.
+        let slot = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n));
+        if let Some(i) = slot.filter(|&i| w.choices == 0 && w.owned[i]) {
+            w.wanted = Some(i);
+        }
+        if pressed(w, "drop") {
+            drop_item(w);
+        }
+        let items: &'static angine_engine::combat::ItemSet = &w.content.items;
+        let mut markers = angine_engine::combat::Markers::NONE;
+        for e in w.anim_events.drain() {
+            if let Some(m) = EVENTS.get(e.event).and_then(|n| Marker::from_name(n)) {
+                markers.insert(m);
+            }
+        }
+        // A new weapon is drawn once the old one is away.
+        if w.wanted != w.current && w.current.is_none_or(|i| w.weapons[i].state() == WeaponState::Holstered) {
+            w.current = w.wanted;
+        }
+        let armed = w.carried.is_none();
+        for i in 0..ITEMS.len() {
+            let item: &Item = items.get(ITEMS[i]).expect("checked by Content::load");
+            let mine = w.current == Some(i);
+            let keep = mine && w.wanted == Some(i);
+            let input = WeaponInput {
+                draw: keep && w.weapons[i].state() == WeaponState::Holstered,
+                holster: !keep && w.weapons[i].state() != WeaponState::Holstered,
+                use_pressed: keep && armed && pressed(w, "fire"),
+                use_held: keep && armed && held(w, "fire"),
+                reload: keep && pressed(w, "reload"),
+                markers: if mine { markers } else { Default::default() },
+            };
+            let out = w.weapons[i].step(item, input);
+            let eye = w.eye();
+            if let Some(state) = out.entered.filter(|_| mine) {
+                let (clip, sound) = match state {
+                    WeaponState::Drawing => (Some(ClipName::Draw), Some(SoundName::Draw)),
+                    WeaponState::Idle => (Some(ClipName::Idle), None),
+                    WeaponState::Using => (Some(ClipName::Use), Some(SoundName::Use)),
+                    WeaponState::Reloading => (Some(ClipName::Reload), Some(SoundName::Reload)),
+                    WeaponState::Holstering => (Some(ClipName::Holster), Some(SoundName::Holster)),
+                    WeaponState::Holstered => (None, None),
+                };
+                let actions = w.content.hands.character.actions();
+                let action = match clip.and_then(|c| item.clip(c)) {
+                    Some(a) => actions.get(usize::from(a)),
+                    None => w.content.hands.character.action("idle"),
+                };
+                if let Some(a) = action {
+                    w.hands.play(a);
+                }
+                if let Some(s) = sound.and_then(|s| item.sound(s)) {
+                    w.sound(usize::from(s), eye);
+                }
+            }
+            if out.dry
+                && let Some(s) = item.sound(SoundName::Dry)
+            {
+                w.sound(usize::from(s), eye);
+            }
+            if out.fire {
+                let kick = w.weapons[i].recoil();
+                let aim = Quat::from_rotation_y(w.yaw + kick.yaw) * Quat::from_rotation_x(w.pitch + kick.pitch);
+                let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+                let me = Bodies::object(w.player.body());
+                w.ballistics.fire(scene, item, eye, aim * Vec3::NEG_Z, me, &mut w.damage);
+                w.npcs.noise(0, eye, 20.0);
+                let muzzle = eye + aim * Vec3::new(0.15, -0.12, -0.6);
+                let _ = w.particles.start(&w.content.effects[0], muzzle, w.steps);
+            }
+            if i == 1 {
+                let socket = w.content.hands.skeleton.socket("hand_r").expect("checked by Content::load");
+                let camera = Mat4::from_rotation_translation(w.view(), eye);
+                let blade = w.melee.blade(w.palette.socket_world(camera * w.content.hands.armature, socket));
+                let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+                let me = Bodies::object(w.player.body());
+                w.melee.step(scene, blade, out.swing_started, out.swinging, me, &mut w.damage);
+            }
+        }
+    }
+
+    fn damage(w: &mut World) {
+        let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+        w.ballistics.step(scene, &mut w.damage);
+        // `Drain` consumes what is left when dropped, so take one at a time by index.
+        let mut hits = [None; 32];
+        for (slot, d) in hits.iter_mut().zip(w.damage.drain()) {
+            *slot = Some(d);
+        }
+        for d in hits.into_iter().flatten() {
+            w.sound(HIT, d.point);
+            let _ = w.particles.start(&w.content.effects[1], d.point, w.steps ^ 1);
+            if w.npcs.npc_of(d.target).is_some() {
+                w.npcs.damage(&d, &mut w.bodies);
+                continue;
+            }
+            if let Some(t) = w.targets.iter_mut().find(|t| is(t.prop.body, d.target)) {
+                if t.left == 0 {
+                    t.left = TARGET_STEPS;
+                    t.hits += 1;
+                }
+                continue;
+            }
+            if w.fractures.damage(&mut w.bodies, &d, 0.35) {
+                continue;
+            }
+            if let Some(h) = w.bodies.handle(d.target) {
+                w.bodies.apply_impulse(h, d.direction * d.impulse, d.point);
+            }
+        }
+        let mut hard = [None; 32];
+        for (slot, i) in hard.iter_mut().zip(w.impacts.drain()) {
+            *slot = Some(i);
+        }
+        for impact in hard.into_iter().flatten() {
+            w.fractures.impact(&mut w.bodies, &impact, 0.3);
+        }
+        w.fractures.step(&mut w.bodies);
+        let mut broke = [None; 32];
+        for (slot, e) in broke.iter_mut().zip(w.fractures.events.drain()) {
+            *slot = Some(e);
+        }
+        for e in broke.into_iter().flatten() {
+            if e.effect == angine_engine::fracture::Effect::Break {
+                let (effect, sound) = w.content.materials[e.material as usize];
+                w.sound(sound, e.point);
+                let _ = w.particles.start(&w.content.effects[effect], e.point, w.steps ^ 2);
+            }
+        }
+    }
+}
+
+fn is(body: Option<angine_engine::core::pool::Handle<angine_engine::physics::Body>>, object: ObjectId) -> bool {
+    body.is_some_and(|h| Bodies::object(h) == object)
+}
+
+impl System<World> for CombatSystem {
+    const SPEC: SystemSpec = SystemSpec {
+        name: "combat",
+        budget_us: 1000,
+        rate: Rate::EveryStep,
+        capacity: 128,
+        when_full: WhenFull::Reject,
+    };
+    fn run(&mut self, w: &mut World, _: StepContext) {
+        Self::weapons(w);
+        Self::damage(w);
+    }
+}
+
+fn drop_item(w: &mut World) {
+    let Some(i) = w.current.filter(|&i| w.owned[i]) else { return };
+    let ahead = w.view() * Vec3::NEG_Z;
+    let mut desc = w.items[i].desc.clone();
+    // Not inside a wall: stop short of the first thing in the way.
+    let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
+    let reach = scene.raycast(w.eye(), ahead, 0.9, me).map_or(0.7, |h| (h.distance - 0.2).clamp(0.0, 0.7));
+    desc.pose = Pose::at(w.eye() + ahead * reach - Vec3::Y * 0.2);
+    desc.velocity = ahead * 2.0;
+    desc.fast = true;
+    w.items[i].body = w.bodies.spawn(&desc);
+    if w.items[i].body.is_some() {
+        w.owned[i] = false;
+        w.wanted = None;
+    }
+}
+
+/// What the player looks at and can use.
+fn focus(w: &World) -> Option<(Thing, f32)> {
+    let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
+    let ball = Shape::sphere(0.08).expect("a positive radius");
+    let hit = scene.sweep(&ball, Pose::at(w.eye()), w.view() * Vec3::NEG_Z, REACH, me)?;
+    let o = hit.object;
+    let thing = if is(w.door.body, o) {
+        Thing::Door
+    } else if let Some(i) = w.items.iter().position(|p| is(p.body, o)) {
+        Thing::Item(i)
+    } else if let Some(i) = w.crates.iter().position(|p| is(p.body, o)) {
+        Thing::Crate(i)
+    } else if w.npcs.npc_of(o) == Some(w.guard) {
+        Thing::Guard
+    } else {
+        return None;
+    };
+    Some((thing, hit.distance))
+}
+
+struct StorySystem;
+impl System<World> for StorySystem {
+    const SPEC: SystemSpec =
+        SystemSpec { name: "story", budget_us: 500, rate: Rate::EveryStep, capacity: 256, when_full: WhenFull::Reject };
+    fn run(&mut self, w: &mut World, _: StepContext) {
+        let ids = w.interactables;
+        let seen = if w.carried.is_some() { None } else { focus(w) };
+        let look = if w.carried.is_some() {
+            Some((ids[5], 0.5))
+        } else {
+            seen.map(|(thing, distance)| {
+                let slot = match thing {
+                    Thing::Door => 0,
+                    Thing::Item(i) => 1 + i,
+                    Thing::Crate(_) => 4,
+                    Thing::Guard => 6,
+                };
+                (ids[slot], distance)
+            })
+        };
+        let choose = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n)).filter(|&i| i < w.choices);
+        let input = Input { player: w.player.position.to_array(), look, use_held: held(w, "use"), choose, skip: false };
+        w.npcs.report(&mut w.story);
+        w.story.step(&input);
+        w.story_events.clear();
+        w.story_events.extend(w.story.events.drain());
+        for n in 0..w.story_events.len() {
+            let event = w.story_events[n];
+            w.npcs.handle(&event);
+            match event {
+                StoryEvent::Prompt { line, disabled, .. } => w.prompt = Some((line, disabled)),
+                StoryEvent::PromptHidden => w.prompt = None,
+                StoryEvent::Checkpoint(_) => w.checkpoint = true,
+                StoryEvent::Interacted(id) => interact(w, id, seen.map(|s| s.0)),
+                _ => {}
+            }
+        }
+        w.choices = w.story.choices().len();
+        w.notice.1 = w.notice.1.saturating_sub(1);
+    }
+}
+
+fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
+    let ids = w.interactables;
+    if id == ids[5] {
+        w.carried = None;
+        return;
+    }
+    match seen {
+        Some(Thing::Door) if id == ids[0] => {
+            w.door_open = !w.door_open;
+            w.bodies.set_motor(w.hinge, if w.door_open { 1.5 } else { -1.5 }, 600.0);
+            if let Some(h) = w.door.body {
+                w.bodies.wake(h);
+            }
+            w.sound(DOOR, w.eye());
+        }
+        Some(Thing::Item(i)) if id == ids[1 + i] => {
+            if let Some(h) = w.items[i].body.take() {
+                w.bodies.despawn(h);
+                w.owned[i] = true;
+                w.wanted = Some(i);
+                w.sound(CLICK, w.eye());
+            }
+        }
+        Some(Thing::Crate(i)) if id == ids[4] => w.carried = Some(i),
+        _ => {}
+    }
+}
+
+struct EffectsSystem;
+impl System<World> for EffectsSystem {
+    const SPEC: SystemSpec = SystemSpec {
+        name: "effects",
+        budget_us: 1500,
+        rate: Rate::EveryStep,
+        capacity: 4096,
+        when_full: WhenFull::Skip,
+    };
+    fn run(&mut self, w: &mut World, _: StepContext) {
+        let camera = camera(w.eye(), w.view());
+        w.particles.step(&camera);
+    }
+}
+
+struct AnimSystem;
+impl System<World> for AnimSystem {
+    const SPEC: SystemSpec =
+        SystemSpec { name: "anim", budget_us: 300, rate: Rate::EveryStep, capacity: 64, when_full: WhenFull::Reject };
+    fn run(&mut self, w: &mut World, _: StepContext) {
+        let mut died = [None; 16];
+        for (slot, e) in died.iter_mut().zip(w.npcs.events.drain()) {
+            *slot = Some(e);
+        }
+        for e in died.into_iter().flatten() {
+            if let NpcEvent::Died { npc } = e {
+                let actor = &mut w.actors[usize::from(npc)];
+                actor.dead = true;
+                if let Some(a) = w.content.person.character.action("death") {
+                    actor.player.play(a);
+                    actor.player.set_speed(1.0);
+                }
+            }
+        }
+        // Hand markers are read by the weapons in the next step; people's markers are not used.
+        w.hands.step(Update::Full, &mut w.anim_events);
+        w.hands.render(1.0, &mut w.palette);
+        let bones = (w.content.person.skeleton.bone("neck"), w.content.person.skeleton.bone("head"));
+        for (i, actor) in w.actors.iter_mut().enumerate() {
+            if !actor.dead {
+                let anim = w.npcs.anim(i);
+                if anim.action != actor.action {
+                    actor.action = anim.action;
+                    let name = w.npcs.action_name(i, anim.action);
+                    if let Some(a) = w.content.person.character.action(name) {
+                        actor.player.play(a);
+                    }
+                }
+                actor.player.set_speed(f64::from(anim.rate));
+                actor.player.look = match bones {
+                    (Some(neck), Some(head)) => Some(LookAt {
+                        neck,
+                        head,
+                        // Character space: undo the body's yaw.
+                        direction: anim.look.map_or(Vec3::ZERO, |d| Quat::from_rotation_y(-anim.yaw) * d),
+                        yaw_limit: 1.2,
+                        pitch_limit: 0.6,
+                        response: 8.0,
+                    }),
+                    _ => None,
+                };
+            }
+            actor.player.step(Update::Full, &mut w.people_events);
+            let at = w.npcs.position(i);
+            // Markers of a clip blended out after a stop are still steps; a corpse makes none.
+            let feet = w.people_events.drain().filter(|e| EVENTS.get(e.event) == Some(&"foot")).count();
+            if feet > 0 && !actor.dead && w.sounds.len() < crate::world::SOUND_QUEUE {
+                w.sounds.push((STEP, at));
+            }
+        }
+    }
+}
+
+pub fn scheduler() -> Scheduler<World> {
+    let mut s = Scheduler::new();
+    s.add_system(PhysicsSystem).expect("unique names, valid specs");
+    s.add_system(CombatSystem).expect("unique names, valid specs");
+    s.add_system(StorySystem).expect("unique names, valid specs");
+    s.add_system(EffectsSystem).expect("unique names, valid specs");
+    s.add_system(AnimSystem).expect("unique names, valid specs");
+    s
+}

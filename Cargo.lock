@@ -141,6 +141,15 @@ dependencies = [
 [[package]]
 name = "angine-game"
 version = "0.1.0"
+dependencies = [
+ "angine-engine",
+ "angine-pack",
+ "glam 0.34.4",
+ "png",
+ "ron",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "angine-pack"

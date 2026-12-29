@@ -1,0 +1,11 @@
+// Feet positions of the level's spawns (a test compares them).
+(points: [
+    (name: "npc_guard", at: (10.0, 0.0, 11.0)),
+    (name: "npc_walker", at: (5.0, 0.0, 6.0)),
+    (name: "route_01", at: (5.0, 0.0, 6.0)),
+    (name: "route_02", at: (14.0, 0.0, 6.0)),
+    (name: "route_03", at: (14.0, 0.0, 15.0)),
+    (name: "route_04", at: (5.0, 0.0, 15.0)),
+ ],
+ links: [("route_01", "route_02"), ("route_02", "route_03"), ("route_03", "route_04"), ("route_04", "route_01"),
+         ("npc_walker", "route_01")])

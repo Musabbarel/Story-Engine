@@ -1,0 +1,11 @@
+(actions: [
+    (name: "idle", clip: "idle", fade: 0.2, loop: true),
+    (name: "walk", clip: "walk", fade: 0.2, loop: true,
+     events: [(time: 0.25, event: "foot"), (time: 0.75, event: "foot")]),
+    (name: "run", clip: "run", fade: 0.2, loop: true,
+     events: [(time: 0.15, event: "foot"), (time: 0.45, event: "foot")]),
+    (name: "talk", clip: "talk", fade: 0.2, loop: true),
+    (name: "turn", clip: "walk", fade: 0.2, loop: true),
+    (name: "react", clip: "react", fade: 0.1),
+    (name: "death", clip: "death", fade: 0.1),
+])

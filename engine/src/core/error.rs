@@ -415,6 +415,9 @@ catalog! {
     CHECK_PATH = "E1201", "check_path_unreadable",
         "A path given to `angine check` does not exist or cannot be read.",
         "Check the path and permissions.";
+    GAME_LOAD = "E1300", "game_load_failed",
+        "The game's level, character models or data lack something the game needs.",
+        "Add what the message names; see game/assets/README.md for the level contract.";
 }
 
 pub struct AngineError {

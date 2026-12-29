@@ -1,0 +1,8 @@
+(
+    model: "pistol", socket: "hand_r",
+    clips: { "draw": "pistol_draw", "idle": "pistol_idle", "use": "pistol_fire",
+             "reload": "pistol_reload", "holster": "holster" },
+    sounds: { "use": "shot", "dry": "click", "reload": "click" },
+    use: Shoot(damage: 25.0, kind: "bullet", impulse: 6.0, range: 60.0, interval: 0.25,
+               magazine: 12, reserve: 36, recoil: (0.02, 0.008)),
+)

@@ -1,0 +1,7 @@
+(
+    model: "sword", socket: "hand_r",
+    clips: { "draw": "sword_draw", "idle": "sword_idle", "use": "sword_swing", "holster": "holster" },
+    sounds: { "draw": "click" },
+    use: Melee(damage: 40.0, kind: "blade", impulse: 14.0, base: (0.0, 0.0, -0.2), tip: (0.0, 0.0, -1.2),
+               radius: 0.08),
+)
