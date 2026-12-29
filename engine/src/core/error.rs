@@ -58,7 +58,12 @@ pub struct AngineError {
 }
 
 impl AngineError {
-    pub fn new(info: &'static ErrorInfo, subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> Self {
+    pub fn new(
+        info: &'static ErrorInfo,
+        subject: impl Into<String>,
+        measured: impl Into<String>,
+        limit: impl Into<String>,
+    ) -> Self {
         Self { info, subject: subject.into(), measured: measured.into(), limit: limit.into() }
     }
 

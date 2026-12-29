@@ -81,23 +81,23 @@ impl Renderer {
         let wh = window.window_handle().map_err(|_| win_err("window handle"))?.as_raw();
 
         // SAFETY: loads libvulkan; no Vulkan state exists yet.
-        let entry = unsafe { Entry::load() }.map_err(|e| {
-            AngineError::new(error::VULKAN_LOADER_MISSING, "libvulkan.so.1", e.to_string(), "loadable")
-        })?;
+        let entry = unsafe { Entry::load() }
+            .map_err(|e| AngineError::new(error::VULKAN_LOADER_MISSING, "libvulkan.so.1", e.to_string(), "loadable"))?;
 
         let (instance, debug, validation) = create_instance(&entry, display)?;
         let surface_fn = khr::surface::Instance::new(&entry, &instance);
         // SAFETY: handles come from a live window that outlives the surface (caller drops Renderer first).
-        let surface = unsafe { ash_window::create_surface(&entry, &instance, display, wh, None) }
-            .ctx("vkCreateSurfaceKHR")?;
+        let surface =
+            unsafe { ash_window::create_surface(&entry, &instance, display, wh, None) }.ctx("vkCreateSurfaceKHR")?;
 
-        let (phys, family, name, ts_period, ts_bits) = pick_device(&instance, &surface_fn, surface)?;
+        let Picked { phys, family, name, ts_period, ts_bits } = pick_device(&instance, &surface_fn, surface)?;
 
         let prio = [1.0f32];
         let qci = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&prio)];
         let mut f13 = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true).dynamic_rendering(true);
         let exts = [khr::swapchain::NAME.as_ptr()];
-        let dci = vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut f13);
+        let dci =
+            vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(&exts).push_next(&mut f13);
         // SAFETY: `phys` is valid and the requested features were verified in pick_device.
         let device = unsafe { instance.create_device(phys, &dci, None) }.ctx("vkCreateDevice")?;
         // SAFETY: family/index 0 was requested above.
@@ -120,7 +120,7 @@ impl Renderer {
             .command_buffer_count(FRAMES_IN_FLIGHT as u32);
         // SAFETY: pool is valid.
         let cmds = unsafe { device.allocate_command_buffers(&alloc) }.ctx("vkAllocateCommandBuffers")?;
-        let mut mk_frame = |cmd| -> Result<Frame, AngineError> {
+        let mk_frame = |cmd| -> Result<Frame, AngineError> {
             // SAFETY: valid device; fence starts signaled so the first wait returns at once.
             let fence = unsafe {
                 device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)
@@ -305,7 +305,8 @@ impl Renderer {
 
         let t = scopes.begin();
         // SAFETY: swapchain and semaphore are valid; the semaphore is unsignaled (last use finished by the fence).
-        let acquired = unsafe { self.swapchain_fn.acquire_next_image(self.swapchain, u64::MAX, acquire, vk::Fence::null()) };
+        let acquired =
+            unsafe { self.swapchain_fn.acquire_next_image(self.swapchain, u64::MAX, acquire, vk::Fence::null()) };
         scopes.end(Scope::Acquire, t);
         let index = match acquired {
             Ok((i, suboptimal)) => {
@@ -325,10 +326,16 @@ impl Renderer {
 
         let t = scopes.begin();
         let done = self.render_done[index];
-        let wait = [vk::SemaphoreSubmitInfo::default().semaphore(acquire).stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
-        let signal = [vk::SemaphoreSubmitInfo::default().semaphore(done).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+        let wait = [vk::SemaphoreSubmitInfo::default()
+            .semaphore(acquire)
+            .stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)];
+        let signal =
+            [vk::SemaphoreSubmitInfo::default().semaphore(done).stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
         let cmds = [vk::CommandBufferSubmitInfo::default().command_buffer(cmd)];
-        let submit = [vk::SubmitInfo2::default().wait_semaphore_infos(&wait).command_buffer_infos(&cmds).signal_semaphore_infos(&signal)];
+        let submit = [vk::SubmitInfo2::default()
+            .wait_semaphore_infos(&wait)
+            .command_buffer_infos(&cmds)
+            .signal_semaphore_infos(&signal)];
         // SAFETY: fence was waited on, so it is signaled and may be reset; all handles are valid.
         unsafe {
             self.device.reset_fences(&[fence]).ctx("vkResetFences")?;
@@ -464,9 +471,8 @@ impl Drop for Renderer {
 type Created = (Instance, Option<(ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>, &'static str);
 
 fn create_instance(entry: &Entry, display: raw_window_handle::RawDisplayHandle) -> Result<Created, AngineError> {
-    let mut exts: Vec<*const i8> = ash_window::enumerate_required_extensions(display)
-        .ctx("enumerate_required_extensions")?
-        .to_vec();
+    let mut exts: Vec<*const i8> =
+        ash_window::enumerate_required_extensions(display).ctx("enumerate_required_extensions")?.to_vec();
     let mut layers: Vec<*const i8> = Vec::new();
     let mut validation = "off_release";
     if cfg!(debug_assertions) {
@@ -486,13 +492,18 @@ fn create_instance(entry: &Entry, display: raw_window_handle::RawDisplayHandle) 
         }
     }
     let app = vk::ApplicationInfo::default().application_name(c"angine").api_version(vk::API_VERSION_1_3);
-    let ci = vk::InstanceCreateInfo::default().application_info(&app).enabled_extension_names(&exts).enabled_layer_names(&layers);
+    let ci = vk::InstanceCreateInfo::default()
+        .application_info(&app)
+        .enabled_extension_names(&exts)
+        .enabled_layer_names(&layers);
     // SAFETY: extension and layer name pointers are 'static C strings or ash constants.
     let instance = unsafe { entry.create_instance(&ci, None) }.ctx("vkCreateInstance")?;
     let debug = if validation == "enabled" {
         let loader = ext::debug_utils::Instance::new(entry, &instance);
         let mci = vk::DebugUtilsMessengerCreateInfoEXT::default()
-            .message_severity(vk::DebugUtilsMessageSeverityFlagsEXT::WARNING | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR)
+            .message_severity(
+                vk::DebugUtilsMessageSeverityFlagsEXT::WARNING | vk::DebugUtilsMessageSeverityFlagsEXT::ERROR,
+            )
             .message_type(
                 vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
                     | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
@@ -508,20 +519,32 @@ fn create_instance(entry: &Entry, display: raw_window_handle::RawDisplayHandle) 
     Ok((instance, debug, validation))
 }
 
-/// Returns (device, queue family, name, timestamp period ns, timestamp valid bits).
+struct Picked {
+    phys: vk::PhysicalDevice,
+    family: u32,
+    name: String,
+    /// Nanoseconds per timestamp tick.
+    ts_period: f32,
+    ts_bits: u32,
+}
+
 fn pick_device(
     instance: &Instance,
     surface_fn: &khr::surface::Instance,
     surface: vk::SurfaceKHR,
-) -> Result<(vk::PhysicalDevice, u32, String, f32, u32), AngineError> {
+) -> Result<Picked, AngineError> {
     // SAFETY (all queries below): `instance` and `surface` are valid.
     let devices = unsafe { instance.enumerate_physical_devices() }.ctx("vkEnumeratePhysicalDevices")?;
-    let mut best: Option<(u32, (vk::PhysicalDevice, u32, String, f32, u32))> = None;
+    let mut best: Option<(u32, Picked)> = None;
     let mut seen = String::new();
     for pd in devices {
         let props = unsafe { instance.get_physical_device_properties(pd) };
         let name = props.device_name_as_c_str().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-        seen.push_str(&format!("{name} (api {}.{}) ", vk::api_version_major(props.api_version), vk::api_version_minor(props.api_version)));
+        seen.push_str(&format!(
+            "{name} (api {}.{}) ",
+            vk::api_version_major(props.api_version),
+            vk::api_version_minor(props.api_version)
+        ));
         if props.api_version < vk::API_VERSION_1_3 {
             continue;
         }
@@ -545,10 +568,24 @@ fn pick_device(
             _ => 1,
         };
         if best.as_ref().is_none_or(|(s, _)| score > *s) {
-            best = Some((score, (pd, fi as u32, name, props.limits.timestamp_period, q.timestamp_valid_bits)));
+            best = Some((
+                score,
+                Picked {
+                    phys: pd,
+                    family: fi as u32,
+                    name,
+                    ts_period: props.limits.timestamp_period,
+                    ts_bits: q.timestamp_valid_bits,
+                },
+            ));
         }
     }
     best.map(|(_, d)| d).ok_or_else(|| {
-        AngineError::new(error::NO_SUITABLE_GPU, "vkEnumeratePhysicalDevices", format!("seen: {}", seen.trim_end()), "Vulkan 1.3 + sync2 + dynamic rendering + present")
+        AngineError::new(
+            error::NO_SUITABLE_GPU,
+            "vkEnumeratePhysicalDevices",
+            format!("seen: {}", seen.trim_end()),
+            "Vulkan 1.3 + sync2 + dynamic rendering + present",
+        )
     })
 }

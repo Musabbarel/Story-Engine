@@ -1,6 +1,6 @@
 # Yapılacaklar: kısa hikayeli retro oyun motoru
 
-Durum: ONAYLI (2026-12-29, `execute`). F0 sürüyor.
+Durum: ONAYLI (2026-12-29, `execute`). F0 bitti, F1 sürüyor.
 "Hedef" yazan sayılar ölçüm değildir. F0 ve F2'de ölçülür, gerekirse düzeltilir.
 
 ## 1. Amaç
@@ -350,13 +350,14 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F0 Kurulum ve ölçüm
 
-- [ ] Rust araç zincirini kur. (Sonnet)
-- [ ] Workspace: `engine`, `pack`, `game`, `bench`, `cli`. (Sonnet)
-- [ ] `angine` komut iskeleti, `--json`, sabit hata biçimi. (Sonnet)
-- [ ] `AGENTS.md` ilk sürümü. (Sonnet)
-- [ ] CPU kapsam zamanlayıcısı, GPU timestamp sorgusu, JSON çıktı. (Sonnet)
-- [ ] Heap sayan allocator: kare içi ayırmayı raporlar. (Sonnet)
+- [x] Rust araç zincirini kur. (Sonnet)
+- [x] Workspace: `engine`, `pack`, `game`, `bench`, `cli`. (Sonnet)
+- [x] `angine` komut iskeleti, `--json`, sabit hata biçimi. (Sonnet)
+- [x] `AGENTS.md` ilk sürümü. (Sonnet)
+- [x] CPU kapsam zamanlayıcısı, GPU timestamp sorgusu, JSON çıktı. (Sonnet)
+- [x] Heap sayan allocator: kare içi ayırmayı raporlar. (Sonnet)
 - Kabul: boş pencere 60 FPS, CPU ve GPU süresi JSON'da, kare içi ayırma 0.
+- Sonuç (2026-12-29): GEÇTİ. 3x600 kare: 60 FPS, CPU ort. 0,30-0,38 ms, GPU ort. 0,03 ms, ayırma 0.
 
 ### F1 Çekirdek
 

@@ -36,14 +36,17 @@ enum Command {
     Explain { code: String, json: bool },
 }
 
-fn arg_err(info: &'static error::ErrorInfo, subject: &str, measured: impl Into<String>, limit: impl Into<String>) -> AngineError {
+fn arg_err(
+    info: &'static error::ErrorInfo,
+    subject: &str,
+    measured: impl Into<String>,
+    limit: impl Into<String>,
+) -> AngineError {
     AngineError::new(info, subject, measured, limit)
 }
 
 fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Result<u32, AngineError> {
-    let v = it
-        .next()
-        .ok_or_else(|| arg_err(error::MISSING_VALUE, flag, "no value", "a whole number"))?;
+    let v = it.next().ok_or_else(|| arg_err(error::MISSING_VALUE, flag, "no value", "a whole number"))?;
     match v.parse::<u32>() {
         Ok(n) if n >= min => Ok(n),
         _ => Err(arg_err(error::BAD_VALUE, flag, format!("`{v}`"), format!("whole number >= {min}"))),
@@ -52,7 +55,9 @@ fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Res
 
 fn parse(args: &[String]) -> Result<Command, AngineError> {
     let mut it = args.iter();
-    let Some(cmd) = it.next() else { return Ok(Command::Help) };
+    let Some(cmd) = it.next() else {
+        return Ok(Command::Help);
+    };
     match cmd.as_str() {
         "help" | "--help" | "-h" => Ok(Command::Help),
         "bench" => {
@@ -62,10 +67,18 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
                     "--frames" => frames = Some(parse_num(a, &mut it, 1)?),
                     "--warmup" => warmup = parse_num(a, &mut it, 0)?,
                     "--json" => json = true,
-                    _ => return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), "--frames N, --warmup W, --json")),
+                    _ => {
+                        return Err(arg_err(
+                            error::UNKNOWN_ARGUMENT,
+                            a,
+                            format!("`{a}`"),
+                            "--frames N, --warmup W, --json",
+                        ));
+                    }
                 }
             }
-            let frames = frames.ok_or_else(|| arg_err(error::MISSING_VALUE, "--frames", "absent", "required, whole number >= 1"))?;
+            let frames = frames
+                .ok_or_else(|| arg_err(error::MISSING_VALUE, "--frames", "absent", "required, whole number >= 1"))?;
             Ok(Command::Bench { frames, warmup, json })
         }
         "explain" => {
@@ -74,10 +87,13 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
                 match a.as_str() {
                     "--json" => json = true,
                     _ if code.is_none() && !a.starts_with('-') => code = Some(a.clone()),
-                    _ => return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), "<code> [--json]")),
+                    _ => {
+                        return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), "<code> [--json]"));
+                    }
                 }
             }
-            let code = code.ok_or_else(|| arg_err(error::MISSING_VALUE, "explain", "no code", "<code>, for example E0101"))?;
+            let code =
+                code.ok_or_else(|| arg_err(error::MISSING_VALUE, "explain", "no code", "<code>, for example E0101"))?;
             Ok(Command::Explain { code, json })
         }
         other => Err(arg_err(error::UNKNOWN_COMMAND, other, format!("`{other}`"), format!("one of: {COMMANDS}"))),

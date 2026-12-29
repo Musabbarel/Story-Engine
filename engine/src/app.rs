@@ -67,7 +67,8 @@ impl BenchReport {
     }
 
     pub fn to_text(&self) -> String {
-        let gpu = self.gpu_ms.as_ref().map_or("unsupported".into(), |g| format!("mean {:.3}  max {:.3}", g.mean, g.max));
+        let gpu =
+            self.gpu_ms.as_ref().map_or("unsupported".into(), |g| format!("mean {:.3}  max {:.3}", g.mean, g.max));
         let hz = self.monitor_refresh_hz.map_or("unknown".into(), |h| format!("{h:.2} Hz"));
         format!(
             "device:        {}\nresolution:    {}x{}\npresent mode:  {}\nmonitor:       {}\nbuild:         {}   validation: {}\n\
@@ -75,10 +76,27 @@ impl BenchReport {
              frame ms:      mean {:.3}  p99 {:.3}  max {:.3}\nfps:           {:.2}\n\
              cpu ms:        mean {:.3}  max {:.3}  (blocked in wait/acquire: {:.3})\ngpu ms:        {}\n\
              allocs/frame:  max {}  total {}  ({})\n",
-            self.device, self.resolution[0], self.resolution[1], self.present_mode, hz, self.build, self.validation,
-            self.frames, self.warmup_frames, self.target_fps, self.frame_ms.mean, self.frame_ms.p99, self.frame_ms.max,
-            self.fps, self.cpu_ms.mean, self.cpu_ms.max, self.cpu_blocked_ms, gpu,
-            self.allocs.per_frame_max, self.allocs.total, self.allocs.scope,
+            self.device,
+            self.resolution[0],
+            self.resolution[1],
+            self.present_mode,
+            hz,
+            self.build,
+            self.validation,
+            self.frames,
+            self.warmup_frames,
+            self.target_fps,
+            self.frame_ms.mean,
+            self.frame_ms.p99,
+            self.frame_ms.max,
+            self.fps,
+            self.cpu_ms.mean,
+            self.cpu_ms.max,
+            self.cpu_blocked_ms,
+            gpu,
+            self.allocs.per_frame_max,
+            self.allocs.total,
+            self.allocs.scope,
         )
     }
 }
@@ -155,6 +173,12 @@ impl App {
         }
         if self.frame_ms.len() as u32 >= self.opts.frames {
             let (w, h) = renderer.extent();
+            // The monitor is often unknown at window creation on Wayland; ask again now.
+            self.refresh_hz = window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+                .map(|m| f64::from(m) / 1000.0)
+                .or(self.refresh_hz);
             self.info = Some((renderer.device_name.clone(), [w, h], renderer.present_mode(), renderer.validation));
             el.exit();
         }
@@ -169,9 +193,15 @@ impl ApplicationHandler for App {
         let attrs = Window::default_attributes().with_title("angine").with_inner_size(LogicalSize::new(1280.0, 720.0));
         let window = match el.create_window(attrs) {
             Ok(w) => w,
-            Err(e) => return self.fail(el, AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created")),
+            Err(e) => {
+                return self.fail(
+                    el,
+                    AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created"),
+                );
+            }
         };
-        self.refresh_hz = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|mhz| f64::from(mhz) / 1000.0);
+        self.refresh_hz =
+            window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).map(|mhz| f64::from(mhz) / 1000.0);
         match Renderer::new(&window) {
             Ok(r) => self.renderer = Some(r),
             Err(e) => {
@@ -252,7 +282,11 @@ pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
         target_fps: TARGET_FPS,
         warmup_frames: app.opts.warmup,
         frames: app.opts.frames,
-        frame_ms: MeanP99Max { mean: frame_mean, p99: measure::percentile(&app.frame_ms, 99.0), max: measure::max(&app.frame_ms) },
+        frame_ms: MeanP99Max {
+            mean: frame_mean,
+            p99: measure::percentile(&app.frame_ms, 99.0),
+            max: measure::max(&app.frame_ms),
+        },
         fps: 1000.0 / frame_mean,
         cpu_ms: mean_max(&app.cpu_ms),
         cpu_blocked_ms: measure::mean(&app.blocked_ms),

@@ -183,6 +183,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F0 | Bellek sayacı 0 gösterse de sürücü bellek ayırabilir | Rust sayacı yalnızca Rust heap'ini görür | Raporda ölçüm kapsamını yaz | - | Bir ölçümün neyi görmediğini sayıyla birlikte raporla |
+| F0 | Tek koşuda en kötü kare 28,3 ms, sonraki 3 koşuda 16,7-17,7 ms | Tek seferlik sistem gürültüsü | En az 3 koşu, ortalama ve %1 kareye bak | - | Tek ölçüme göre karar verme; aykırı değeri gizleme |
+| F0 | Wayland'da monitör hızı pencere açılırken bilinmiyor | Ekran pencereye sonradan atanıyor | Rapor anında yeniden sor | null / 60,03 Hz | Pencere bilgisini açılışta kesin sayma |
 
 ## 9. Teslim denetimi
 
