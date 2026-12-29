@@ -1,23 +1,28 @@
-//! Camera, draw list, and the per-frame batcher: cull, sort, instance. Nothing here allocates per frame.
+//! Camera, draw list, and the per-frame batcher: cull, pick lights, sort, instance. Nothing here
+//! allocates per frame.
 
 use ash::{Device, vk};
 use glam::camera::rh::{proj::vulkan::perspective, view::look_at_mat4};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use serde::Serialize;
 
 use crate::core::error::{self, AngineError};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, MemoryKind};
-use crate::render::resource::{MaterialHandle, MeshHandle, ResourceStore};
+use crate::render::light::{Environment, Probe, Reach, ShadowView, pick_lights};
+use crate::render::material::Material;
+use crate::render::resource::{MaterialHandle, Mesh, MeshHandle, ResourceStore};
 
 /// Right-handed, Y up, looks down -Z by default. Distances in meters, angles in radians.
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
     pub(crate) view_proj: Mat4,
-    eye: Vec3,
-    forward: Vec3,
+    pub(crate) eye: Vec3,
+    pub(crate) forward: Vec3,
+    /// From the image center to its right and bottom edge, at distance 1.
+    pub(crate) ray_right: Vec3,
+    pub(crate) ray_down: Vec3,
     z_far: f32,
-    /// Normals point inwards.
     planes: [Vec4; 6],
 }
 
@@ -33,14 +38,16 @@ impl Camera {
         z_far: f32,
     ) -> Self {
         let view_proj = perspective(fov_y_radians, aspect, z_near, z_far) * look_at_mat4(eye, target, up);
-        // Gribb-Hartmann for Vulkan clip space: -w <= x,y <= w and 0 <= z <= w.
-        let [x, y, z, w] = [0, 1, 2, 3].map(|i| view_proj.row(i));
-        let planes = [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length());
-        Self { view_proj, eye, forward: (target - eye).normalize(), z_far, planes }
+        let forward = (target - eye).normalize();
+        let right = forward.cross(up).normalize();
+        let half_height = (fov_y_radians * 0.5).tan();
+        let ray_down = forward.cross(right) * half_height;
+        let ray_right = right * half_height * aspect;
+        Self { view_proj, eye, forward, ray_right, ray_down, z_far, planes: frustum_planes(&view_proj) }
     }
 
     pub fn sphere_visible(&self, center: Vec3, radius: f32) -> bool {
-        self.planes.iter().all(|p| p.dot(center.extend(1.0)) >= -radius)
+        sphere_inside(&self.planes, center, radius)
     }
 
     /// View depth scaled to 0..=65535, near to far.
@@ -50,47 +57,107 @@ impl Camera {
     }
 }
 
+/// Planes of a view volume, normals inwards. Gribb-Hartmann for Vulkan clip space: -w <= x,y <= w and
+/// 0 <= z <= w.
+pub(crate) fn frustum_planes(view_proj: &Mat4) -> [Vec4; 6] {
+    let [x, y, z, w] = [0, 1, 2, 3].map(|i| view_proj.row(i));
+    [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length())
+}
+
+pub(crate) fn sphere_inside(planes: &[Vec4; 6], center: Vec3, radius: f32) -> bool {
+    planes.iter().all(|p| p.dot(center.extend(1.0)) >= -radius)
+}
+
+/// Where the baked light of an item comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Baked {
+    /// `Environment::ambient_sky` and `ambient_ground`.
+    #[default]
+    None,
+    /// For moving objects: `ProbeGrid::sample` at their position.
+    Probe(Probe),
+    /// For static objects: page of `Environment::lightmap`, read at `uv2 * scale + offset`.
+    /// Both lie in 0..=1.
+    Lightmap { page: u32, scale: Vec2, offset: Vec2 },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct DrawItem {
     pub mesh: MeshHandle,
     pub material: MaterialHandle,
-    /// Affine: translation, rotation, positive scale. A negative scale turns the mesh inside out, and
-    /// shear can make the culling sphere too small.
+    /// Affine: translation, rotation, scale. Negative scale mirrors the mesh. Shear can make the
+    /// culling sphere too small.
     pub transform: Mat4,
+    pub baked: Baked,
+    /// Appears in the shadow map of `Environment::shadow`. Leave off for the ground and other large
+    /// static objects whose shadow is in the lightmap.
+    pub casts_shadow: bool,
+}
+
+impl DrawItem {
+    /// Ambient light only, no shadow.
+    pub fn new(mesh: MeshHandle, material: MaterialHandle, transform: Mat4) -> Self {
+        Self { mesh, material, transform, baked: Baked::None, casts_shadow: false }
+    }
+}
+
+/// Soft dark spot on the ground: a cheap shadow for a moving object.
+#[derive(Clone, Copy, Debug)]
+pub struct BlobShadow {
+    /// On the ground below the object.
+    pub position: Vec3,
+    /// Ground normal, unit length.
+    pub normal: Vec3,
+    pub radius: f32,
+    /// Darkness of the center, 0..=1.
+    pub strength: f32,
 }
 
 /// Fixed-capacity list the caller refills every frame.
 pub struct DrawList {
     items: Vec<DrawItem>,
+    blobs: Vec<BlobShadow>,
     capacity: usize,
 }
 
 impl DrawList {
+    /// Room for `capacity` items and as many blob shadows.
     pub fn with_capacity(capacity: usize) -> Self {
-        Self { items: Vec::with_capacity(capacity), capacity }
+        Self { items: Vec::with_capacity(capacity), blobs: Vec::with_capacity(capacity), capacity }
     }
 
     pub fn clear(&mut self) {
         self.items.clear();
+        self.blobs.clear();
     }
 
+    /// Items, without blob shadows.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
+        self.items.is_empty() && self.blobs.is_empty()
     }
 
     /// E0404 when the list is full; it never grows.
     pub fn push(&mut self, item: DrawItem) -> Result<(), AngineError> {
-        if self.items.len() == self.capacity {
-            let n = self.capacity.to_string();
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "draw list", format!("{n} + 1"), n));
-        }
-        self.items.push(item);
-        Ok(())
+        push_within(&mut self.items, item, self.capacity)
     }
+
+    /// E0404 when the list is full; it never grows.
+    pub fn push_blob(&mut self, blob: BlobShadow) -> Result<(), AngineError> {
+        push_within(&mut self.blobs, blob, self.capacity)
+    }
+}
+
+fn push_within<T>(list: &mut Vec<T>, value: T, capacity: usize) -> Result<(), AngineError> {
+    if list.len() == capacity {
+        let n = capacity.to_string();
+        return Err(AngineError::new(error::RESOURCE_POOL_FULL, "draw list", format!("{n} + 1"), n));
+    }
+    list.push(value);
+    Ok(())
 }
 
 /// `submitted = instances + culled + rejected`.
@@ -103,20 +170,31 @@ pub struct FrameStats {
     pub instances: u32,
     pub draw_calls: u32,
     pub triangles: u64,
+    /// Items and draw calls in the shadow map. 0 = the shadow pass did not run.
+    pub shadow_casters: u32,
+    pub shadow_draw_calls: u32,
+    pub blobs: u32,
 }
 
+/// `Instance` in shaders/common.glsl, std430.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub(crate) struct GpuInstance {
+struct GpuInstance {
     /// Rows of the 3x4 world matrix.
     rows: [[f32; 4]; 3],
-    /// Texture layer, tint rg, tint ba (half floats), flags.
-    material: [u32; 4],
+    material: u32,
+    /// 0 = ambient, 1 = probe, 2 + n = lightmap page n.
+    baked: u32,
+    light_index: u32,
+    light_weight: u32,
+    /// Probe, or lightmap scale and offset.
+    probe: [u32; 6],
+    pad: [u32; 2],
 }
-const _: () = assert!(size_of::<GpuInstance>() == 64);
+const _: () = assert!(size_of::<GpuInstance>() == 96);
 
 #[derive(Clone, Copy)]
-struct Visible {
+struct Entry {
     mesh: MeshHandle,
     material: MaterialHandle,
     instance: GpuInstance,
@@ -127,7 +205,10 @@ pub(crate) struct Batch {
     order: u64,
     /// First entry of this batch in the sorted key list.
     start: u32,
-    pub texture_set: vk::DescriptorSet,
+    /// Position in the forward pipelines, or 1 for alpha test in the shadow pass.
+    pub pipeline: u8,
+    pub double_sided: bool,
+    pub mirrored: bool,
     pub index_count: u32,
     pub first_index: u32,
     pub vertex_offset: i32,
@@ -135,122 +216,241 @@ pub(crate) struct Batch {
     pub instance_count: u32,
 }
 
-pub(crate) struct Batcher {
-    max_instances: usize,
-    visible: Vec<Visible>,
-    /// (sort key, index into `visible`).
+/// Entries, their sort keys, and the batches made from them.
+struct Pass {
+    entries: Vec<Entry>,
+    /// (sort key, index into `entries`).
     keys: Vec<(u64, u32)>,
     batches: Vec<Batch>,
-    /// `FRAMES_IN_FLIGHT` slots of `max_instances` instances, always mapped.
-    pub ring: GpuBuffer,
+    max: usize,
 }
 
-impl Batcher {
-    pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, AngineError> {
-        let bytes = (max_instances * FRAMES_IN_FLIGHT * size_of::<GpuInstance>()) as u64;
-        let usage = vk::BufferUsageFlags::VERTEX_BUFFER;
-        Ok(Self {
-            max_instances,
-            visible: Vec::with_capacity(max_instances),
-            keys: Vec::with_capacity(max_instances),
-            batches: Vec::with_capacity(max_instances),
-            ring: allocator.create_buffer(device, bytes, usage, MemoryKind::Upload, "instance ring")?,
-        })
+impl Pass {
+    fn new(max: usize) -> Self {
+        Self { entries: Vec::with_capacity(max), keys: Vec::with_capacity(max), batches: Vec::with_capacity(max), max }
     }
 
-    pub fn slot_offset(&self, slot: usize) -> u64 {
-        (slot * self.max_instances * size_of::<GpuInstance>()) as u64
-    }
-
-    pub fn batches(&self) -> &[Batch] {
-        &self.batches
-    }
-
-    /// Builds this frame's batches and writes the instances of `slot`, whose fence must have been waited on.
-    ///
-    /// Equal mesh + material become one instanced draw. Batches are ordered by texture array (the only
-    /// state that changes between draws), then by their nearest instance, front to back.
-    pub fn prepare(&mut self, slot: usize, camera: &Camera, list: &DrawList, resources: &ResourceStore) -> FrameStats {
-        self.visible.clear();
+    fn clear(&mut self) {
+        self.entries.clear();
         self.keys.clear();
         self.batches.clear();
-        let mut stats = FrameStats { submitted: list.len() as u32, ..FrameStats::default() };
+    }
 
-        for item in &list.items {
-            let Some((mesh, material, texture)) = resources.lookup(item) else {
-                stats.rejected += 1;
-                continue;
-            };
-            let m = &item.transform;
-            let center = m.transform_point3(mesh.sphere_center);
-            let scale_squared = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length_squared());
-            let radius = mesh.sphere_radius * scale_squared.into_iter().fold(0.0, f32::max).sqrt();
-            if !camera.sphere_visible(center, radius) {
-                stats.culled += 1;
-                continue;
-            }
-            if self.visible.len() == self.max_instances {
-                stats.rejected += 1;
-                continue;
-            }
-            let key = u64::from(texture.slot) << 48
-                | u64::from(mesh.sort_id) << 32
-                | u64::from(material.sort_id) << 16
-                | u64::from(camera.depth_key(center));
-            self.keys.push((key, self.visible.len() as u32));
-            self.visible.push(Visible {
-                mesh: item.mesh,
-                material: item.material,
-                instance: GpuInstance { rows: [0, 1, 2].map(|i| m.row(i).to_array()), material: material.gpu },
-            });
+    /// `false` when full. `state` = pipeline << 2 | double sided << 1 | mirrored.
+    fn add(&mut self, state: u8, mesh: &Mesh, material: &Material, depth: u16, entry: Entry) -> bool {
+        if self.entries.len() == self.max {
+            return false;
         }
+        let key = u64::from(state) << 48
+            | u64::from(mesh.sort_id) << 32
+            | u64::from(material.slot & 0xFFFF) << 16
+            | u64::from(depth);
+        self.keys.push((key, self.entries.len() as u32));
+        self.entries.push(entry);
+        true
+    }
 
+    /// Equal state + mesh + material become one instanced draw. Batches are ordered by state, then by their
+    /// nearest instance, front to back. Writes the instances to `out` and returns the triangle count.
+    fn finish(&mut self, resources: &ResourceStore, out: &mut [GpuInstance], first_instance: usize) -> u64 {
         // In-place sorts, no allocation.
         self.keys.sort_unstable();
-        let mut start = 0;
+        let (mut start, mut triangles) = (0, 0);
         while start < self.keys.len() {
             let (key, first) = self.keys[start];
-            let head = self.visible[first as usize];
-            // Handles decide, not the key: sort ids can repeat after 65536 creations.
-            let same = |&(_, i): &(u64, u32)| {
-                let v = &self.visible[i as usize];
-                v.mesh == head.mesh && v.material == head.material
+            let head = self.entries[first as usize];
+            // Handles decide, not the whole key: mesh sort ids can repeat after 65536 creations.
+            let same = |&(k, i): &(u64, u32)| {
+                let e = &self.entries[i as usize];
+                k >> 48 == key >> 48 && e.mesh == head.mesh && e.material == head.material
             };
             let count = self.keys[start..].iter().take_while(|k| same(k)).count();
-            let item = DrawItem { mesh: head.mesh, material: head.material, transform: Mat4::IDENTITY };
-            let (mesh, _, texture) = resources.lookup(&item).expect("looked up above");
-            let (texture_bits, mesh_material, depth) = (key >> 48, (key >> 16) & 0xFFFF_FFFF, key & 0xFFFF);
+            let (mesh, _) = resources.lookup(head.mesh, head.material).expect("looked up when added");
+            let state = (key >> 48) as u8;
             self.batches.push(Batch {
-                order: texture_bits << 48 | depth << 32 | mesh_material,
+                order: (key >> 48) << 48 | (key & 0xFFFF) << 32 | (key >> 16) & 0xFFFF_FFFF,
                 start: start as u32,
-                texture_set: texture.set,
+                pipeline: state >> 2,
+                double_sided: state & 2 != 0,
+                mirrored: state & 1 != 0,
                 index_count: mesh.index_count,
                 first_index: mesh.first_index,
                 vertex_offset: mesh.first_vertex as i32,
                 first_instance: 0,
                 instance_count: count as u32,
             });
-            stats.triangles += u64::from(mesh.index_count / 3) * count as u64;
+            triangles += u64::from(mesh.index_count / 3) * count as u64;
             start += count;
         }
         self.batches.sort_unstable_by_key(|b| b.order);
-
-        // SAFETY: the ring is mapped, holds `max_instances` instances per slot, and the GPU is done with `slot`.
-        // `GpuInstance` is plain floats and integers, and slab offsets are aligned far beyond its 4 bytes.
-        let out = unsafe {
-            let first = self.ring.memory.mapped.cast::<GpuInstance>().add(slot * self.max_instances);
-            std::slice::from_raw_parts_mut(first, self.max_instances)
-        };
-        let mut next = 0;
+        let mut next = first_instance;
         for b in &mut self.batches {
             b.first_instance = next as u32;
             for &(_, i) in &self.keys[b.start as usize..][..b.instance_count as usize] {
-                out[next] = self.visible[i as usize].instance;
+                out[next] = self.entries[i as usize].instance;
                 next += 1;
             }
         }
-        stats.instances = next as u32;
-        stats.draw_calls = self.batches.len() as u32;
+        triangles
+    }
+}
+
+pub(crate) struct Batcher {
+    max_instances: usize,
+    forward: Pass,
+    shadow: Pass,
+    /// First instance and number of blob shadows.
+    pub blobs: (u32, u32),
+    /// Per slot `max_instances` each for the forward pass, the shadow pass and blobs. Always mapped.
+    pub ring: GpuBuffer,
+    pub stride: u64,
+}
+
+impl Batcher {
+    pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, AngineError> {
+        // 256 is the largest storage buffer offset alignment Vulkan allows a driver to ask for.
+        let stride = ((3 * max_instances * size_of::<GpuInstance>()) as u64).next_multiple_of(256);
+        let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
+        let bytes = stride * FRAMES_IN_FLIGHT as u64;
+        Ok(Self {
+            max_instances,
+            forward: Pass::new(max_instances),
+            shadow: Pass::new(max_instances),
+            blobs: (0, 0),
+            ring: allocator.create_buffer(device, bytes, usage, MemoryKind::Upload, "instance ring")?,
+            stride,
+        })
+    }
+
+    pub fn forward(&self) -> &[Batch] {
+        &self.forward.batches
+    }
+
+    pub fn shadow(&self) -> &[Batch] {
+        &self.shadow.batches
+    }
+
+    /// Builds this frame's batches and writes the instances of `slot`, whose fence must have been waited on.
+    pub fn prepare(
+        &mut self,
+        slot: usize,
+        camera: &Camera,
+        env: &Environment,
+        shadow: Option<&ShadowView>,
+        list: &DrawList,
+        resources: &ResourceStore,
+    ) -> FrameStats {
+        self.forward.clear();
+        self.shadow.clear();
+        let mut stats = FrameStats { submitted: list.len() as u32, ..FrameStats::default() };
+
+        for item in &list.items {
+            let Some((mesh, material)) = resources.lookup(item.mesh, item.material) else {
+                stats.rejected += 1;
+                continue;
+            };
+            let m = &item.transform;
+            let center = m.transform_point3(mesh.sphere_center);
+            let scale_squared = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate().length_squared());
+            let scale = scale_squared.into_iter().fold(0.0, f32::max).sqrt();
+            let radius = mesh.sphere_radius * scale * material.grow;
+            let visible = camera.sphere_visible(center, radius);
+            let casts = item.casts_shadow && shadow.is_some_and(|s| s.sees(center, radius));
+            if !visible {
+                stats.culled += 1;
+            }
+            if !visible && !casts {
+                continue;
+            }
+
+            let (baked, probe) = match item.baked {
+                Baked::None => (0, [0; 6]),
+                Baked::Probe(p) => (1, p),
+                Baked::Lightmap { page, scale, offset } => {
+                    let pack = |v: Vec2| {
+                        let [x, y] = v.to_array().map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u32);
+                        x | y << 16
+                    };
+                    (page.saturating_add(2), [pack(scale), pack(offset), 0, 0, 0, 0])
+                }
+            };
+            let lit = visible && !material.unlit;
+            let (light_index, light_weight) = if lit && env.lights.iter().any(Option::is_some) {
+                let reach = Reach {
+                    center,
+                    radius,
+                    to_object: m.inverse(),
+                    box_min: mesh.box_min,
+                    box_max: mesh.box_max,
+                    min_scale: scale_squared.into_iter().fold(f32::MAX, f32::min).sqrt(),
+                    margin: mesh.sphere_radius * scale * (material.grow - 1.0),
+                };
+                pick_lights(&env.lights, &reach)
+            } else {
+                (0, 0)
+            };
+            let entry = Entry {
+                mesh: item.mesh,
+                material: item.material,
+                instance: GpuInstance {
+                    rows: [0, 1, 2].map(|i| m.row(i).to_array()),
+                    material: material.slot,
+                    baked,
+                    light_index,
+                    light_weight,
+                    probe,
+                    pad: [0; 2],
+                },
+            };
+            let mirrored = m.determinant() < 0.0;
+            let state = |pipeline: u8| pipeline << 2 | u8::from(material.double_sided) << 1 | u8::from(mirrored);
+            let depth = camera.depth_key(center);
+            if visible && !self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
+                stats.rejected += 1;
+            }
+            if casts {
+                // Order does not matter for a depth-only pass.
+                self.shadow.add(state(u8::from(material.alpha_shadow)), mesh, material, 0, entry);
+            }
+        }
+
+        // SAFETY: the ring is mapped, holds 3 * `max_instances` instances per slot, and the GPU is done with
+        // `slot`. `GpuInstance` is plain floats and integers; slab and slot offsets are aligned beyond its 4 bytes.
+        let out = unsafe {
+            let first = self.ring.memory.mapped.add(slot * self.stride as usize).cast::<GpuInstance>();
+            std::slice::from_raw_parts_mut(first, 3 * self.max_instances)
+        };
+        stats.triangles = self.forward.finish(resources, out, 0);
+        self.shadow.finish(resources, out, self.max_instances);
+
+        let first_blob = 2 * self.max_instances;
+        let mut blobs = 0;
+        for b in &list.blobs {
+            if blobs == self.max_instances || !camera.sphere_visible(b.position, b.radius) {
+                continue;
+            }
+            // Slightly above the ground, so that it wins the depth test.
+            let lift = b.position + b.normal * 0.015;
+            let turn = Quat::from_rotation_arc(Vec3::Y, b.normal);
+            let m = Mat4::from_scale_rotation_translation(Vec3::splat(b.radius), turn, lift);
+            out[first_blob + blobs] = GpuInstance {
+                rows: [0, 1, 2].map(|i| m.row(i).to_array()),
+                material: 0,
+                baked: 0,
+                light_index: 0,
+                light_weight: 0,
+                probe: [b.strength.clamp(0.0, 1.0).to_bits(), 0, 0, 0, 0, 0],
+                pad: [0; 2],
+            };
+            blobs += 1;
+        }
+        self.blobs = (first_blob as u32, blobs as u32);
+
+        stats.instances = self.forward.entries.len() as u32;
+        stats.draw_calls = self.forward.batches.len() as u32;
+        stats.shadow_casters = self.shadow.entries.len() as u32;
+        stats.shadow_draw_calls = self.shadow.batches.len() as u32;
+        stats.blobs = blobs as u32;
         stats
     }
 }

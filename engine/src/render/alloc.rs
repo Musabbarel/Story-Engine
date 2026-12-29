@@ -235,7 +235,9 @@ impl GpuAllocator {
 
     pub fn create_image(&mut self, device: &Device, d: &ImageDesc<'_>) -> Result<GpuImage, AngineError> {
         let ImageDesc { extent, layers, mips, format, .. } = *d;
+        let cube = d.view_type == vk::ImageViewType::CUBE;
         let ici = vk::ImageCreateInfo::default()
+            .flags(if cube { vk::ImageCreateFlags::CUBE_COMPATIBLE } else { vk::ImageCreateFlags::empty() })
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)
             .extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 })

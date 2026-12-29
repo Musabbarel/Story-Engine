@@ -1,37 +1,40 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "vertex.glsl"
+#include "sky.glsl"
 
-// Binding 0: 24-byte `Vertex`. Its uv2 (unorm16x2 at byte 20) is location 3, bound when lightmaps arrive (F4).
-layout(location = 0) in vec3 in_pos;
-layout(location = 1) in vec4 in_normal;
-layout(location = 2) in vec2 in_uv;
-
-// Binding 1: 64-byte `GpuInstance`: rows of the 3x4 world matrix, then (layer, tint rg, tint ba, flags).
-layout(location = 4) in vec4 inst_row0;
-layout(location = 5) in vec4 inst_row1;
-layout(location = 6) in vec4 inst_row2;
-layout(location = 7) in uvec4 inst_material;
-
-layout(push_constant) uniform ForwardPush {
-    mat4 view_proj;
-} pc;
-
-layout(location = 0) out vec3 v_normal;
-layout(location = 1) out vec2 v_uv;
-layout(location = 2) flat out vec3 v_tint;
-layout(location = 3) flat out uvec2 v_layer_flags;
+// Drawn twice for alpha-tested surfaces, with an equal-depth test the second time.
+invariant gl_Position;
+layout(location = 0) out vec3 v_world;
+layout(location = 1) out vec3 v_normal;
+layout(location = 2) out vec3 v_uv;     // xy / z; z = clip w turns perspective correction off
+layout(location = 3) out vec2 v_uv2;
+layout(location = 4) flat out uint v_instance;
+layout(location = 5) out vec3 v_haze;
 
 void main() {
-    vec4 p = vec4(in_pos, 1.0);
-    vec3 world = vec3(dot(inst_row0, p), dot(inst_row1, p), dot(inst_row2, p));
-    gl_Position = pc.view_proj * vec4(world, 1.0);
+    uint flags = materials[instances[gl_InstanceIndex].material].flags;
+    vec4 rows[3] = instances[gl_InstanceIndex].rows;
+    v_world = world_position(flags);
 
-    // The rows of the cofactor matrix keep normals right under non-uniform scale without an inverse.
-    vec3 n = in_normal.xyz;
-    v_normal = vec3(dot(cross(inst_row1.xyz, inst_row2.xyz), n),
-                    dot(cross(inst_row2.xyz, inst_row0.xyz), n),
-                    dot(cross(inst_row0.xyz, inst_row1.xyz), n));
-    v_normal = normalize(v_normal);
-    v_uv = in_uv;
-    v_tint = vec3(unpackHalf2x16(inst_material.y), unpackHalf2x16(inst_material.z).x);
-    v_layer_flags = uvec2(inst_material.x, inst_material.w);
+    // The cofactor matrix keeps normals right under non-uniform scale; its sign fixes mirrored objects.
+    vec3 c0 = cross(rows[1].xyz, rows[2].xyz);
+    vec3 n = vec3(dot(c0, in_normal.xyz),
+                  dot(cross(rows[2].xyz, rows[0].xyz), in_normal.xyz),
+                  dot(cross(rows[0].xyz, rows[1].xyz), in_normal.xyz));
+    v_normal = normalize(dot(rows[0].xyz, c0) < 0.0 ? -n : n);
+
+    vec4 clip = frame.view_proj * vec4(v_world, 1.0);
+    if (feature(flags, F_SNAP) && clip.w > 0.0) {
+        clip.xy = round(clip.xy / clip.w * frame.half_size) / frame.half_size * clip.w;
+    }
+    gl_Position = clip;
+    // Behind the camera w is negative, so clamp: such vertices only matter after clipping.
+    float w = feature(flags, F_AFFINE) ? max(clip.w, 0.01) : 1.0;
+    v_uv = vec3(in_uv * w, w);
+    v_uv2 = in_uv2;
+    v_instance = gl_InstanceIndex;
+    // Per vertex, because the direction lookup is dear and haze has no detail. A blurred mip for the same reason.
+    v_haze = (frame.flags & S_FOG) != 0u
+        ? sky_base(normalize(v_world - frame.eye), frame.sky_max_lod * 0.6) : vec3(0.0);
 }

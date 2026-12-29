@@ -361,6 +361,33 @@ catalog! {
     SETTINGS_FILE = "E0959", "settings_file",
         "settings.ron cannot be read as a map. All defaults are used.",
         "Fix the syntax. The next settings save keeps the old file as settings.ron.damaged-N.";
+    NPC_FILE = "E1050", "npc_file_unreadable",
+        "The npcs folder, points.ron or an NPC file cannot be read.",
+        "Check the path and permissions of npcs/*.ron. points.ron must exist.";
+    NPC_PARSE = "E1051", "npc_parse",
+        "An NPC file or points.ron is not valid RON for the format.",
+        "Fix the line and column shown. Format: docs/ai/npc.md.";
+    NPC_UNKNOWN_NAME = "E1052", "npc_unknown_name",
+        "An NPC file or the story uses a point, character, action or noise that does not exist.",
+        "Use the closest name shown in sınır, or declare the new one.";
+    NPC_VALUE = "E1053", "npc_value_invalid",
+        "A value in an NPC file or points.ron is out of range or contradicts another field.",
+        "Set the named field inside the printed range. Metres, seconds, radians.";
+    NPC_LIMIT = "E1054", "npc_limit",
+        "Too many NPCs or points.",
+        "At most 16 NPC files and 128 points.";
+    NPC_UNREACHABLE = "E1055", "npc_route_unreachable",
+        "No chain of links and no clear straight line joins two consecutive route stops.",
+        "Add points and links around the wall, or move the stop.";
+    NPC_SAVE = "E1056", "npc_save_mismatch",
+        "A saved NPC state does not match the loaded npcs folder.",
+        "Load the save with the data it was made with; points and NPC names must be unchanged.";
+    NPC_START = "E1057", "npc_start_blocked",
+        "An NPC starts inside a wall or another solid.",
+        "Move the start point into free space.";
+    NPC_STUCK = "E1060", "npc_stuck",
+        "An NPC made no progress for 1.5 s. It re-plans, then avoids the link, then gives up and retries.",
+        "Look at the printed position: move a point or a link away from the obstacle.";
     PARTICLE_DATA = "E1000", "particle_data",
         "An effect file cannot be read or parsed.",
         "Check the path and RON syntax against docs/ai/particles.md.";

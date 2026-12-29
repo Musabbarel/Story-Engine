@@ -3,11 +3,11 @@
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 10 (kullanıcı kararı; hepsi birden çalışmaz, aynı anda en fazla 5)
 - Havuzdaki thread'ler (10/10, dolu):
-  - Haiku: yerel ajan `a424fb4504b99ffac`, lisans metni araştırması
+  - Haiku: yerel ajan `a424fb4504b99ffac`, boşta
   - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses GEÇTİ, boşta (bağlamı çok dolu, yeni iş verme)
   - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
   - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
-  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + ışık + izlenebilir sahne
+  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c GEÇTİ; F2d yazı, karakter, bloom, LOD çizimi
   - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a GEÇTİ; F5b cisimler
   - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F6d silah GEÇTİ; F6e NPC
   - Astra-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A301edf22-9bed-496d-aaa0-9b6943a6a1f5` (medium), animasyon ve F6c arayüz GEÇTİ; F2b parçacık YARIM, Codex kotası doldu (18:54)
@@ -37,7 +37,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 
 - Kullanıcı 3B testleri ekranda izlemek istiyor: 3B teslimleri pencerede de aç (`angine run --scene`, yoksa `bench --scene stress`).
 
-- Lisans kararı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır. Taslak Haiku raporundan sonra yazılacak. Depo onaysız herkese açılmaz.
+- Lisans kararı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır. İsim, logo ve lisans metni motor bitince (kullanıcı kararı); yön `yapılacaklar.md` Lisans bölümünde. Depo onaysız herkese açılmaz.
 
 ## Sonraki adım
 

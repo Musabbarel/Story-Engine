@@ -5,14 +5,27 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SHADERS: &[&str] = &["forward.vert", "forward.frag", "post.vert", "post.frag"];
+const SHADERS: &[&str] = &[
+    "forward.vert",
+    "forward.frag",
+    "alpha_depth.frag",
+    "shadow.vert",
+    "shadow_alpha.frag",
+    "sky.vert",
+    "sky.frag",
+    "blob.vert",
+    "blob.frag",
+    "fullscreen.vert",
+    "tone.frag",
+    "upscale.frag",
+];
+/// Material functions that ship with the engine, in shaders/materials.
+const MATERIALS: &[&str] = &["wet_asphalt"];
 
 fn main() {
     println!("cargo:rerun-if-env-changed=GLSLC");
     println!("cargo:rerun-if-changed=build.rs");
-    for name in SHADERS {
-        println!("cargo:rerun-if-changed=shaders/{name}");
-    }
+    println!("cargo:rerun-if-changed=shaders");
 
     let glslc = env::var("GLSLC").unwrap_or_else(|_| "glslc".to_string());
     match Command::new(&glslc).arg("--version").output() {
@@ -45,12 +58,25 @@ fn main() {
     for name in SHADERS {
         let src = manifest_dir.join("shaders").join(name);
         let dst = out_dir.join(format!("{name}.spv"));
-        compile_shader(&glslc, &src, &dst);
+        compile_shader(&glslc, &src, &dst, None);
+    }
+    for name in MATERIALS {
+        // forward.frag includes the material under this fixed name.
+        let dir = out_dir.join(name);
+        std::fs::create_dir_all(&dir).expect("OUT_DIR is writable");
+        std::fs::copy(manifest_dir.join(format!("shaders/materials/{name}.glsl")), dir.join("custom_material.glsl"))
+            .unwrap_or_else(|e| panic!("shaders/materials/{name}.glsl: {e}"));
+        let dst = out_dir.join(format!("{name}.spv"));
+        compile_shader(&glslc, &manifest_dir.join("shaders/forward.frag"), &dst, Some(&dir));
     }
 }
 
-fn compile_shader(glslc: &str, src: &Path, dst: &Path) {
-    let out = Command::new(glslc)
+fn compile_shader(glslc: &str, src: &Path, dst: &Path, material: Option<&Path>) {
+    let mut command = Command::new(glslc);
+    if let Some(dir) = material {
+        command.arg("-DCUSTOM_MATERIAL").arg("-I").arg(dir);
+    }
+    let out = command
         .arg("--target-env=vulkan1.3")
         .arg("-O")
         .arg(src)

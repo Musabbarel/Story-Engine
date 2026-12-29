@@ -4,7 +4,8 @@ use std::path::Path;
 use angine_engine::core::error::AngineError;
 use angine_engine::core::measure::Scopes;
 use angine_engine::render::{
-    Camera, DrawItem, DrawList, MaterialDesc, RenderConfig, Renderer, TextureArrayDesc, Vertex,
+    Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
+    TextureData, Vertex,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -22,19 +23,22 @@ fn main() -> Result<(), AngineError> {
     let texture = renderer.create_texture_array(&TextureArrayDesc {
         width: 2,
         height: 2,
-        layers: 1,
-        rgba8: &[230, 60, 50, 255, 240, 200, 80, 255, 60, 160, 90, 255, 60, 90, 200, 255],
-        generate_mips: true,
+        data: TextureData::Rgba8 {
+            layers: 1,
+            pixels: &[230, 60, 50, 255, 240, 200, 80, 255, 60, 160, 90, 255, 60, 90, 200, 255],
+            generate_mips: true,
+        },
+        srgb: true,
     })?;
-    let material = renderer.create_material(MaterialDesc {
-        texture_array: texture,
-        layer: 0,
-        base_color: [1.0; 4],
+    let material = renderer.create_material(&MaterialDesc {
+        texture: Some(Texture { array: texture, layer: 0 }),
         unlit: true,
+        ..MaterialDesc::default()
     })?;
 
     let (eye, target) = (Vec3::new(0.0, 1.0, 6.0), Vec3::ZERO);
     let camera = Camera::perspective(eye, target, Vec3::Y, 55f32.to_radians(), renderer.aspect(), 0.1, 100.0);
+    let env = Environment::default();
     let mut draws = DrawList::with_capacity(20);
     let mut scopes = Scopes::default();
 
@@ -44,9 +48,9 @@ fn main() -> Result<(), AngineError> {
         for i in 0..20 {
             let x = (i % 10) as f32 * 1.2 - 5.4;
             let z = (i / 10) as f32 * -2.0;
-            draws.push(DrawItem { mesh, material, transform: Mat4::from_translation(Vec3::new(x, 0.0, z)) })?;
+            draws.push(DrawItem::new(mesh, material, Mat4::from_translation(Vec3::new(x, 0.0, z))))?;
         }
-        renderer.draw((1280, 720), &camera, &draws, &mut scopes)?;
+        renderer.draw((1280, 720), &camera, &env, &draws, &mut scopes)?;
     }
     println!("{:?}", renderer.stats());
     renderer.save_png(Path::new("target/example_render.png"))

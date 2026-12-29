@@ -369,10 +369,14 @@ F1'den itibaren her fazın ortak teslimi:
 - Motorla yapılan oyun satılabilir ve kapalı kaynak kalabilir. Motor için ücret veya pay istenmez.
 - Oyunda motorun yapımcısı yazılır, açılışta motorun adı gösterilir.
 - Motoru değiştiren veya geliştiren, bununla oyun dağıtırsa motor kısmını aynı lisansla açık yayınlar. Örnek: ışın izleme ekleyen motor kodunu açar, oyununu açmaz.
-- [ ] Mevcut lisans metinlerini doğrula. (Haiku)
+- [x] Mevcut lisans metinlerini doğrula. (Haiku)
 - [ ] Lisans taslağı; kullanıcı onayı ve hukukçu kontrolü olmadan depo herkese açılmaz. (Ana ajan)
 - [ ] Hazır açılış ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
 - [ ] Bağımlılık lisans listesi oyun paketine otomatik eklenir. (Sonnet)
+
+- Erteleme (kullanıcı): yapımcı adı, logo ve yeni motor adı motor bitince belirlenecek. "angine" geçici addır; adlar tek yerde toplanıp F10'da değiştirilecek.
+- Metin araştırması: MPL-2.0 oyunu kapalı bırakır ama yeni motor dosyasını açtırmaz (1.10). CPAL-1.0 açılışta ad göstermeyi şart koşabilir (14) ama aynı dosya boşluğu var (1.9B). MPL 10.3 adı değiştirilmiş türev lisansa izin verir.
+- Yön: MPL-2.0'dan yeniden adlandırılmış özel lisans + "motora eklenen yeni dosya da motordur" maddesi + CPAL benzeri açılış gösterimi. Hukukçu kontrolü şart.
 
 ### Test dünyası (kullanıcı için)
 
@@ -384,7 +388,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] F8: kırılabilir cam, sandık, duvar. (Sonnet)
 - [ ] F9: ses alanı, kayıt noktası. (Sonnet)
 - [ ] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
-- [ ] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
+- [x] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
 - Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
 
 ### F0 Kurulum ve ölçüm
@@ -415,17 +419,18 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Vulkan kurulumu, swapchain, bellek ayırıcı, validation temiz. (Carbon)
 - [x] 427x240 hedef, nearest büyütme, dither ve renk azaltma. (Sonnet)
 - [x] Statik mesh, texture array, instancing, frustum culling. (Sonnet)
-- [ ] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
-- [ ] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
+- [x] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
+- [x] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
 - [x] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
 - [ ] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
 - [ ] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
-- [ ] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
-- [ ] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
+- [x] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
+- [x] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
 - [x] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
 - [x] Stres sahnesi: 500 çağrıyla 25.000, 50.000, 100.000 ve 200.000 üçgen. Bütçe bu sonuca göre sabitlenir. (Neon)
 - Kabul: stres sahnesinde GPU ≤ 5 ms. Tutmazsa bölüm 4 bütçesi yeniden belirlenir.
 - F2a sonucu (2026-12-29): GEÇTİ. 500 çağrı, ortalama GPU ms: 25k 0,6-0,8; 100k 1,1; 200k 1,4-1,5; 400k 2,0-2,1. En kötü %1: 100k 3,5; 200k 4,6; 400k 5,6-5,8. Üçgen bütçesi 100.000'de sabitlendi (ışık ve efektlere yer kalsın). CPU en kötü %1, diğer ajanlar derleme yaparken 4 ms'yi aşıyor; boş makinede tekrar ölçülecek.
+- F2c (2026-12-29): GEÇTİ. Hepsi açık gece sokağı 720p'de GPU %1 kare 4,88-4,90 ms (sınır 5), 1080p'de 4,99-5,25 ms: sınırı az aşıyor. Öneri: uzaktaki nesneye 2 LOD (R12), F2d'de yapılacak.
 
 ### F3 Varlık hattı
 
@@ -444,10 +449,11 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] Probe ızgarası. (Carbon)
 - [ ] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
 - [ ] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
-- [ ] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
+- [x] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
 - [ ] Referans kareyle görsel karşılaştırma. (Astra)
 - [ ] Bölüm 8.6'daki tüm tekniklerin birlikte açık olduğu sahne; her birinin ayrı GPU maliyeti. (Neon)
 - Kabul: 40 sabit lambalı gece sokağı ve "hepsi açık" sahnesi GPU ≤ 5 ms. Tutmazsa sığmayan seçenek varsayılan kapalı kalır ve maliyeti yazılır.
+- Canlı ışık ve gölge F2c ile bitti. Pişirici (F4a) Codex kotasını bekliyor.
 
 ### F5 Fizik
 

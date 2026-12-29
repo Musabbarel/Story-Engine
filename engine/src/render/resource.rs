@@ -1,17 +1,19 @@
 //! Meshes, texture arrays and materials behind generational handles (`core::pool`).
 
+use std::ops::Range;
+
 use ash::{Device, vk};
 use glam::{Vec2, Vec3};
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, AngineError};
 use crate::core::pool::{Handle, Pool, WhenFull};
 use crate::render::RenderConfig;
 use crate::render::alloc::{
     GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, RangeAllocator, Staging, as_bytes,
 };
 use crate::render::context::VkContext;
-use crate::render::pass::write_texture;
-use crate::render::submit::DrawItem;
+use crate::render::light::{from_rgb9e5, rgb9e5};
+use crate::render::material::{GpuMaterial, Material, MaterialDesc, Texture};
 
 /// Compact 24-byte vertex layout:
 /// - `pos`: 12B (`R32G32B32_SFLOAT`, offset 0)
@@ -115,73 +117,127 @@ pub struct Mesh {
     pub(crate) sort_id: u16,
     pub(crate) sphere_center: Vec3,
     pub(crate) sphere_radius: f32,
+    pub(crate) box_min: Vec3,
+    pub(crate) box_max: Vec3,
 }
 
 pub type MeshHandle = Handle<Mesh>;
 
-/// Sphere around the bounding box center. Not minimal, but never too small.
-fn bounding_sphere(vertices: &[Vertex]) -> (Vec3, f32) {
+/// Bounding box, and the radius of a sphere around its center that holds all vertices.
+fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3, f32) {
     let points = || vertices.iter().map(|v| Vec3::from_array(v.pos));
     let min = points().fold(Vec3::INFINITY, Vec3::min);
     let max = points().fold(Vec3::NEG_INFINITY, Vec3::max);
     let center = (min + max) * 0.5;
-    (center, points().map(|p| p.distance_squared(center)).fold(0.0, f32::max).sqrt())
+    (min, max, points().map(|p| p.distance_squared(center)).fold(0.0, f32::max).sqrt())
 }
 
 pub struct TextureArrayDesc<'a> {
     pub width: u32,
     pub height: u32,
-    pub layers: u32,
-    /// Tightly packed sRGB RGBA8 pixels: `layers` contiguous slices of `width * height * 4` bytes.
-    pub rgba8: &'a [u8],
-    pub generate_mips: bool,
+    pub data: TextureData<'a>,
+    /// `true` for colors, `false` for data: normal maps and flow maps.
+    pub srgb: bool,
+}
+
+pub enum TextureData<'a> {
+    /// Tightly packed pixels: `layers` contiguous slices of `width * height * 4` bytes.
+    Rgba8 { layers: u32, pixels: &'a [u8], generate_mips: bool },
+    /// Block compressed. Each entry of `layers` is one layer: its mips one after the other, largest first.
+    Blocks { format: BlockFormat, mips: u32, layers: &'a [&'a [u8]] },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockFormat {
+    /// Opaque color, 8 bytes per 4x4 pixels.
+    Bc1,
+    /// Color with alpha, 16 bytes per 4x4 pixels.
+    Bc3,
+    /// X and Y of a normal map, 16 bytes per 4x4 pixels. Not a color: needs `srgb: false`.
+    Bc5,
+}
+
+impl BlockFormat {
+    /// Bytes of one mip of the given size.
+    pub fn mip_bytes(self, width: u32, height: u32) -> usize {
+        let block = if self == Self::Bc1 { 8 } else { 16 };
+        width.div_ceil(4) as usize * height.div_ceil(4) as usize * block
+    }
 }
 
 pub struct TextureArray {
     image: GpuImage,
-    pub(crate) slot: u16,
-    pub(crate) set: vk::DescriptorSet,
+    /// Position in the shader's texture list. 0 is the built-in white pixel.
+    slot: u16,
 }
 
 pub type TextureArrayHandle = Handle<TextureArray>;
-
-#[derive(Clone, Copy, Debug)]
-pub struct MaterialDesc {
-    pub texture_array: TextureArrayHandle,
-    pub layer: u32,
-    /// Linear multiplier on the texture. Alpha is stored but unused until alpha test exists.
-    pub base_color: [f32; 4],
-    /// Skips shading: signs, screens, lamps.
-    pub unlit: bool,
-}
-
-pub struct Material {
-    texture_array: TextureArrayHandle,
-    /// Copied into every instance: layer, tint rg, tint ba (half floats), flags.
-    pub(crate) gpu: [u32; 4],
-    pub(crate) sort_id: u16,
-}
-
 pub type MaterialHandle = Handle<Material>;
+
+/// Baked light of a zone. Texels are `rgb9e5`: the light a surface receives, so that
+/// `texture color * lightmap` is what the camera sees.
+pub struct LightmapDesc<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// Images per light layer. A `Baked::Lightmap` item picks one.
+    pub pages: u32,
+    /// 1 or 2: separately dimmable parts of the light (`Environment::lightmap_intensity`).
+    pub layers: u32,
+    /// All pages of layer 0, then all pages of layer 1, rows top to bottom.
+    pub color: &'a [u32],
+    /// Same order as `color`, texels from `light_direction`. Lets normal maps react to baked light.
+    pub direction: Option<&'a [u32]>,
+}
+
+pub struct Lightmap {
+    pub(crate) color: GpuImage,
+    pub(crate) direction: Option<GpuImage>,
+    pub(crate) pages: u32,
+    pub(crate) layers: u32,
+}
+
+/// Any `rgb9e5` image with mips.
+pub struct Cubemap(pub(crate) GpuImage);
+pub struct SkyTexture(pub(crate) GpuImage);
+
+pub type LightmapHandle = Handle<Lightmap>;
+pub type CubemapHandle = Handle<Cubemap>;
+pub type SkyTextureHandle = Handle<SkyTexture>;
 
 pub(crate) struct ResourceStore {
     meshes: Pool<Mesh>,
     textures: Pool<TextureArray>,
     materials: Pool<Material>,
+    pub lightmaps: Pool<Lightmap>,
+    pub cubemaps: Pool<Cubemap>,
+    pub skies: Pool<SkyTexture>,
     pub vertex_buf: GpuBuffer,
     pub index_buf: GpuBuffer,
     vertex_ranges: RangeAllocator,
     index_ranges: RangeAllocator,
-    nearest_sampler: vk::Sampler,
-    pub texture_layout: vk::DescriptorSetLayout,
-    descriptor_pool: vk::DescriptorPool,
-    free_desc_slots: Vec<(u16, vk::DescriptorSet)>,
+    /// `GpuMaterial` by `Material::slot`, always mapped.
+    pub material_buf: GpuBuffer,
+    free_materials: Vec<u32>,
+    /// One view per shader slot; unused slots hold the white pixel.
+    pub texture_views: Vec<vk::ImageView>,
+    free_texture_slots: Vec<u16>,
+    /// Grows with every change of `texture_views`.
+    pub textures_version: u64,
+    /// Fallbacks for shader inputs that a frame does not use.
+    pub white: GpuImage,
+    pub black_cube: GpuImage,
+    pub black_sky: GpuImage,
+    custom_shaders: usize,
     next_mesh_id: u16,
-    next_mat_id: u16,
 }
 
 impl ResourceStore {
-    pub fn new(ctx: &VkContext, allocator: &mut GpuAllocator, caps: &RenderConfig) -> Result<Self, AngineError> {
+    pub fn new(
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        staging: &mut Staging,
+        caps: &RenderConfig,
+    ) -> Result<Self, AngineError> {
         let vb_bytes = (caps.max_vertices as u64) * (size_of::<Vertex>() as u64);
         let ib_bytes = (caps.max_indices as u64) * (size_of::<u32>() as u64);
         let vertex_buf = allocator.create_buffer(
@@ -199,44 +255,21 @@ impl ResourceStore {
             "shared_index_buffer",
         )?;
 
-        let sci = vk::SamplerCreateInfo::default()
-            .mag_filter(vk::Filter::NEAREST)
-            .min_filter(vk::Filter::NEAREST)
-            .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
-            .address_mode_u(vk::SamplerAddressMode::REPEAT)
-            .address_mode_v(vk::SamplerAddressMode::REPEAT)
-            .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-            .min_lod(0.0)
-            .max_lod(vk::LOD_CLAMP_NONE);
-        // SAFETY: valid device and SamplerCreateInfo.
-        let nearest_sampler = unsafe { ctx.device.create_sampler(&sci, None) }.ctx("vkCreateSampler")?;
-
-        let bindings = [vk::DescriptorSetLayoutBinding::default()
-            .binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(1)
-            .stage_flags(vk::ShaderStageFlags::FRAGMENT)];
-        let dsl_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
-        // SAFETY: valid device and layout binding slice.
-        let texture_layout =
-            unsafe { ctx.device.create_descriptor_set_layout(&dsl_ci, None) }.ctx("vkCreateDescriptorSetLayout")?;
-
-        let max_tex = caps.max_texture_arrays.max(1);
-        let pool_sizes = [vk::DescriptorPoolSize {
-            ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-            descriptor_count: max_tex as u32,
-        }];
-        let dp_ci = vk::DescriptorPoolCreateInfo::default().max_sets(max_tex as u32).pool_sizes(&pool_sizes);
-        // SAFETY: valid device and DescriptorPoolCreateInfo.
-        let descriptor_pool =
-            unsafe { ctx.device.create_descriptor_pool(&dp_ci, None) }.ctx("vkCreateDescriptorPool")?;
-
-        let layouts = vec![texture_layout; max_tex];
-        let alloc_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(descriptor_pool).set_layouts(&layouts);
-        // SAFETY: `descriptor_pool` has exact capacity `max_tex` for `layouts`.
-        let sets = unsafe { ctx.device.allocate_descriptor_sets(&alloc_ci) }.ctx("vkAllocateDescriptorSets")?;
-        let free_desc_slots: Vec<(u16, vk::DescriptorSet)> =
-            sets.into_iter().enumerate().rev().map(|(i, s)| (i as u16, s)).collect();
+        let material_buf = allocator.create_buffer(
+            &ctx.device,
+            (caps.max_materials.max(1) * size_of::<GpuMaterial>()) as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+            MemoryKind::Upload,
+            "materials",
+        )?;
+        let mut fallback = |label, layers, view_type, format, texel| {
+            let desc = ImageDesc { layers, view_type, ..sampled(label, 1, 1, format) };
+            create_texture(ctx, allocator, staging, &desc, &vec![texel; layers as usize], None)
+        };
+        let white = fallback("white", 1, vk::ImageViewType::TYPE_2D_ARRAY, vk::Format::R8G8B8A8_UNORM, !0)?;
+        let black_cube = fallback("black cube", 6, vk::ImageViewType::CUBE, HDR_FORMAT, 0)?;
+        let black_sky = fallback("black sky", 1, vk::ImageViewType::TYPE_2D, HDR_FORMAT, 0)?;
+        let max_tex = caps.max_texture_arrays;
 
         Ok(Self {
             meshes: Pool::new(caps.max_meshes, WhenFull::Reject),
@@ -246,19 +279,27 @@ impl ResourceStore {
             index_buf,
             vertex_ranges: RangeAllocator::new(caps.max_vertices as u64),
             index_ranges: RangeAllocator::new(caps.max_indices as u64),
-            nearest_sampler,
-            texture_layout,
-            descriptor_pool,
-            free_desc_slots,
+            lightmaps: Pool::new(caps.max_lightmaps, WhenFull::Reject),
+            cubemaps: Pool::new(caps.max_lightmaps, WhenFull::Reject),
+            skies: Pool::new(caps.max_lightmaps, WhenFull::Reject),
+            material_buf,
+            free_materials: (0..caps.max_materials as u32).rev().collect(),
+            texture_views: vec![white.view; max_tex + 1],
+            free_texture_slots: (1..=max_tex as u16).rev().collect(),
+            textures_version: 0,
+            white,
+            black_cube,
+            black_sky,
+            custom_shaders: caps.custom_shaders.len(),
             next_mesh_id: 0,
-            next_mat_id: 0,
         })
     }
 
-    /// Everything one draw needs, or `None` when any handle on the way is stale.
-    pub fn lookup(&self, item: &DrawItem) -> Option<(&Mesh, &Material, &TextureArray)> {
-        let material = self.materials.get(item.material)?;
-        Some((self.meshes.get(item.mesh)?, material, self.textures.get(material.texture_array)?))
+    /// Mesh and material of a draw, or `None` when a handle on the way is stale.
+    pub fn lookup(&self, mesh: MeshHandle, material: MaterialHandle) -> Option<(&Mesh, &Material)> {
+        let m = self.materials.get(material)?;
+        let textures_live = m.textures.iter().flatten().all(|&t| self.textures.contains(t));
+        if textures_live { Some((self.meshes.get(mesh)?, m)) } else { None }
     }
 
     pub fn create_mesh(
@@ -326,7 +367,7 @@ impl ResourceStore {
             return Err(e);
         }
 
-        let (sphere_center, sphere_radius) = bounding_sphere(vertices);
+        let (box_min, box_max, sphere_radius) = bounds(vertices);
         let sort_id = self.next_mesh_id;
         self.next_mesh_id = self.next_mesh_id.wrapping_add(1);
         let mesh = Mesh {
@@ -335,8 +376,10 @@ impl ResourceStore {
             first_index: i_start as u32,
             index_count: indices.len() as u32,
             sort_id,
-            sphere_center,
+            sphere_center: (box_min + box_max) * 0.5,
             sphere_radius,
+            box_min,
+            box_max,
         };
         Ok(self.meshes.spawn(mesh).expect("mesh capacity checked above"))
     }
@@ -359,82 +402,27 @@ impl ResourceStore {
         staging: &mut Staging,
         desc: &TextureArrayDesc<'_>,
     ) -> Result<TextureArrayHandle, AngineError> {
-        let limits = &ctx.phys_props.limits;
-        if desc.width == 0
-            || desc.height == 0
-            || desc.layers == 0
-            || desc.width > limits.max_image_dimension2_d
-            || desc.height > limits.max_image_dimension2_d
-            || desc.layers > limits.max_image_array_layers
-        {
-            return Err(AngineError::new(
-                error::INVALID_TEXTURE_DATA,
-                "create_texture_array dimensions",
-                format!("{}x{}x{}", desc.width, desc.height, desc.layers),
-                format!(
-                    "1..={} x 1..={} x 1..={}",
-                    limits.max_image_dimension2_d, limits.max_image_dimension2_d, limits.max_image_array_layers
-                ),
-            ));
-        }
-        let expected_bytes = (desc.width as usize)
-            .checked_mul(desc.height as usize)
-            .and_then(|px| px.checked_mul(desc.layers as usize))
-            .and_then(|px| px.checked_mul(4))
-            .ok_or_else(|| {
-                AngineError::new(error::INVALID_TEXTURE_DATA, "create_texture_array", "overflow", "usize")
-            })?;
-        if desc.rgba8.len() != expected_bytes {
-            return Err(AngineError::new(
-                error::INVALID_TEXTURE_DATA,
-                "create_texture_array byte length",
-                format!("{} bytes", desc.rgba8.len()),
-                format!("{expected_bytes} bytes"),
-            ));
-        }
-        let Some((desc_slot, desc_set)) = self.free_desc_slots.pop() else {
-            return Err(AngineError::new(
-                error::RESOURCE_POOL_FULL,
-                "texture_arrays",
-                self.textures.len().to_string(),
-                self.textures.stats().capacity.to_string(),
-            ));
+        let Some(slot) = self.free_texture_slots.pop() else {
+            return Err(pool_full("texture arrays", self.textures.stats().capacity));
         };
-
-        let mips = if desc.generate_mips { desc.width.max(desc.height).ilog2() + 1 } else { 1 };
-        let (packed_bytes, regions) =
-            build_mip_chain_rgba8_srgb(desc.width, desc.height, desc.layers, mips, desc.rgba8);
-        let image = match allocator.create_image(
-            &ctx.device,
-            &ImageDesc {
-                layers: desc.layers,
-                mips,
-                view_type: vk::ImageViewType::TYPE_2D_ARRAY,
-                ..ImageDesc::target(
-                    "texture array",
-                    vk::Extent2D { width: desc.width, height: desc.height },
-                    vk::Format::R8G8B8A8_SRGB,
-                    vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
-                )
-            },
-        ) {
-            Ok(img) => img,
+        let created = match desc.data {
+            TextureData::Rgba8 { layers, pixels, generate_mips } => {
+                create_rgba8(ctx, allocator, staging, desc, layers, pixels, generate_mips)
+            }
+            TextureData::Blocks { format, mips, layers } => {
+                create_blocks(ctx, allocator, staging, desc, format, mips, layers)
+            }
+        };
+        let image = match created {
+            Ok(image) => image,
             Err(e) => {
-                self.free_desc_slots.push((desc_slot, desc_set));
+                self.free_texture_slots.push(slot);
                 return Err(e);
             }
         };
-
-        if let Err(e) = staging.upload_image(ctx, allocator, &image, &packed_bytes, &regions) {
-            allocator.destroy_image(&ctx.device, &image);
-            self.free_desc_slots.push((desc_slot, desc_set));
-            return Err(e);
-        }
-
-        write_texture(&ctx.device, desc_set, self.nearest_sampler, image.view);
-
-        let tex = TextureArray { image, slot: desc_slot, set: desc_set };
-        Ok(self.textures.spawn(tex).expect("descriptor slot matches texture pool capacity"))
+        self.texture_views[slot as usize] = image.view;
+        self.textures_version += 1;
+        Ok(self.textures.spawn(TextureArray { image, slot }).expect("as many slots as pool places"))
     }
 
     pub fn destroy_texture_array(
@@ -447,65 +435,348 @@ impl ResourceStore {
             return Ok(false);
         };
         ctx.wait_idle()?;
-        self.free_desc_slots.push((tex.slot, tex.set));
+        self.texture_views[tex.slot as usize] = self.white.view;
+        self.textures_version += 1;
+        self.free_texture_slots.push(tex.slot);
         allocator.destroy_image(&ctx.device, &tex.image);
         Ok(true)
     }
 
-    pub fn create_material(&mut self, desc: MaterialDesc) -> Result<MaterialHandle, AngineError> {
-        let Some(tex) = self.textures.get(desc.texture_array) else {
-            return Err(AngineError::new(
-                error::INVALID_MATERIAL,
-                "create_material texture_array",
-                "stale or invalid TextureArrayHandle",
-                "live TextureArrayHandle",
-            ));
+    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, AngineError> {
+        let bad = |what: String, limit: String| {
+            Err(AngineError::new(error::INVALID_MATERIAL, "create_material", what, limit))
         };
-        if desc.layer >= tex.image.layers {
-            return Err(AngineError::new(
-                error::INVALID_MATERIAL,
-                "create_material layer",
-                desc.layer.to_string(),
-                format!("0..{}", tex.image.layers),
-            ));
-        }
-        let sort_id = self.next_mat_id;
-        self.next_mat_id = self.next_mat_id.wrapping_add(1);
-        let [r, g, b, a] = desc.base_color;
-        let half2 = |a, b| u32::from(f32_to_f16(a)) | u32::from(f32_to_f16(b)) << 16;
-        let mat = Material {
-            texture_array: desc.texture_array,
-            gpu: [desc.layer, half2(r, g), half2(b, a), u32::from(desc.unlit)],
-            sort_id,
+        let resolve = |t: Texture, linear: bool| {
+            let Some(array) = self.textures.get(t.array) else {
+                return bad("stale TextureArrayHandle".into(), "a live one".into());
+            };
+            if t.layer >= array.image.layers {
+                return bad(format!("texture layer {}", t.layer), format!("below {}", array.image.layers));
+            }
+            let srgb = [vk::Format::R8G8B8A8_SRGB, vk::Format::BC1_RGB_SRGB_BLOCK, vk::Format::BC3_SRGB_BLOCK];
+            if linear && srgb.contains(&array.image.format) {
+                return bad("normal or flow map in an sRGB array".into(), "an array with srgb: false".into());
+            }
+            Ok(u32::from(array.slot) << 16 | t.layer)
         };
-        self.materials.spawn(mat).ok_or_else(|| {
-            AngineError::new(
-                error::RESOURCE_POOL_FULL,
-                "materials",
-                self.materials.len().to_string(),
-                self.materials.stats().capacity.to_string(),
-            )
-        })
+        let Some(&slot) = self.free_materials.last() else {
+            return Err(pool_full("materials", self.materials.stats().capacity));
+        };
+        let (material, gpu) = desc.build(slot, self.custom_shaders, resolve)?;
+        self.free_materials.pop();
+        // SAFETY: the buffer is mapped and holds `max_materials` items. The GPU does not read `slot`: it was
+        // never used, or `destroy_material` waited for the GPU.
+        unsafe { self.material_buf.memory.mapped.cast::<GpuMaterial>().add(slot as usize).write(gpu) };
+        Ok(self.materials.spawn(material).expect("as many slots as pool places"))
     }
 
-    pub fn destroy_material(&mut self, handle: MaterialHandle) -> bool {
-        self.materials.despawn(handle).is_some()
+    pub fn destroy_material(&mut self, ctx: &VkContext, handle: MaterialHandle) -> Result<bool, AngineError> {
+        let Some(m) = self.materials.despawn(handle) else {
+            return Ok(false);
+        };
+        ctx.wait_idle()?;
+        self.free_materials.push(m.slot);
+        Ok(true)
+    }
+
+    pub fn create_lightmap(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        staging: &mut Staging,
+        d: &LightmapDesc<'_>,
+    ) -> Result<LightmapHandle, AngineError> {
+        if !(1..=2).contains(&d.layers) {
+            let limit = "1 or 2";
+            return Err(AngineError::new(
+                error::INVALID_TEXTURE_DATA,
+                "create_lightmap layers",
+                d.layers.to_string(),
+                limit,
+            ));
+        }
+        let images = d.pages.saturating_mul(d.layers);
+        check_size(ctx, "create_lightmap", (d.width, d.height, images), d.color.len())?;
+        if let Some(direction) = d.direction {
+            check_size(ctx, "create_lightmap direction", (d.width, d.height, images), direction.len())?;
+        }
+        if self.lightmaps.len() == self.lightmaps.stats().capacity {
+            return Err(pool_full("lightmaps", self.lightmaps.len()));
+        }
+        let desc = |label, format| ImageDesc {
+            layers: images,
+            view_type: vk::ImageViewType::TYPE_2D_ARRAY,
+            ..sampled(label, d.width, d.height, format)
+        };
+        let color = create_texture(ctx, allocator, staging, &desc("lightmap", HDR_FORMAT), d.color, None)?;
+        let direction = match d.direction {
+            None => None,
+            Some(texels) => {
+                let desc = desc("lightmap direction", vk::Format::R8G8B8A8_UNORM);
+                match create_texture(ctx, allocator, staging, &desc, texels, None) {
+                    Ok(image) => Some(image),
+                    Err(e) => {
+                        allocator.destroy_image(&ctx.device, &color);
+                        return Err(e);
+                    }
+                }
+            }
+        };
+        let lightmap = Lightmap { color, direction, pages: d.pages, layers: d.layers };
+        Ok(self.lightmaps.spawn(lightmap).expect("checked above"))
+    }
+
+    pub fn destroy_lightmap(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        handle: LightmapHandle,
+    ) -> Result<bool, AngineError> {
+        let Some(l) = self.lightmaps.despawn(handle) else {
+            return Ok(false);
+        };
+        ctx.wait_idle()?;
+        for image in [Some(&l.color), l.direction.as_ref()].into_iter().flatten() {
+            allocator.destroy_image(&ctx.device, image);
+        }
+        Ok(true)
+    }
+
+    pub fn create_cubemap(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        staging: &mut Staging,
+        size: u32,
+        faces: &[u32],
+    ) -> Result<CubemapHandle, AngineError> {
+        check_size(ctx, "create_cubemap", (size, size, 6), faces.len())?;
+        if self.cubemaps.len() == self.cubemaps.stats().capacity {
+            return Err(pool_full("cubemaps", self.cubemaps.len()));
+        }
+        let desc =
+            ImageDesc { layers: 6, view_type: vk::ImageViewType::CUBE, ..sampled("cubemap", size, size, HDR_FORMAT) };
+        let image = create_texture(ctx, allocator, staging, &desc, faces, Some(average_hdr))?;
+        Ok(self.cubemaps.spawn(Cubemap(image)).expect("checked above"))
+    }
+
+    pub fn destroy_cubemap(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        handle: CubemapHandle,
+    ) -> Result<bool, AngineError> {
+        let Some(c) = self.cubemaps.despawn(handle) else {
+            return Ok(false);
+        };
+        ctx.wait_idle()?;
+        allocator.destroy_image(&ctx.device, &c.0);
+        Ok(true)
+    }
+
+    pub fn create_sky_texture(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        staging: &mut Staging,
+        (width, height): (u32, u32),
+        texels: &[u32],
+    ) -> Result<SkyTextureHandle, AngineError> {
+        check_size(ctx, "create_sky_texture", (width, height, 1), texels.len())?;
+        if self.skies.len() == self.skies.stats().capacity {
+            return Err(pool_full("sky textures", self.skies.len()));
+        }
+        let desc = sampled("sky texture", width, height, HDR_FORMAT);
+        let image = create_texture(ctx, allocator, staging, &desc, texels, Some(average_hdr))?;
+        Ok(self.skies.spawn(SkyTexture(image)).expect("checked above"))
+    }
+
+    pub fn destroy_sky_texture(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        handle: SkyTextureHandle,
+    ) -> Result<bool, AngineError> {
+        let Some(s) = self.skies.despawn(handle) else {
+            return Ok(false);
+        };
+        ctx.wait_idle()?;
+        allocator.destroy_image(&ctx.device, &s.0);
+        Ok(true)
     }
 
     /// The device must be idle.
     pub fn destroy(&self, device: &Device, allocator: &mut GpuAllocator) {
-        for t in self.textures.as_slice() {
-            allocator.destroy_image(device, &t.image);
+        let textures = self.textures.as_slice().iter().map(|t| &t.image);
+        let lightmaps = self.lightmaps.as_slice().iter().flat_map(|l| [Some(&l.color), l.direction.as_ref()]).flatten();
+        let cubemaps = self.cubemaps.as_slice().iter().map(|c| &c.0);
+        let skies = self.skies.as_slice().iter().map(|s| &s.0);
+        let fallbacks = [&self.white, &self.black_cube, &self.black_sky];
+        for image in textures.chain(lightmaps).chain(cubemaps).chain(skies).chain(fallbacks) {
+            allocator.destroy_image(device, image);
         }
-        allocator.destroy_buffer(device, &self.vertex_buf);
-        allocator.destroy_buffer(device, &self.index_buf);
-        // SAFETY: device is idle and these handles are not used again.
-        unsafe {
-            device.destroy_descriptor_pool(self.descriptor_pool, None);
-            device.destroy_descriptor_set_layout(self.texture_layout, None);
-            device.destroy_sampler(self.nearest_sampler, None);
+        for buffer in [&self.vertex_buf, &self.index_buf, &self.material_buf] {
+            allocator.destroy_buffer(device, buffer);
         }
     }
+}
+
+/// 4 bytes per texel, linear filtering guaranteed.
+const HDR_FORMAT: vk::Format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
+
+fn pool_full(what: &str, capacity: usize) -> AngineError {
+    AngineError::new(error::RESOURCE_POOL_FULL, what, format!("{capacity} + 1"), capacity.to_string())
+}
+
+fn check_size(ctx: &VkContext, what: &str, (w, h, layers): (u32, u32, u32), texels: usize) -> Result<(), AngineError> {
+    let limits = &ctx.phys_props.limits;
+    let (side, max_layers) = (limits.max_image_dimension_cube, limits.max_image_array_layers);
+    let bad =
+        |measured: String, limit: String| Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
+    if !(1..=side).contains(&w) || !(1..=side).contains(&h) || !(1..=max_layers).contains(&layers) {
+        return bad(format!("{w}x{h}, {layers} images"), format!("1..={side} per side, 1..={max_layers} images"));
+    }
+    let expected = w as usize * h as usize * layers as usize;
+    if texels != expected {
+        return bad(format!("{texels} texels"), format!("{expected} texels"));
+    }
+    Ok(())
+}
+
+fn sampled(label: &str, width: u32, height: u32, format: vk::Format) -> ImageDesc<'_> {
+    let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
+    ImageDesc::target(label, vk::Extent2D { width, height }, format, usage)
+}
+
+fn create_rgba8(
+    ctx: &VkContext,
+    allocator: &mut GpuAllocator,
+    staging: &mut Staging,
+    desc: &TextureArrayDesc<'_>,
+    layers: u32,
+    pixels: &[u8],
+    generate_mips: bool,
+) -> Result<GpuImage, AngineError> {
+    let (texels, rest) = pixels.as_chunks::<4>();
+    if !rest.is_empty() {
+        let measured = format!("{} bytes", pixels.len());
+        let limit = "4 bytes per pixel";
+        return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "create_texture_array", measured, limit));
+    }
+    check_size(ctx, "create_texture_array", (desc.width, desc.height, layers), texels.len())?;
+    let texels: Vec<u32> = texels.iter().map(|&p| u32::from_le_bytes(p)).collect();
+    let (format, average): (_, Average) =
+        if desc.srgb { (vk::Format::R8G8B8A8_SRGB, average_srgb) } else { (vk::Format::R8G8B8A8_UNORM, average_unorm) };
+    let image = ImageDesc {
+        layers,
+        view_type: vk::ImageViewType::TYPE_2D_ARRAY,
+        ..sampled("texture array", desc.width, desc.height, format)
+    };
+    create_texture(ctx, allocator, staging, &image, &texels, generate_mips.then_some(average))
+}
+
+fn create_blocks(
+    ctx: &VkContext,
+    allocator: &mut GpuAllocator,
+    staging: &mut Staging,
+    desc: &TextureArrayDesc<'_>,
+    format: BlockFormat,
+    mips: u32,
+    layers: &[&[u8]],
+) -> Result<GpuImage, AngineError> {
+    let what = "create_texture_array";
+    let bad =
+        |measured: String, limit: String| Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
+    if !ctx.block_textures {
+        return bad(format!("{format:?} data"), "RGBA8: this GPU has no BC textures".into());
+    }
+    let (w, h) = (desc.width, desc.height);
+    check_size(ctx, what, (w, h, layers.len() as u32), w as usize * h as usize * layers.len())?;
+    let most = w.max(h).ilog2() + 1;
+    if !(1..=most).contains(&mips) {
+        return bad(format!("{mips} mips"), format!("1..={most} for {w}x{h}"));
+    }
+    let vk_format = match (format, desc.srgb) {
+        (BlockFormat::Bc1, true) => vk::Format::BC1_RGB_SRGB_BLOCK,
+        (BlockFormat::Bc1, false) => vk::Format::BC1_RGB_UNORM_BLOCK,
+        (BlockFormat::Bc3, true) => vk::Format::BC3_SRGB_BLOCK,
+        (BlockFormat::Bc3, false) => vk::Format::BC3_UNORM_BLOCK,
+        (BlockFormat::Bc5, false) => vk::Format::BC5_UNORM_BLOCK,
+        (BlockFormat::Bc5, true) => return bad("BC5 with srgb: true".into(), "srgb: false".into()),
+    };
+    let mut regions = Vec::with_capacity(layers.len() * mips as usize);
+    let mut start = 0;
+    for (layer, bytes) in layers.iter().enumerate() {
+        let mut at = 0;
+        for mip in 0..mips {
+            let (mw, mh) = ((w >> mip).max(1), (h >> mip).max(1));
+            let size = format.mip_bytes(mw, mh);
+            if at + size > bytes.len() {
+                let measured = format!("layer {layer}: {} bytes left for mip {mip}", bytes.len() - at);
+                return bad(measured, format!("{size} bytes for {mw}x{mh} {format:?}"));
+            }
+            regions.push(copy_region(start + at, mip, layer as u32..layer as u32 + 1, (mw, mh)));
+            at += size;
+        }
+        if at != bytes.len() {
+            return bad(format!("layer {layer}: {} bytes", bytes.len()), format!("{at} bytes for {mips} mips"));
+        }
+        start += at;
+    }
+    let image = ImageDesc {
+        layers: layers.len() as u32,
+        mips,
+        view_type: vk::ImageViewType::TYPE_2D_ARRAY,
+        ..sampled("block texture array", w, h, vk_format)
+    };
+    upload_new(ctx, allocator, staging, &image, &layers.concat(), &regions)
+}
+
+fn copy_region(offset: usize, mip: u32, layers: Range<u32>, (width, height): (u32, u32)) -> vk::BufferImageCopy {
+    vk::BufferImageCopy::default()
+        .buffer_offset(offset as u64)
+        .image_subresource(vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level: mip,
+            base_array_layer: layers.start,
+            layer_count: layers.end - layers.start,
+        })
+        .image_extent(vk::Extent3D { width, height, depth: 1 })
+}
+
+fn upload_new(
+    ctx: &VkContext,
+    allocator: &mut GpuAllocator,
+    staging: &mut Staging,
+    desc: &ImageDesc<'_>,
+    data: &[u8],
+    regions: &[vk::BufferImageCopy],
+) -> Result<GpuImage, AngineError> {
+    let image = allocator.create_image(&ctx.device, desc)?;
+    if let Err(e) = staging.upload_image(ctx, allocator, &image, data, regions) {
+        allocator.destroy_image(&ctx.device, &image);
+        return Err(e);
+    }
+    Ok(image)
+}
+
+/// Mean of four texels.
+type Average = fn([u32; 4]) -> u32;
+
+/// Creates and fills a sampled image. With `average`, a full mip chain is built.
+fn create_texture(
+    ctx: &VkContext,
+    allocator: &mut GpuAllocator,
+    staging: &mut Staging,
+    desc: &ImageDesc<'_>,
+    texels: &[u32],
+    average: Option<Average>,
+) -> Result<GpuImage, AngineError> {
+    let vk::Extent2D { width, height } = desc.extent;
+    let (data, regions) = build_mips(width, height, desc.layers, texels, average);
+    let desc = ImageDesc { mips: regions.len() as u32, ..*desc };
+    // SAFETY: `u32` has no padding.
+    upload_new(ctx, allocator, staging, &desc, unsafe { as_bytes(&data) }, &regions)
 }
 
 fn srgb_u8_to_linear(c: u8) -> f32 {
@@ -519,91 +790,56 @@ fn linear_to_srgb_u8(x: f32) -> u8 {
     (s * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
-/// Builds a linear-space box-filtered mip chain for every array layer and returns `(staging_bytes, copy_regions)`.
-fn build_mip_chain_rgba8_srgb(
+fn average_channels(t: [u32; 4], decode: fn(u8) -> f32, encode: fn(f32) -> u8) -> u32 {
+    let t = t.map(u32::to_le_bytes);
+    let mean = |c: usize, decode: fn(u8) -> f32| t.iter().map(|p| decode(p[c])).sum::<f32>() / 4.0;
+    let alpha = (mean(3, f32::from)).round() as u8;
+    u32::from_le_bytes([encode(mean(0, decode)), encode(mean(1, decode)), encode(mean(2, decode)), alpha])
+}
+
+fn average_srgb(t: [u32; 4]) -> u32 {
+    average_channels(t, srgb_u8_to_linear, linear_to_srgb_u8)
+}
+
+fn average_unorm(t: [u32; 4]) -> u32 {
+    average_channels(t, f32::from, |x| x.round() as u8)
+}
+
+fn average_hdr(t: [u32; 4]) -> u32 {
+    rgb9e5(t.map(from_rgb9e5).into_iter().sum::<Vec3>() / 4.0)
+}
+
+/// Texels of all mips, level by level with all layers of a level together, and their copy regions.
+fn build_mips(
     width: u32,
     height: u32,
     layers: u32,
-    mips: u32,
-    base_rgba8: &[u8],
-) -> (Vec<u8>, Vec<vk::BufferImageCopy>) {
-    let mut out = Vec::with_capacity(base_rgba8.len() * 2);
+    base: &[u32],
+    average: Option<Average>,
+) -> (Vec<u32>, Vec<vk::BufferImageCopy>) {
+    let mips = if average.is_some() { width.max(height).ilog2() + 1 } else { 1 };
+    let mut out = base.to_vec();
     let mut regions = Vec::with_capacity(mips as usize);
-
-    // Level 0: all layers are already contiguous.
-    out.extend_from_slice(base_rgba8);
-    regions.push(vk::BufferImageCopy {
-        buffer_offset: 0,
-        buffer_row_length: 0,
-        buffer_image_height: 0,
-        image_subresource: vk::ImageSubresourceLayers {
-            aspect_mask: vk::ImageAspectFlags::COLOR,
-            mip_level: 0,
-            base_array_layer: 0,
-            layer_count: layers,
-        },
-        image_offset: vk::Offset3D::default(),
-        image_extent: vk::Extent3D { width, height, depth: 1 },
-    });
-
-    if mips <= 1 {
-        return (out, regions);
-    }
-
-    let layer0_bytes = (width as usize) * (height as usize) * 4;
-    let mut prev_layers: Vec<Vec<u8>> =
-        (0..layers as usize).map(|l| base_rgba8[l * layer0_bytes..(l + 1) * layer0_bytes].to_vec()).collect();
-    let (mut pw, mut ph) = (width, height);
-
-    for mip in 1..mips {
-        let nw = (pw / 2).max(1);
-        let nh = (ph / 2).max(1);
-        // Align each mip level offset to 4 bytes (already multiple of 4 since RGBA8).
-        let level_offset = out.len() as u64;
-        for prev in &mut prev_layers {
-            let mut next = vec![0u8; (nw as usize) * (nh as usize) * 4];
-            for y in 0..nh {
-                for x in 0..nw {
-                    let sx0 = (x * 2).min(pw - 1);
-                    let sx1 = (x * 2 + 1).min(pw - 1);
-                    let sy0 = (y * 2).min(ph - 1);
-                    let sy1 = (y * 2 + 1).min(ph - 1);
-                    let samples = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
-                    let mut acc = [0.0f32; 4];
-                    for (sx, sy) in samples {
-                        let idx = ((sy * pw + sx) as usize) * 4;
-                        acc[0] += srgb_u8_to_linear(prev[idx]);
-                        acc[1] += srgb_u8_to_linear(prev[idx + 1]);
-                        acc[2] += srgb_u8_to_linear(prev[idx + 2]);
-                        acc[3] += f32::from(prev[idx + 3]) / 255.0;
+    let (mut w, mut h, mut start) = (width, height, 0);
+    for mip in 0..mips {
+        if let Some(average) = average.filter(|_| mip > 0) {
+            let (pw, ph, from) = (w, h, start);
+            (w, h, start) = ((w / 2).max(1), (h / 2).max(1), out.len());
+            for layer in 0..layers {
+                for y in 0..h {
+                    for x in 0..w {
+                        let at = |dx: u32, dy: u32| {
+                            let (sx, sy) = ((x * 2 + dx).min(pw - 1), (y * 2 + dy).min(ph - 1));
+                            out[from + ((layer * ph + sy) * pw + sx) as usize]
+                        };
+                        let texel = average([at(0, 0), at(1, 0), at(0, 1), at(1, 1)]);
+                        out.push(texel);
                     }
-                    let dst = ((y * nw + x) as usize) * 4;
-                    next[dst] = linear_to_srgb_u8(acc[0] * 0.25);
-                    next[dst + 1] = linear_to_srgb_u8(acc[1] * 0.25);
-                    next[dst + 2] = linear_to_srgb_u8(acc[2] * 0.25);
-                    next[dst + 3] = (acc[3] * 0.25 * 255.0).round().clamp(0.0, 255.0) as u8;
                 }
             }
-            out.extend_from_slice(&next);
-            *prev = next;
         }
-        regions.push(vk::BufferImageCopy {
-            buffer_offset: level_offset,
-            buffer_row_length: 0,
-            buffer_image_height: 0,
-            image_subresource: vk::ImageSubresourceLayers {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                mip_level: mip,
-                base_array_layer: 0,
-                layer_count: layers,
-            },
-            image_offset: vk::Offset3D::default(),
-            image_extent: vk::Extent3D { width: nw, height: nh, depth: 1 },
-        });
-        pw = nw;
-        ph = nh;
+        regions.push(copy_region(start * 4, mip, 0..layers, (w, h)));
     }
-
     (out, regions)
 }
 
@@ -639,15 +875,18 @@ mod tests {
     }
 
     #[test]
-    fn mip_chain_builds_all_levels_for_array() {
-        let base = vec![200u8; 8 * 4 * 2 * 4]; // 8x4, 2 layers
-        let (bytes, regions) = build_mip_chain_rgba8_srgb(8, 4, 2, 4, &base);
-        assert_eq!(regions.len(), 4);
-        assert_eq!(regions[0].image_extent, vk::Extent3D { width: 8, height: 4, depth: 1 });
-        assert_eq!(regions[1].image_extent, vk::Extent3D { width: 4, height: 2, depth: 1 });
-        assert_eq!(regions[2].image_extent, vk::Extent3D { width: 2, height: 1, depth: 1 });
-        assert_eq!(regions[3].image_extent, vk::Extent3D { width: 1, height: 1, depth: 1 });
-        // Total pixels per layer = 32 + 8 + 2 + 1 = 43 -> * 2 layers * 4 B = 344 B.
-        assert_eq!(bytes.len(), 344);
+    fn mips_cover_all_levels_and_average_per_layer() {
+        // 8x4, layer 0 all 200, layer 1 all 40.
+        let base = [[0xFFC8_C8C8u32; 32], [0x0028_2828; 32]].concat();
+        let (texels, regions) = build_mips(8, 4, 2, &base, Some(average_srgb));
+        let sizes: Vec<_> = regions.iter().map(|r| (r.image_extent.width, r.image_extent.height)).collect();
+        assert_eq!(sizes, [(8, 4), (4, 2), (2, 1), (1, 1)]);
+        let starts: Vec<_> = regions.iter().map(|r| r.buffer_offset / 4).collect();
+        assert_eq!(starts, [0, 64, 80, 84]);
+        assert_eq!((texels.len(), texels[84], texels[85]), (86, 0xFFC8_C8C8, 0x0028_2828));
+        assert_eq!(build_mips(8, 4, 2, &base, None).1.len(), 1);
+        // sRGB averages light, plain data averages numbers.
+        assert_eq!(average_srgb([0, 0, 0xFFFF_FFFF, 0xFFFF_FFFF]), 0x80BC_BCBC);
+        assert_eq!(average_unorm([0, 0, 0xFFFF_FFFF, 0xFFFF_FFFF]), 0x8080_8080);
     }
 }

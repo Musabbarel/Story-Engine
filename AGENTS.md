@@ -35,6 +35,7 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
 - `bench` skips W warm-up frames (default 60), measures N frames (N >= 1) at 60 FPS and prints frame, CPU and GPU
   mean/p99/max ms, GPU ms per pass, draw counts, GPU memory, allocations per frame, device, resolution, present mode,
   monitor refresh (null when unknown). `--scene stress` takes `--triangles T` and `--draws D`; `--scene night` takes `--features LIST`. `--headless` uses no window.
+- `shader` compiles a custom material shader (`docs/ai/materials.md`).
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
@@ -101,6 +102,8 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 
 ## Docs for agents
 
+- `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
+- `docs/ai/materials.md`: material options, custom material shaders.
 - `docs/ai/render.md`: loading meshes, textures, materials; drawing; headless screenshots; changing the renderer.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.

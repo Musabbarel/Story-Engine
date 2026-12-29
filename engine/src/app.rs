@@ -1,7 +1,8 @@
-//! What the `angine` commands run: the benchmark (window or headless) and the headless sample scene.
+//! What the `angine` commands run: benchmark, headless pictures, and the live view in a window.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use serde::Serialize;
@@ -9,28 +10,126 @@ use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 use crate::core::error::{self, AngineError};
 use crate::core::measure::{self, Scope, Scopes};
 use crate::core::pacing::{Pacer, TARGET_FPS};
+use crate::render::night::{NightFeatures, NightScene};
 use crate::render::scene::{SampleScene, StressScene};
-use crate::render::{Camera, DrawList, FrameStats, GpuMemory, Outcome, RenderConfig, Renderer, validation_messages};
+use crate::render::{
+    Camera, DrawList, Environment, FrameStats, GpuMemory, GpuTimes, Outcome, RenderConfig, Renderer,
+    validation_messages,
+};
 
 /// Output size of headless runs, and the window size asked for.
 const OUTPUT_SIZE: (u32, u32) = (1280, 720);
 const ALLOC_SCOPE: &str = "rust heap allocations on the main thread inside the frame; driver/C allocations not counted";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BenchScene {
+pub enum SceneKind {
     Empty,
+    Sample,
     Stress { triangles: u32, draws: u32 },
+    Night { features: NightFeatures },
+}
+
+impl std::fmt::Display for SceneKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("empty"),
+            Self::Sample => f.write_str("sample"),
+            Self::Stress { .. } => f.write_str("stress"),
+            Self::Night { features } => write!(f, "night ({features})"),
+        }
+    }
+}
+
+/// A renderer with a built-in scene. Frames run on a 60 Hz scene clock.
+struct Stage {
+    renderer: Renderer,
+    content: Content,
+    draws: DrawList,
+}
+
+enum Content {
+    Empty(Camera),
+    Sample(SampleScene),
+    /// The draw list never changes.
+    Stress(Camera),
+    Night(Box<NightScene>),
+}
+
+impl Stage {
+    fn new(kind: SceneKind, window: Option<&Window>) -> Result<Self, AngineError> {
+        let mut config = match kind {
+            SceneKind::Night { .. } => NightScene::config(),
+            _ => RenderConfig::default(),
+        };
+        if let SceneKind::Stress { triangles, draws } = kind {
+            // Room for whatever was asked. The worst case is one triangle per draw: 4 vertices, 3 indices.
+            config.max_materials = config.max_materials.max(draws as usize);
+            config.max_instances = config.max_instances.max(draws as usize);
+            config.max_vertices = config.max_vertices.max(triangles.saturating_mul(2));
+            config.max_indices = config.max_indices.max(triangles.saturating_mul(6));
+        }
+        let mut renderer = match window {
+            Some(w) => Renderer::new(w, &config)?,
+            None => Renderer::headless(OUTPUT_SIZE, &config)?,
+        };
+        let r = &mut renderer;
+        let (content, draws) = match kind {
+            SceneKind::Empty => {
+                let eye = Vec3::new(0.0, 0.0, 3.0);
+                let camera = Camera::perspective(eye, Vec3::ZERO, Vec3::Y, 1.0, r.aspect(), 0.1, 100.0);
+                (Content::Empty(camera), DrawList::with_capacity(0))
+            }
+            SceneKind::Sample => {
+                (Content::Sample(SampleScene::build(r)?), DrawList::with_capacity(SampleScene::MAX_DRAWS))
+            }
+            SceneKind::Stress { triangles, draws } => {
+                let s = StressScene::build(r, triangles, draws)?;
+                (Content::Stress(s.camera), s.draws)
+            }
+            SceneKind::Night { features } => {
+                (Content::Night(Box::new(NightScene::build(r, features)?)), DrawList::with_capacity(NightScene::DRAWS))
+            }
+        };
+        Ok(Self { renderer, content, draws })
+    }
+
+    /// Draws frame number `frame` of the scene clock. `orbit` = angle of the moving camera, or `None` for
+    /// the fixed one.
+    fn draw(
+        &mut self,
+        size: (u32, u32),
+        frame: u32,
+        orbit: Option<f32>,
+        scopes: &mut Scopes,
+    ) -> Result<Outcome, AngineError> {
+        let aspect = self.renderer.aspect();
+        let (fixed, moving) = match &self.content {
+            Content::Empty(c) => (c, None),
+            Content::Sample(s) => (&s.camera, orbit.map(|a| s.orbit(a, aspect))),
+            Content::Stress(c) => (c, orbit.map(|a| StressScene::orbit(a, aspect))),
+            Content::Night(s) => (&s.camera, orbit.map(|a| s.orbit(a, aspect))),
+        };
+        let camera = moving.unwrap_or(*fixed);
+        let mut env = Environment::default();
+        match &self.content {
+            Content::Empty(_) | Content::Stress(_) => {}
+            Content::Sample(s) => s.populate(frame, &mut self.draws)?,
+            Content::Night(s) => env = s.populate(frame as f32 / TARGET_FPS as f32, &camera, &mut self.draws)?,
+        }
+        self.renderer.draw(size, &camera, &env, &self.draws, scopes)
+    }
 }
 
 pub struct BenchOptions {
     pub frames: u32,
     pub warmup: u32,
-    pub scene: BenchScene,
+    pub scene: SceneKind,
     /// No window; always 1280x720.
     pub headless: bool,
 }
@@ -61,13 +160,19 @@ pub struct Allocs {
 
 #[derive(Serialize)]
 pub struct GpuPasses {
+    pub shadow: MeanP99Max,
+    /// The whole 3D pass, with `custom` and `sky`.
     pub forward: MeanP99Max,
+    /// Custom material shaders by name.
+    pub custom: BTreeMap<String, MeanP99Max>,
+    /// Sky and blob shadows.
+    pub sky: MeanP99Max,
     pub post: MeanP99Max,
 }
 
 #[derive(Serialize)]
 pub struct BenchReport {
-    pub scene: &'static str,
+    pub scene: String,
     pub device: String,
     pub resolution: [u32; 2],
     pub internal_resolution: [u32; 2],
@@ -129,11 +234,19 @@ impl BenchReport {
                 self.cpu_blocked_ms
             ),
             format!("gpu ms:        {}", gpu(self.gpu_ms.as_ref())),
+            format!("  shadow:      {}", gpu(passes.map(|p| &p.shadow))),
             format!("  forward:     {}", gpu(passes.map(|p| &p.forward))),
-            format!("  post:        {}", gpu(passes.map(|p| &p.post))),
+            format!("    sky+blobs: {}", gpu(passes.map(|p| &p.sky))),
+            passes.map_or(String::new(), |p| {
+                p.custom.iter().map(|(name, ms)| format!("    {name}: {}\n", ms.text())).collect()
+            }) + &format!("  post:        {}", gpu(passes.map(|p| &p.post))),
             format!(
                 "draw:          {} calls, {} instances, {} triangles, {} culled, {} rejected",
                 d.draw_calls, d.instances, d.triangles, d.culled, d.rejected
+            ),
+            format!(
+                "shadow map:    {} casters in {} calls, {} blob shadows",
+                d.shadow_casters, d.shadow_draw_calls, d.blobs
             ),
             format!(
                 "gpu memory:    {:.1} MiB used of {:.1} MiB reserved",
@@ -150,82 +263,59 @@ impl BenchReport {
     }
 }
 
-/// A renderer with its scene and the samples taken so far.
+/// A stage, and the measurements of its frames.
 struct Bench {
-    renderer: Renderer,
-    camera: Camera,
-    draws: DrawList,
+    stage: Stage,
     pacer: Pacer,
     scopes: Scopes,
+    drawn: u32,
     warmup_left: u32,
     last_start: Option<Instant>,
     /// Preallocated so that recording a sample never allocates.
     frame_ms: Vec<f64>,
     cpu_ms: Vec<f64>,
     blocked_ms: Vec<f64>,
-    gpu_ms: [Vec<f64>; 3],
+    gpu: Vec<GpuTimes>,
     allocs: Vec<u64>,
 }
 
 impl Bench {
-    fn new(opts: &BenchOptions, window: Option<&Window>) -> Result<Self, AngineError> {
-        let mut config = RenderConfig::default();
-        if let BenchScene::Stress { triangles, draws } = opts.scene {
-            // Room for whatever was asked. The worst case is one triangle per draw: 4 vertices, 3 indices.
-            config.max_materials = config.max_materials.max(draws as usize);
-            config.max_instances = config.max_instances.max(draws as usize);
-            config.max_vertices = config.max_vertices.max(triangles.saturating_mul(2));
-            config.max_indices = config.max_indices.max(triangles.saturating_mul(6));
-        }
-        let mut renderer = match window {
-            Some(w) => Renderer::new(w, &config)?,
-            None => Renderer::headless(OUTPUT_SIZE, &config)?,
-        };
-        let (camera, draws) = match opts.scene {
-            BenchScene::Empty => {
-                let eye = Vec3::new(0.0, 0.0, 3.0);
-                let camera = Camera::perspective(eye, Vec3::ZERO, Vec3::Y, 1.0, renderer.aspect(), 0.1, 100.0);
-                (camera, DrawList::with_capacity(0))
-            }
-            BenchScene::Stress { triangles, draws } => {
-                let s = StressScene::build(&mut renderer, triangles, draws)?;
-                (s.camera, s.draws)
-            }
-        };
-        let samples = || Vec::with_capacity(opts.frames as usize);
-        Ok(Self {
-            renderer,
-            camera,
-            draws,
+    /// `frames` = how many samples there is room for.
+    fn new(stage: Stage, warmup: u32, frames: u32) -> Self {
+        let samples = || Vec::with_capacity(frames as usize);
+        Self {
+            stage,
             pacer: Pacer::new(TARGET_FPS, Instant::now()),
             scopes: Scopes::default(),
-            warmup_left: opts.warmup,
+            drawn: 0,
+            warmup_left: warmup,
             last_start: None,
             frame_ms: samples(),
             cpu_ms: samples(),
             blocked_ms: samples(),
-            gpu_ms: [samples(), samples(), samples()],
-            allocs: Vec::with_capacity(opts.frames as usize),
-        })
+            gpu: Vec::with_capacity(frames as usize),
+            allocs: Vec::with_capacity(frames as usize),
+        }
     }
 
-    fn frame(&mut self, size: (u32, u32)) -> Result<(), AngineError> {
+    fn frame(&mut self, size: (u32, u32), orbit: Option<f32>) -> Result<(), AngineError> {
         self.pacer.wait();
 
-        // Frame section: from here until present returns.
+        // Frame section: from here until present returns. Filling the draw list is part of a real frame.
         let start = Instant::now();
         measure::section_begin();
         let t = self.scopes.begin();
-        let result = self.renderer.draw(size, &self.camera, &self.draws, &mut self.scopes);
+        let result = self.stage.draw(size, self.drawn, orbit, &mut self.scopes);
         self.scopes.end(Scope::Frame, t);
         let allocs = measure::section_end();
+        self.drawn = self.drawn.wrapping_add(1);
 
         if result? == Outcome::Skipped {
             self.last_start = None;
             return Ok(());
         }
         let interval = self.last_start.replace(start).map(|p| start.duration_since(p).as_secs_f64() * 1e3);
-        let gpu = self.renderer.take_gpu_times();
+        let gpu = self.stage.renderer.take_gpu_times();
         if self.warmup_left > 0 {
             self.warmup_left -= 1;
             return Ok(());
@@ -237,29 +327,39 @@ impl Bench {
         // Headless frames have no acquire; its last value then stays 0.
         self.blocked_ms.push(s.last_ms(Scope::FenceWait) + s.last_ms(Scope::Acquire));
         self.allocs.push(allocs);
-        if let Some(g) = gpu {
-            for (samples, ms) in self.gpu_ms.iter_mut().zip([g.total_ms, g.forward_ms, g.post_ms]) {
-                samples.push(ms);
-            }
-        }
+        self.gpu.extend(gpu);
         Ok(())
     }
 
+    fn cpu_work(&self) -> Vec<f64> {
+        self.cpu_ms.iter().zip(&self.blocked_ms).map(|(c, b)| c - b).collect()
+    }
+
+    fn clear_samples(&mut self) {
+        for samples in [&mut self.frame_ms, &mut self.cpu_ms, &mut self.blocked_ms] {
+            samples.clear();
+        }
+        self.gpu.clear();
+        self.allocs.clear();
+    }
+
     fn done(&self, opts: &BenchOptions) -> bool {
-        self.frame_ms.len() as u32 >= opts.frames
+        self.done_after(opts.frames)
+    }
+
+    fn done_after(&self, frames: u32) -> bool {
+        self.frame_ms.len() as u32 >= frames
     }
 
     fn report(&self, opts: &BenchOptions, monitor_refresh_hz: Option<f64>) -> BenchReport {
-        let r = &self.renderer;
-        let work: Vec<f64> = self.cpu_ms.iter().zip(&self.blocked_ms).map(|(c, b)| c - b).collect();
-        let [total, forward, post] = self.gpu_ms.each_ref().map(|v| MeanP99Max::of(v));
-        let has_gpu = !self.gpu_ms[0].is_empty();
+        let r = &self.stage.renderer;
+        let work = self.cpu_work();
+        let gpu = |ms: &dyn Fn(&GpuTimes) -> f64| MeanP99Max::of(&self.gpu.iter().map(ms).collect::<Vec<_>>());
+        let has_gpu = !self.gpu.is_empty();
+        let custom = r.custom_shader_names().iter().enumerate();
         let frame_ms = MeanP99Max::of(&self.frame_ms);
         BenchReport {
-            scene: match opts.scene {
-                BenchScene::Empty => "empty",
-                BenchScene::Stress { .. } => "stress",
-            },
+            scene: opts.scene.to_string(),
             device: r.device_name().into(),
             resolution: r.output_size().into(),
             internal_resolution: r.internal_size().into(),
@@ -276,8 +376,14 @@ impl Bench {
             cpu_ms: MeanP99Max::of(&self.cpu_ms),
             cpu_work_ms: MeanP99Max::of(&work),
             cpu_blocked_ms: measure::mean(&self.blocked_ms),
-            gpu_ms: has_gpu.then_some(total),
-            gpu_pass_ms: has_gpu.then_some(GpuPasses { forward, post }),
+            gpu_ms: has_gpu.then(|| gpu(&|g| g.total_ms)),
+            gpu_pass_ms: has_gpu.then(|| GpuPasses {
+                shadow: gpu(&|g| g.shadow_ms),
+                forward: gpu(&|g| g.forward_ms),
+                custom: custom.map(|(i, name)| (name.clone(), gpu(&|g| g.custom_ms[i]))).collect(),
+                sky: gpu(&|g| g.sky_ms),
+                post: gpu(&|g| g.post_ms),
+            }),
             draw: r.stats(),
             gpu_memory: r.gpu_memory(),
             late_pipelines: r.late_pipelines(),
@@ -290,18 +396,116 @@ impl Bench {
     }
 }
 
+/// Live view state.
+struct View {
+    scene: SceneKind,
+    angle: f32,
+    paused: bool,
+    title_at: Instant,
+}
+
+/// Seconds for one round of the camera.
+const ORBIT_SECONDS: f32 = 60.0;
+const TITLE_EVERY: Duration = Duration::from_millis(500);
+
+impl View {
+    fn title(&self, b: &Bench) -> String {
+        let mut title = format!("angine {}", self.scene.to_string().split(' ').next().unwrap_or_default());
+        if let SceneKind::Night { features } = self.scene {
+            let on: Vec<&str> =
+                NightFeatures::KEYS.iter().filter(|(_, g)| features.contains(*g)).map(|(name, _)| *name).collect();
+            title += &format!(" [{}]", on.join(", "));
+        }
+        if self.paused {
+            title += " paused";
+        }
+        let gpu: Vec<f64> = b.gpu.iter().map(|g| g.total_ms).collect();
+        let (frame, cpu, gpu) = (measure::mean(&b.frame_ms), measure::mean(&b.cpu_work()), measure::mean(&gpu));
+        if frame > 0.0 {
+            title += &format!(" | {:.0} FPS | CPU {cpu:.2} ms | GPU {gpu:.2} ms", 1000.0 / frame);
+        }
+        title
+    }
+}
+
+enum Mode {
+    Bench(BenchOptions),
+    View(View),
+}
+
 struct App {
-    opts: BenchOptions,
+    mode: Mode,
     // Declared before `window`: the renderer must drop first.
     bench: Option<Bench>,
     window: Option<Window>,
-    result: Option<Result<BenchReport, AngineError>>,
+    report: Option<BenchReport>,
+    error: Option<AngineError>,
 }
 
 impl App {
-    fn finish(&mut self, el: &ActiveEventLoop, result: Result<BenchReport, AngineError>) {
-        self.result = Some(result);
+    fn new(mode: Mode) -> Self {
+        Self { mode, bench: None, window: None, report: None, error: None }
+    }
+
+    fn run(mut self) -> Result<Self, AngineError> {
+        let win = |what: &str, e: String| AngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
+        let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
+        event_loop.run_app(&mut self).map_err(|e| win("run_app", e.to_string()))?;
+        match self.error.take() {
+            Some(e) => Err(e),
+            None => Ok(self),
+        }
+    }
+
+    fn fail(&mut self, el: &ActiveEventLoop, e: AngineError) {
+        self.error = Some(e);
         el.exit();
+    }
+
+    /// Builds renderer and scene for the current mode. An older one is dropped first: a window can
+    /// only have one.
+    fn start(&mut self) -> Result<(), AngineError> {
+        self.bench = None;
+        let (scene, warmup, frames) = match &self.mode {
+            Mode::Bench(o) => (o.scene, o.warmup, o.frames),
+            // Samples live from one title to the next. Twice the expected number leaves room.
+            Mode::View(v) => (v.scene, 0, TARGET_FPS),
+        };
+        self.bench = Some(Bench::new(Stage::new(scene, self.window.as_ref())?, warmup, frames));
+        Ok(())
+    }
+
+    fn key(&mut self, el: &ActiveEventLoop, key: KeyCode) {
+        let Mode::View(view) = &mut self.mode else { return };
+        const DIGITS: [KeyCode; 10] = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+            KeyCode::Digit0,
+        ];
+        match key {
+            KeyCode::Escape => el.exit(),
+            KeyCode::Space => view.paused = !view.paused,
+            _ => {
+                let (Some(i), SceneKind::Night { features }) = (DIGITS.iter().position(|&d| d == key), &mut view.scene)
+                else {
+                    return;
+                };
+                *features = features.toggled(NightFeatures::KEYS[i].1);
+                // Materials are fixed once made, so the scene is built again. The clock goes on.
+                let drawn = self.bench.as_ref().map_or(0, |b| b.drawn);
+                match self.start() {
+                    Ok(()) => self.bench.iter_mut().for_each(|b| b.drawn = drawn),
+                    Err(e) => self.fail(el, e),
+                }
+            }
+        }
     }
 }
 
@@ -315,16 +519,15 @@ impl ApplicationHandler for App {
             return;
         }
         let size = PhysicalSize::new(OUTPUT_SIZE.0, OUTPUT_SIZE.1);
-        let window = match el.create_window(Window::default_attributes().with_title("angine").with_inner_size(size)) {
-            Ok(w) => self.window.insert(w),
+        match el.create_window(Window::default_attributes().with_title("angine").with_inner_size(size)) {
+            Ok(w) => self.window = Some(w),
             Err(e) => {
                 let e = AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
-                return self.finish(el, Err(e));
+                return self.fail(el, e);
             }
-        };
-        match Bench::new(&self.opts, Some(window)) {
-            Ok(b) => self.bench = Some(b),
-            Err(e) => self.finish(el, Err(e)),
+        }
+        if let Err(e) = self.start() {
+            self.fail(el, e);
         }
     }
 
@@ -333,7 +536,12 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(_) => {
                 if let Some(b) = &mut self.bench {
-                    b.renderer.mark_resized();
+                    b.stage.renderer.mark_resized();
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    self.key(el, key);
                 }
             }
             _ => {}
@@ -341,7 +549,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        let (Some(window), Some(bench), None) = (&self.window, &mut self.bench, &self.result) else {
+        let (Some(window), Some(bench), false) = (&self.window, &mut self.bench, el.exiting()) else {
             return;
         };
         let size = window.inner_size();
@@ -352,13 +560,33 @@ impl ApplicationHandler for App {
             return;
         }
         el.set_control_flow(ControlFlow::Poll);
-        if let Err(e) = bench.frame((size.width, size.height)) {
-            return self.finish(el, Err(e));
+        let orbit = match &self.mode {
+            Mode::Bench(_) => None,
+            Mode::View(v) => Some(v.angle),
+        };
+        if let Err(e) = bench.frame((size.width, size.height), orbit) {
+            return self.fail(el, e);
         }
-        if bench.done(&self.opts) {
-            // Asked now, not at window creation: Wayland does not know the monitor that early.
-            let report = bench.report(&self.opts, refresh_hz(window));
-            self.finish(el, Ok(report));
+        match &mut self.mode {
+            Mode::Bench(opts) => {
+                if bench.done(opts) {
+                    // Asked now, not at window creation: Wayland does not know the monitor that early.
+                    self.report = Some(bench.report(opts, refresh_hz(window)));
+                    el.exit();
+                }
+            }
+            Mode::View(view) => {
+                if !view.paused {
+                    let step = std::f32::consts::TAU / (ORBIT_SECONDS * TARGET_FPS as f32);
+                    view.angle = (view.angle + step) % std::f32::consts::TAU;
+                }
+                // The length check keeps the sample lists from ever growing.
+                if view.title_at.elapsed() >= TITLE_EVERY || bench.done_after(TARGET_FPS) {
+                    window.set_title(&view.title(bench));
+                    bench.clear_samples();
+                    view.title_at = Instant::now();
+                }
+            }
         }
     }
 
@@ -368,27 +596,41 @@ impl ApplicationHandler for App {
     }
 }
 
+/// Opens a window and shows a scene until it is closed or Escape is pressed.
+pub fn run_view(scene: SceneKind) -> Result<(), AngineError> {
+    let view = View { scene, angle: 0.0, paused: false, title_at: Instant::now() };
+    App::new(Mode::View(view)).run().map(|_| ())
+}
+
+/// Key list of the live view.
+pub fn view_keys(scene: SceneKind) -> String {
+    let mut keys = "Escape  close\nSpace   stop or start the camera\n".to_owned();
+    if let SceneKind::Night { .. } = scene {
+        for (i, (name, _)) in NightFeatures::KEYS.iter().enumerate() {
+            keys += &format!("{}       {name}\n", (i + 1) % 10);
+        }
+    }
+    keys + "The window title shows what is on, FPS, CPU and GPU time."
+}
+
 /// Renders `warmup + frames` frames paced to 60 FPS and reports.
 pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
+    let frames = opts.frames;
     if opts.headless {
-        let mut bench = Bench::new(&opts, None)?;
+        let mut bench = Bench::new(Stage::new(opts.scene, None)?, opts.warmup, frames);
         while !bench.done(&opts) {
-            bench.frame(OUTPUT_SIZE)?;
+            bench.frame(OUTPUT_SIZE, None)?;
         }
         return Ok(bench.report(&opts, None));
     }
-    let win = |what: &str, e: String| AngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
-    let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
-    let frames = opts.frames;
-    let mut app = App { opts, bench: None, window: None, result: None };
-    event_loop.run_app(&mut app).map_err(|e| win("run_app", e.to_string()))?;
-    app.result.unwrap_or_else(|| {
+    App::new(Mode::Bench(opts)).run()?.report.ok_or_else(|| {
         let limit = format!("{frames} frames");
-        Err(AngineError::new(error::BENCH_INCOMPLETE, "window closed", "fewer frames", limit))
+        AngineError::new(error::BENCH_INCOMPLETE, "window closed", "fewer frames", limit)
     })
 }
 
 pub struct RunOptions {
+    pub scene: SceneKind,
     pub frames: u32,
     pub screenshot: Option<PathBuf>,
     /// Frame to capture, 1 to `frames`.
@@ -398,7 +640,7 @@ pub struct RunOptions {
 /// Holds no timings: two runs with the same options give the same report on the same machine.
 #[derive(Serialize)]
 pub struct RunReport {
-    pub scene: &'static str,
+    pub scene: String,
     pub device: String,
     pub frames: u32,
     pub resolution: [u32; 2],
@@ -425,29 +667,27 @@ impl RunReport {
     }
 }
 
-/// Renders the sample scene without a window, as fast as possible.
+/// Renders a built-in scene without a window, as fast as possible. The scene clock runs at 60 frames per second.
 pub fn run_headless(opts: RunOptions) -> Result<RunReport, AngineError> {
-    let mut r = Renderer::headless(OUTPUT_SIZE, &RenderConfig::default())?;
-    let scene = SampleScene::build(&mut r)?;
-    let mut draws = DrawList::with_capacity(SampleScene::MAX_DRAWS);
+    let mut stage = Stage::new(opts.scene, None)?;
     let mut scopes = Scopes::default();
     let (mut per_frame_max, mut total) = (0, 0);
     let mut screenshot = None;
     for frame in 1..=opts.frames {
         measure::section_begin();
-        let drawn =
-            scene.populate(frame, &mut draws).and_then(|()| r.draw(OUTPUT_SIZE, &scene.camera, &draws, &mut scopes));
+        let drawn = stage.draw(OUTPUT_SIZE, frame, None, &mut scopes);
         let allocs = measure::section_end();
         drawn?;
         per_frame_max = allocs.max(per_frame_max);
         total += allocs;
         if let Some(path) = opts.screenshot.as_ref().filter(|_| frame == opts.at) {
-            r.save_png(path)?;
+            stage.renderer.save_png(path)?;
             screenshot = Some(Screenshot { path: path.clone(), frame });
         }
     }
+    let r = &stage.renderer;
     Ok(RunReport {
-        scene: "sample",
+        scene: opts.scene.to_string(),
         device: r.device_name().into(),
         frames: opts.frames,
         resolution: r.output_size().into(),

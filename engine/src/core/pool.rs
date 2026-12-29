@@ -33,6 +33,14 @@ pub struct Handle<T> {
     _t: PhantomData<fn() -> T>,
 }
 
+impl<T> Handle<T> {
+    /// Number of the slot, below the pool's capacity and fixed while the item lives. For arrays kept
+    /// beside a pool.
+    pub fn slot(self) -> usize {
+        self.index as usize
+    }
+}
+
 impl<T> Clone for Handle<T> {
     fn clone(&self) -> Self {
         *self

@@ -1,10 +1,15 @@
-//! Vulkan 1.3 renderer. Draws the 3D scene at a low internal resolution, then one fullscreen pass
-//! does tone, dither, color reduction and nearest upscale into a window or an offscreen image.
+//! Vulkan 1.3 renderer. Draws the 3D scene at a low internal resolution, then tone, dither and color
+//! reduction at that size, then a nearest upscale into a window or an offscreen image.
 //!
 //! Guide with examples: `docs/ai/render.md`.
 
 mod alloc;
+mod bindings;
 mod context;
+mod custom;
+mod light;
+mod material;
+pub mod night;
 mod pass;
 mod pipeline;
 mod resource;
@@ -22,16 +27,25 @@ use crate::core::error::{self, AngineError, VkCtx};
 use crate::core::measure::{Scope, Scopes};
 
 pub use context::validation_messages;
+pub use custom::{CustomShader, MAX_CUSTOM_SHADERS, MAX_TEXTURE_READS};
+pub use light::{
+    Environment, Fog, LIGHTS_PER_OBJECT, Light, MAX_LIGHTS, Moon, Probe, ProbeGrid, Shadow, Sky, Spot, Sun,
+    light_direction, rgb9e5,
+};
+pub use material::{Custom, CustomShaderId, Flow, Material, MaterialDesc, NormalMap, Reflective, Texture, Wind};
 pub use pass::{UpscaleRect, upscale_rect};
 pub use resource::{
-    Material, MaterialDesc, MaterialHandle, Mesh, MeshHandle, TextureArray, TextureArrayDesc, TextureArrayHandle,
-    Vertex,
+    BlockFormat, Cubemap, CubemapHandle, Lightmap, LightmapDesc, LightmapHandle, MaterialHandle, Mesh, MeshHandle,
+    SkyTexture, SkyTextureHandle, TextureArray, TextureArrayDesc, TextureArrayHandle, TextureData, Vertex,
 };
-pub use submit::{Camera, DrawItem, DrawList, FrameStats};
+pub use submit::{Baked, BlobShadow, Camera, DrawItem, DrawList, FrameStats};
 
-use alloc::{GpuAllocator, GpuImage, ImageDesc, MemoryKind, Staging};
+use alloc::{GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, Staging};
+use bindings::{SceneBindings, SlotBuffers};
 use context::VkContext;
-use pass::{FrameRecord, InternalTargets, QUERIES_PER_FRAME};
+use light::{FrameUniform, shadow_view};
+use material::FORWARD_VARIANTS;
+use pass::{FrameRecord, InternalTargets, queries_per_frame, shadow_map};
 use pipeline::{Formats, Pipelines};
 use resource::ResourceStore;
 use submit::Batcher;
@@ -52,7 +66,13 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug)]
 pub struct GpuTimes {
     pub total_ms: f64,
+    pub shadow_ms: f64,
+    /// The whole 3D pass. Contains `custom_ms` and `sky_ms`.
     pub forward_ms: f64,
+    /// Per custom shader, in the order of `RenderConfig::custom_shaders`.
+    pub custom_ms: [f64; MAX_CUSTOM_SHADERS],
+    /// Sky and blob shadows.
+    pub sky_ms: f64,
     pub post_ms: f64,
 }
 
@@ -88,7 +108,7 @@ pub struct RenderConfig {
     /// `None` turns the pipeline cache file off.
     pub pipeline_cache: Option<PathBuf>,
     pub max_meshes: usize,
-    /// At most 65536.
+    /// At most 65535, and what the GPU allows.
     pub max_texture_arrays: usize,
     pub max_materials: usize,
     /// All meshes together.
@@ -97,6 +117,12 @@ pub struct RenderConfig {
     pub max_indices: u32,
     /// Visible draw items per frame.
     pub max_instances: usize,
+    /// Each for lightmaps, cubemaps and sky textures.
+    pub max_lightmaps: usize,
+    /// Pixels per side of the shadow map.
+    pub shadow_size: u32,
+    /// At most `MAX_CUSTOM_SHADERS`, with different names.
+    pub custom_shaders: Vec<CustomShader>,
 }
 
 impl Default for RenderConfig {
@@ -113,6 +139,9 @@ impl Default for RenderConfig {
             max_vertices: 524_288,
             max_indices: 1_572_864,
             max_instances: 8192,
+            max_lightmaps: 8,
+            shadow_size: 512,
+            custom_shaders: Vec::new(),
         }
     }
 }
@@ -144,6 +173,12 @@ pub struct Renderer {
     batcher: Batcher,
     pipelines: Pipelines,
     internal: InternalTargets,
+    shadow_map: GpuImage,
+    bindings: SceneBindings,
+    /// One `FrameUniform` per slot, always mapped.
+    frame_buf: GpuBuffer,
+    frame_stride: u64,
+    custom_names: Vec<String>,
     resources: ResourceStore,
     staging: Staging,
     output: Output,
@@ -174,20 +209,48 @@ impl Renderer {
         } else {
             Output::Headless(headless_image(&ctx, &mut allocator, size)?)
         };
-        let staging = Staging::new(&ctx.device, &mut allocator)?;
-        let resources = ResourceStore::new(&ctx, &mut allocator, config)?;
+        let names: Vec<String> = config.custom_shaders.iter().map(|s| s.name().to_owned()).collect();
+        let unique = names.iter().enumerate().all(|(i, n)| !names[..i].contains(n));
+        if names.len() > MAX_CUSTOM_SHADERS || !unique {
+            let limit = format!("at most {MAX_CUSTOM_SHADERS} different names");
+            return Err(AngineError::new(error::SHADER_LIST_INVALID, "custom_shaders", names.join(", "), limit));
+        }
+        let limits = &ctx.phys_props.limits;
+        // White pixel and the five single images come on top of the arrays.
+        let max_arrays = limits.max_per_stage_descriptor_samplers.min(65_541) as usize - 6;
+        if config.max_texture_arrays > max_arrays {
+            let (asked, limit) = (config.max_texture_arrays.to_string(), format!("{max_arrays} on this GPU"));
+            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "max_texture_arrays", asked, limit));
+        }
+        let mut staging = Staging::new(&ctx.device, &mut allocator)?;
+        let resources = ResourceStore::new(&ctx, &mut allocator, &mut staging, config)?;
         let internal = InternalTargets::new(&ctx, &mut allocator, config.internal_size)?;
+        let shadow_map = shadow_map(&ctx, &mut allocator, config.shadow_size)?;
+        let batcher = Batcher::new(&ctx.device, &mut allocator, config.max_instances)?;
+        // 256 is the largest uniform buffer offset alignment Vulkan allows a driver to ask for.
+        let frame_stride = (size_of::<FrameUniform>() as u64).next_multiple_of(256);
+        let frame_buf = allocator.create_buffer(
+            &ctx.device,
+            frame_stride * FRAMES_IN_FLIGHT as u64,
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+            MemoryKind::Upload,
+            "frame uniforms",
+        )?;
+        let slot_buffers =
+            SlotBuffers { frame: &frame_buf, frame_stride, instances: &batcher.ring, instances_stride: batcher.stride };
+        let bindings = SceneBindings::new(&ctx, &resources, &slot_buffers, shadow_map.view, shadow_map.format)?;
         let formats = Formats {
             internal_color: internal.color.format,
             internal_depth: internal.depth.format,
+            shadow: shadow_map.format,
+            toned: internal.toned.format,
             output: match &output {
                 Output::Window(sc) => sc.format.format,
                 Output::Headless(image) => image.format,
             },
         };
-        let cache = config.pipeline_cache.as_deref();
-        let pipelines = Pipelines::load(&ctx, resources.texture_layout, internal.set_layout, &formats, cache)?;
-        let batcher = Batcher::new(&ctx.device, &mut allocator, config.max_instances)?;
+        let texture_slots = resources.texture_views.len() as u32;
+        let pipelines = Pipelines::load(&ctx, bindings.layout, internal.set_layout, texture_slots, &formats, config)?;
 
         let frames = [frame_slot(&ctx)?, frame_slot(&ctx)?];
         let queries = if ctx.ts_mask == 0 {
@@ -195,7 +258,7 @@ impl Renderer {
         } else {
             let ci = vk::QueryPoolCreateInfo::default()
                 .query_type(vk::QueryType::TIMESTAMP)
-                .query_count(QUERIES_PER_FRAME * FRAMES_IN_FLIGHT as u32);
+                .query_count(queries_per_frame(names.len()) * FRAMES_IN_FLIGHT as u32);
             // SAFETY: valid device.
             unsafe { ctx.device.create_query_pool(&ci, None) }.ctx("vkCreateQueryPool")?
         };
@@ -210,6 +273,11 @@ impl Renderer {
             batcher,
             pipelines,
             internal,
+            shadow_map,
+            bindings,
+            frame_buf,
+            frame_stride,
+            custom_names: names,
             resources,
             staging,
             output,
@@ -240,12 +308,49 @@ impl Renderer {
         self.resources.destroy_texture_array(&self.ctx, &mut self.allocator, texture)
     }
 
-    pub fn create_material(&mut self, desc: MaterialDesc) -> Result<MaterialHandle, AngineError> {
+    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, AngineError> {
         self.resources.create_material(desc)
     }
 
-    pub fn destroy_material(&mut self, material: MaterialHandle) -> bool {
-        self.resources.destroy_material(material)
+    pub fn destroy_material(&mut self, material: MaterialHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_material(&self.ctx, material)
+    }
+
+    pub fn create_lightmap(&mut self, desc: &LightmapDesc<'_>) -> Result<LightmapHandle, AngineError> {
+        self.resources.create_lightmap(&self.ctx, &mut self.allocator, &mut self.staging, desc)
+    }
+
+    pub fn destroy_lightmap(&mut self, lightmap: LightmapHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_lightmap(&self.ctx, &mut self.allocator, lightmap)
+    }
+
+    /// Six square faces of `rgb9e5` texels in the order +x, -x, +y, -y, +z, -z (Vulkan cube layout).
+    pub fn create_cubemap(&mut self, size: u32, faces: &[u32]) -> Result<CubemapHandle, AngineError> {
+        self.resources.create_cubemap(&self.ctx, &mut self.allocator, &mut self.staging, size, faces)
+    }
+
+    pub fn destroy_cubemap(&mut self, cubemap: CubemapHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_cubemap(&self.ctx, &mut self.allocator, cubemap)
+    }
+
+    /// `rgb9e5` texels of the upper half and lower half of the sky as one 2:1 panorama: top row = straight
+    /// up, middle row = horizon, middle column = -z. The lower half is never seen.
+    pub fn create_sky_texture(&mut self, size: (u32, u32), texels: &[u32]) -> Result<SkyTextureHandle, AngineError> {
+        self.resources.create_sky_texture(&self.ctx, &mut self.allocator, &mut self.staging, size, texels)
+    }
+
+    pub fn destroy_sky_texture(&mut self, sky: SkyTextureHandle) -> Result<bool, AngineError> {
+        self.resources.destroy_sky_texture(&self.ctx, &mut self.allocator, sky)
+    }
+
+    /// Finds a shader of `RenderConfig::custom_shaders` by name (its file name without extension).
+    pub fn custom_shader(&self, name: &str) -> Option<CustomShaderId> {
+        self.custom_names.iter().position(|n| n == name).map(|i| CustomShaderId(i as u8))
+    }
+
+    /// Names of the custom shaders, in the order of `GpuTimes::custom_ms`.
+    pub fn custom_shader_names(&self) -> &[String] {
+        &self.custom_names
     }
 
     // ----------------------------------------------------------------- info
@@ -319,12 +424,15 @@ impl Renderer {
         &mut self,
         size: (u32, u32),
         camera: &Camera,
+        env: &Environment,
         draws: &DrawList,
         scopes: &mut Scopes,
     ) -> Result<Outcome, AngineError> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(Outcome::Skipped);
         }
+        // Before anything of this frame is acquired, so that an error leaves no trace.
+        let shadow = shadow_view(env, camera, self.shadow_map.extent.width)?;
         match &mut self.output {
             Output::Window(sc) => {
                 if sc.needs_recreate {
@@ -377,7 +485,15 @@ impl Renderer {
         };
 
         let t = scopes.begin();
-        self.stats = self.batcher.prepare(slot, camera, draws, &self.resources);
+        self.stats = self.batcher.prepare(slot, camera, env, shadow.as_ref(), draws, &self.resources);
+        let textures = self.bindings.update(&self.ctx.device, slot, env, &self.resources);
+        // Without casters the map is not drawn, so it must not be read either.
+        let shadow = shadow.filter(|_| self.stats.shadow_casters > 0);
+        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size());
+        // SAFETY: the buffer is mapped, holds one uniform per slot, and the GPU is done with `slot`.
+        unsafe {
+            self.frame_buf.memory.mapped.add(slot * self.frame_stride as usize).cast::<FrameUniform>().write(uniform);
+        }
         let record = FrameRecord {
             slot,
             cmd,
@@ -386,8 +502,10 @@ impl Renderer {
             output_view,
             output_extent,
             output_final,
-            camera,
+            scene_set: self.bindings.set(slot),
+            env,
             post: &self.post,
+            shadow_map: &self.shadow_map,
             internal: &self.internal,
             pipelines: &self.pipelines,
             resources: &self.resources,
@@ -440,14 +558,26 @@ impl Renderer {
         if !std::mem::take(&mut self.frames[slot].queried) {
             return Ok(());
         }
-        let mut t = [0u64; QUERIES_PER_FRAME as usize];
-        let first = slot as u32 * QUERIES_PER_FRAME;
+        let custom = self.pipelines.forward.len() - FORWARD_VARIANTS.len();
+        let count = queries_per_frame(custom);
+        let mut all = [0u64; queries_per_frame(MAX_CUSTOM_SHADERS) as usize];
+        let t = &mut all[..count as usize];
+        let (first, wait) = (slot as u32 * count, vk::QueryResultFlags::TYPE_64);
         // SAFETY: the frame that wrote these queries has finished and `t` holds all of them.
-        unsafe { self.ctx.device.get_query_pool_results(self.queries, first, &mut t, vk::QueryResultFlags::TYPE_64) }
-            .ctx("vkGetQueryPoolResults")?;
-        let ms = |a: u64, b: u64| (b.wrapping_sub(a) & self.ctx.ts_mask) as f64 * self.ctx.ts_period / 1e6;
-        self.gpu_times =
-            Some(GpuTimes { total_ms: ms(t[0], t[2]), forward_ms: ms(t[0], t[1]), post_ms: ms(t[1], t[2]) });
+        unsafe { self.ctx.device.get_query_pool_results(self.queries, first, t, wait) }.ctx("vkGetQueryPoolResults")?;
+        let ms = |a: usize, b: usize| (t[b].wrapping_sub(t[a]) & self.ctx.ts_mask) as f64 * self.ctx.ts_period / 1e6;
+        let mut custom_ms = [0.0; MAX_CUSTOM_SHADERS];
+        for (i, out) in custom_ms[..custom].iter_mut().enumerate() {
+            *out = ms(2 + i, 3 + i);
+        }
+        self.gpu_times = Some(GpuTimes {
+            total_ms: ms(0, 4 + custom),
+            shadow_ms: ms(0, 1),
+            forward_ms: ms(1, 3 + custom),
+            custom_ms,
+            sky_ms: ms(2 + custom, 3 + custom),
+            post_ms: ms(3 + custom, 4 + custom),
+        });
         Ok(())
     }
 
@@ -510,7 +640,10 @@ impl Drop for Renderer {
         let device = &self.ctx.device;
         self.pipelines.destroy(device);
         self.internal.destroy(device, &mut self.allocator);
+        self.bindings.destroy(device);
         self.resources.destroy(device, &mut self.allocator);
+        self.allocator.destroy_image(device, &self.shadow_map);
+        self.allocator.destroy_buffer(device, &self.frame_buf);
         self.staging.destroy(device, &mut self.allocator);
         self.allocator.destroy_buffer(device, &self.batcher.ring);
         match &mut self.output {

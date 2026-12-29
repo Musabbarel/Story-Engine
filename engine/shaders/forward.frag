@@ -1,22 +1,233 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "textures.glsl"
+#include "sky.glsl"
 
-layout(set = 0, binding = 0) uniform sampler2DArray u_albedo;
+layout(set = 0, binding = 4) uniform sampler2DArray u_lightmap;
+layout(set = 0, binding = 5) uniform sampler2DArray u_lightmap_direction;
+layout(set = 0, binding = 6) uniform sampler2DShadow u_shadow;
+layout(set = 0, binding = 7) uniform samplerCube u_reflection;
 
-layout(location = 0) in vec3 v_normal;
-layout(location = 1) in vec2 v_uv;
-layout(location = 2) flat in vec3 v_tint;
-layout(location = 3) flat in uvec2 v_layer_flags;
+layout(location = 0) in vec3 v_world;
+layout(location = 1) in vec3 v_normal;
+layout(location = 2) in vec3 v_uv;
+layout(location = 3) in vec2 v_uv2;
+layout(location = 4) flat in uint v_instance;
+layout(location = 5) in vec3 v_haze;
 
 layout(location = 0) out vec4 out_color;
 
-const uint FLAG_UNLIT = 1u;
+#define INST instances[v_instance]
+#define MAT materials[INST.material]
+
+#ifdef CUSTOM_MATERIAL
+struct MaterialIn {
+    vec2 uv;
+    vec3 world_pos;
+    vec3 normal;       // world space, unit length
+    float time;        // seconds
+    float params[8];
+};
+struct MaterialOut {
+    vec3 base_color;   // linear
+    vec3 emissive;     // linear, added after lighting
+    float alpha;       // below the material's alpha cutoff = hole
+    vec3 normal;       // world space
+};
+vec4 tex(int index, vec2 uv) {
+    return sample_layer(MAT.tex[index], uv);
+}
+#include "custom_material.glsl"
+#endif
+
+// Tangent frame from screen derivatives (Schueler): vertices carry no tangents.
+vec3 bend_normal(vec3 n, vec3 map, vec2 uv) {
+    vec3 dx = dFdx(v_world), dy = dFdy(v_world);
+    vec2 ux = dFdx(uv), uy = dFdy(uv);
+    // Which way the triangle and the y axis of the screen turn decides the sign.
+    float turn = dot(dx, cross(dy, n)) < 0.0 ? -1.0 : 1.0;
+    vec3 px = cross(n, dx) * turn, py = cross(dy, n) * turn;
+    vec3 t = py * ux.x + px * uy.x;
+    vec3 b = py * ux.y + px * uy.y;
+    float len2 = max(dot(t, t), dot(b, b));
+    if (len2 <= 0.0) {
+        return n;
+    }
+    // In texture space y points down, in normal maps up.
+    return normalize((t * map.x - b * map.y) * inversesqrt(len2) + n * map.z);
+}
+
+vec3 baked_light(vec3 n, vec3 face_n) {
+    uint baked = INST.baked;
+    if (baked == 0u) {
+        return mix(frame.ambient_ground.rgb, frame.ambient_sky.rgb, 0.5 * n.y + 0.5);
+    }
+    if (baked == 1u) {
+        vec3 n2 = n * n;
+        return n2.x * rgb9e5(INST.probe[n.x < 0.0 ? 1 : 0]) + n2.y * rgb9e5(INST.probe[n.y < 0.0 ? 3 : 2])
+             + n2.z * rgb9e5(INST.probe[n.z < 0.0 ? 5 : 4]);
+    }
+    vec2 uv = v_uv2 * unpackUnorm2x16(INST.probe[0]) + unpackUnorm2x16(INST.probe[1]);
+    vec3 sum = vec3(0.0);
+    for (uint i = 0u; i < 2u; i++) {
+        if (frame.lightmap_intensity[i] <= 0.0) {
+            continue;
+        }
+        vec3 at = vec3(uv, float(baked - 2u + i * frame.lightmap_pages));
+        vec3 light = textureLod(u_lightmap, at, 0.0).rgb * frame.lightmap_intensity[i];
+        if ((frame.flags & S_LIGHTMAP_DIRECTION) != 0u && feature(MAT.flags, F_NORMAL_MAP)) {
+            // Re-aim the baked light at the bumped normal. The factor is 1 where the map is flat.
+            vec4 d = textureLod(u_lightmap_direction, at, 0.0);
+            vec3 dir = d.xyz * 2.0 - 1.0;
+            light *= mix(1.0, max(dot(n, dir), 0.0) / max(dot(face_n, dir), 0.25), d.a);
+        }
+        sum += light;
+    }
+    return sum;
+}
+
+float shadow(vec3 face_n) {
+    if (frame.shadow_strength <= 0.0) {
+        return 1.0;
+    }
+    vec4 p = frame.shadow_view_proj * vec4(v_world + face_n * frame.shadow_offset, 1.0);
+    vec3 at = vec3(p.xy / p.w * 0.5 + 0.5, p.z / p.w);
+    if (p.w <= 0.0 || any(lessThan(at, vec3(0.0))) || any(greaterThan(at, vec3(1.0)))) {
+        return 1.0;
+    }
+    return mix(1.0, textureLod(u_shadow, at, 0.0), frame.shadow_strength);
+}
+
+struct Lit {
+    vec3 diffuse;
+    vec3 specular;
+};
+
+void add_light(inout Lit lit, vec3 n, vec3 v, vec3 l, vec3 color, bool glossy, vec3 f0, float rough) {
+    float nl = dot(n, l);
+    if (nl <= 0.0) {
+        return;
+    }
+    lit.diffuse += color * nl;
+    if (glossy) {
+        // GGX with a cheap visibility and Fresnel term.
+        vec3 h = normalize(l + v);
+        float nh = max(dot(n, h), 0.0), lh = max(dot(l, h), 0.1);
+        float a2 = max(rough * rough * rough * rough, 1e-3);
+        float d = nh * nh * (a2 - 1.0) + 1.0;
+        lit.specular += color * nl * f0 * min(a2 / (4.0 * d * d * lh * lh * (rough + 0.5)), 16.0);
+    }
+}
 
 void main() {
-    vec3 color = texture(u_albedo, vec3(v_uv, float(v_layer_flags.x))).rgb * v_tint;
-    if ((v_layer_flags.y & FLAG_UNLIT) == 0u) {
-        // Fixed shade so geometry reads before lighting exists. F4 replaces this block with lightmap + lights.
-        vec3 n = normalize(v_normal);
-        color *= mix(0.28, 0.85, 0.5 * n.y + 0.5) + 0.35 * max(dot(n, vec3(0.408, 0.816, 0.408)), 0.0);
+    uint flags = MAT.flags;
+    vec3 face_n = normalize(gl_FrontFacing ? v_normal : -v_normal);
+    vec3 n = face_n;
+    vec2 uv = v_uv.xy / v_uv.z;
+    vec3 base, emissive;
+    float alpha;
+
+#ifdef CUSTOM_MATERIAL
+    MaterialIn mi = MaterialIn(uv, v_world, face_n, frame.time, MAT.params);
+    MaterialOut mo = MaterialOut(vec3(1.0), vec3(0.0), 1.0, face_n);
+    material(mi, mo);
+    base = mo.base_color * MAT.base_color;
+    emissive = mo.emissive + MAT.emissive;
+    alpha = mo.alpha;
+    n = normalize(mo.normal);
+#else
+    vec4 texel;
+    vec2 bump = vec2(0.0);
+    bool bumped = feature(flags, F_NORMAL_MAP);
+    if (feature(flags, F_FLOW)) {
+        // Two copies of the texture scroll along the flow; each fades out before it jumps back.
+        vec2 flow = (sample_layer(MAT.tex[3], uv).xy * 2.0 - 1.0) * MAT.flow_strength;
+        float t = frame.time * MAT.flow_speed;
+        vec2 uv0 = uv - flow * fract(t), uv1 = uv - flow * fract(t + 0.5) + 0.5;
+        float blend = abs(fract(t) * 2.0 - 1.0);
+        texel = mix(sample_layer(MAT.tex[0], uv0), sample_layer(MAT.tex[0], uv1), blend);
+        if (bumped) {
+            bump = mix(sample_layer(MAT.tex[2], uv0).xy, sample_layer(MAT.tex[2], uv1).xy, blend) * 2.0 - 1.0;
+        }
+    } else {
+        texel = sample_layer(MAT.tex[0], uv);
+        if (bumped) {
+            bump = sample_layer(MAT.tex[2], uv).xy * 2.0 - 1.0;
+        }
     }
-    out_color = vec4(color, 1.0);
+    if (bumped) {
+        // Z is rebuilt, because BC5 stores only X and Y.
+        float z = sqrt(max(1.0 - dot(bump, bump), 0.0));
+        n = bend_normal(face_n, vec3(bump * MAT.normal_scale, z), uv);
+    }
+    base = texel.rgb * MAT.base_color;
+    alpha = texel.a;
+    emissive = MAT.emissive;
+    if (feature(flags, F_EMISSIVE_TEX)) {
+        emissive *= sample_layer(MAT.tex[1], uv).rgb;
+    }
+#endif
+    if (feature(flags, F_ALPHA_TEST) && alpha < MAT.alpha_cutoff) {
+        discard;
+    }
+
+    vec3 color = base;
+    if (!feature(flags, F_UNLIT)) {
+        bool glossy = feature(flags, F_REFLECTIVE);
+        vec3 v = vec3(0.0), f0 = vec3(0.0);
+        float rough = 1.0;
+        if (glossy) {
+            v = normalize(frame.eye - v_world);
+            f0 = mix(vec3(0.04), base, MAT.metallic);
+            rough = MAT.roughness;
+            base *= 1.0 - MAT.metallic;
+        }
+        Lit lit = Lit(baked_light(n, face_n), vec3(0.0));
+
+        if (frame.sun_color != vec3(0.0)) {
+            vec3 sun = frame.sun_color * (frame.shadow_light == -1 ? shadow(face_n) : 1.0);
+            add_light(lit, n, v, frame.sun_direction, sun, glossy, f0, rough);
+        }
+        uint weights = INST.light_weight;
+        for (int i = 0; weights != 0u && i < 4; i++, weights >>= 8) {
+            uint weight = weights & 0xFFu;
+            if (weight == 0u) {
+                continue;
+            }
+            int index = int((INST.light_index >> (8 * i)) & 0xFFu);
+            vec3 to = frame.lights[index].position - v_world;
+            float d2 = dot(to, to);
+            float x = d2 * frame.lights[index].inv_range2;
+            if (x >= 1.0) {
+                continue;
+            }
+            vec3 l = to * inversesqrt(max(d2, 1e-6));
+            // Inverse square, limited near the light, and pulled smoothly to 0 at the range.
+            float fade = 1.0 - x * x;
+            float power = fade * fade / (d2 + 0.05);
+            float cone = clamp(dot(-l, frame.lights[index].direction) * frame.lights[index].spot_scale
+                               + frame.lights[index].spot_offset, 0.0, 1.0);
+            power *= cone * cone * float(weight) / 255.0;
+            if (power <= 0.0) {
+                continue;
+            }
+            if (index == frame.shadow_light) {
+                power *= shadow(face_n);
+            }
+            add_light(lit, n, v, l, frame.lights[index].color * power, glossy, f0, rough);
+        }
+        color = base * lit.diffuse + lit.specular;
+
+        if (glossy && (frame.flags & S_REFLECTION) != 0u) {
+            // Environment BRDF fit by Karis.
+            vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+            float nv = clamp(dot(n, v), 0.0, 1.0);
+            float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+            vec2 ab = vec2(-1.04, 1.04) * a + r.zw;
+            vec3 mirror = textureLod(u_reflection, reflect(-v, n), rough * frame.reflection_max_lod).rgb;
+            color += mirror * (f0 * ab.x + ab.y);
+        }
+    }
+    out_color = vec4(apply_fog(color + emissive, v_world, v_haze), 1.0);
 }

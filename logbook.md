@@ -217,3 +217,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; lisans kararı)
 - Yapılan iş: F6d silah ve hasar temiz kopyada GEÇTİ (176 motor testi). F6e NPC Sonnet-2'ye verildi. Kullanıcının lisans kuralları plana yazıldı, metin doğrulaması Haiku'ya verildi.
+
+## 2026-12-29 18:46
+- Ajan: araştırma alt ajanı (Haiku)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: MPL, LGPL, CPAL, GPL, EUPL, MS-RL metinlerini ve diğer motorların kurallarını doğruladı.
+
+## 2026-12-29 18:46
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; isim ve logo sonraya)
+- Yapılan iş: F2c malzeme ve ışığı temiz kopyada test etti, GEÇTİ; gece sokağını kullanıcının ekranında açtı. İsim, logo ve lisans taslağı ertelendi. F2d Opus-1'e verildi.

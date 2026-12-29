@@ -1,4 +1,4 @@
-//! Internal targets, upscale rectangle, and recording of the two passes: forward, then post.
+//! Render targets, upscale rectangle, and recording of the passes: shadow, forward, post.
 
 use ash::{Device, vk};
 
@@ -6,11 +6,11 @@ use crate::core::error::{AngineError, VkCtx};
 use crate::render::PostSettings;
 use crate::render::alloc::{GpuAllocator, GpuImage, ImageDesc, as_bytes};
 use crate::render::context::VkContext;
-use crate::render::pipeline::{ForwardPush, PipelineId, Pipelines, PostPush};
+use crate::render::light::Environment;
+use crate::render::material::FORWARD_VARIANTS;
+use crate::render::pipeline::{Pipelines, PostPush};
 use crate::render::resource::ResourceStore;
-use crate::render::submit::{Batcher, Camera};
-
-const CLEAR_COLOR: [f32; 4] = [0.012, 0.018, 0.032, 1.0];
+use crate::render::submit::{Batch, Batcher};
 
 /// Where the internal image lands in the output, in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,10 +78,13 @@ pub(crate) fn image_barrier(
 pub(crate) struct InternalTargets {
     pub color: GpuImage,
     pub depth: GpuImage,
+    /// After tone, dither and color reduction.
+    pub toned: GpuImage,
     sampler: vk::Sampler,
     pub set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
-    set: vk::DescriptorSet,
+    /// Reads `color`, and reads `toned`.
+    sets: [vk::DescriptorSet; 2],
 }
 
 impl InternalTargets {
@@ -117,6 +120,16 @@ impl InternalTargets {
             },
         )?;
 
+        let toned = allocator.create_image(
+            device,
+            &ImageDesc::target(
+                "toned",
+                extent,
+                vk::Format::R8G8B8A8_UNORM,
+                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+            ),
+        )?;
+
         // The shader uses texelFetch; the sampler only completes the descriptor.
         // SAFETY: valid device and create info.
         let sampler =
@@ -131,22 +144,35 @@ impl InternalTargets {
         // SAFETY: valid device and bindings.
         let set_layout =
             unsafe { device.create_descriptor_set_layout(&layout_ci, None) }.ctx("vkCreateDescriptorSetLayout")?;
-        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 1 }];
-        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes);
+        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 2 }];
+        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(2).pool_sizes(&sizes);
         // SAFETY: valid device and pool sizes.
         let pool = unsafe { device.create_descriptor_pool(&pool_ci, None) }.ctx("vkCreateDescriptorPool")?;
-        let layouts = [set_layout];
+        let layouts = [set_layout; 2];
         let set_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts);
-        // SAFETY: `pool` holds exactly this one set.
-        let set = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?[0];
-        write_texture(device, set, sampler, color.view);
-        Ok(Self { color, depth, sampler, set_layout, pool, set })
+        // SAFETY: `pool` holds exactly these two sets.
+        let sets = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?;
+        for (&set, image) in sets.iter().zip([&color, &toned]) {
+            let info = [vk::DescriptorImageInfo::default()
+                .sampler(sampler)
+                .image_view(image.view)
+                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+            let write = [vk::WriteDescriptorSet::default()
+                .dst_set(set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                .image_info(&info)];
+            // SAFETY: the set is new and all handles are live.
+            unsafe { device.update_descriptor_sets(&write, &[]) };
+        }
+        Ok(Self { color, depth, toned, sampler, set_layout, pool, sets: [sets[0], sets[1]] })
     }
 
     /// The device must be idle.
     pub fn destroy(&self, device: &Device, allocator: &mut GpuAllocator) {
         allocator.destroy_image(device, &self.color);
         allocator.destroy_image(device, &self.depth);
+        allocator.destroy_image(device, &self.toned);
         // SAFETY: device is idle and these handles are not used again.
         unsafe {
             device.destroy_descriptor_pool(self.pool, None);
@@ -156,23 +182,35 @@ impl InternalTargets {
     }
 }
 
-/// Points binding 0 of `set` at `view`. The set must not be in use by the GPU.
-pub(crate) fn write_texture(device: &Device, set: vk::DescriptorSet, sampler: vk::Sampler, view: vk::ImageView) {
-    let info = [vk::DescriptorImageInfo::default()
-        .sampler(sampler)
-        .image_view(view)
-        .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-    let write = [vk::WriteDescriptorSet::default()
-        .dst_set(set)
-        .dst_binding(0)
-        .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-        .image_info(&info)];
-    // SAFETY: all handles are live and the caller guarantees the set is idle.
-    unsafe { device.update_descriptor_sets(&write, &[]) };
+/// Square depth image, readable by shaders between frames.
+pub(crate) fn shadow_map(ctx: &VkContext, allocator: &mut GpuAllocator, size: u32) -> Result<GpuImage, AngineError> {
+    let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
+    let extent = vk::Extent2D { width: size, height: size };
+    let desc = ImageDesc {
+        aspect: vk::ImageAspectFlags::DEPTH,
+        ..ImageDesc::target("shadow map", extent, vk::Format::D32_SFLOAT, usage)
+    };
+    let image = allocator.create_image(&ctx.device, &desc)?;
+    // Frames without a shadow never touch the image, but the descriptor still names this layout.
+    let to_read = [image_barrier(
+        image.raw,
+        DEPTH_RANGE,
+        (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
+        FRAGMENT_READ,
+        vk::ImageLayout::UNDEFINED,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    )];
+    // SAFETY: the image is new and unused.
+    ctx.submit_oneshot(|d, cmd| unsafe {
+        d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
+    })?;
+    Ok(image)
 }
 
-/// Timestamps: frame start, forward done, post done.
-pub(crate) const QUERIES_PER_FRAME: u32 = 3;
+/// Timestamps of a frame: start, shadow, engine materials, one per custom shader, sky and blobs, post.
+pub(crate) const fn queries_per_frame(custom_shaders: usize) -> u32 {
+    5 + custom_shaders as u32
+}
 
 pub(crate) struct FrameRecord<'a> {
     pub slot: usize,
@@ -184,8 +222,10 @@ pub(crate) struct FrameRecord<'a> {
     pub output_extent: vk::Extent2D,
     /// Layout the output is left in: present source or transfer source.
     pub output_final: vk::ImageLayout,
-    pub camera: &'a Camera,
+    pub scene_set: vk::DescriptorSet,
+    pub env: &'a Environment,
     pub post: &'a PostSettings,
+    pub shadow_map: &'a GpuImage,
     pub internal: &'a InternalTargets,
     pub pipelines: &'a Pipelines,
     pub resources: &'a ResourceStore,
@@ -195,73 +235,67 @@ pub(crate) struct FrameRecord<'a> {
 pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), AngineError> {
     let cmd = r.cmd;
     let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-    let first_query = r.slot as u32 * QUERIES_PER_FRAME;
-    let stamp = |i: u32, stage: vk::PipelineStageFlags2| {
+    let custom_shaders = r.pipelines.forward.len() - FORWARD_VARIANTS.len();
+    let count = queries_per_frame(custom_shaders);
+    let first_query = r.slot as u32 * count;
+    let stamp = |i: usize, stage: vk::PipelineStageFlags2| {
         if r.queries != vk::QueryPool::null() {
             // SAFETY: `cmd` is recording and the query was reset at the start of this command buffer.
-            unsafe { device.cmd_write_timestamp2(cmd, stage, r.queries, first_query + i) };
+            unsafe { device.cmd_write_timestamp2(cmd, stage, r.queries, first_query + i as u32) };
         }
     };
-    // SAFETY: the fence of this slot was waited on, so `cmd` and its queries are idle.
+    // SAFETY: the fence of this slot was waited on, so `cmd`, its queries and its set are idle.
     unsafe {
         device.begin_command_buffer(cmd, &begin).ctx("vkBeginCommandBuffer")?;
         if r.queries != vk::QueryPool::null() {
-            device.cmd_reset_query_pool(cmd, r.queries, first_query, QUERIES_PER_FRAME);
+            device.cmd_reset_query_pool(cmd, r.queries, first_query, count);
         }
+        let (point, layout) = (vk::PipelineBindPoint::GRAPHICS, r.pipelines.scene_layout);
+        device.cmd_bind_descriptor_sets(cmd, point, layout, 0, &[r.scene_set], &[]);
+        device.cmd_bind_vertex_buffers(cmd, 0, &[r.resources.vertex_buf.raw], &[0]);
+        device.cmd_bind_index_buffer(cmd, r.resources.index_buf.raw, 0, vk::IndexType::UINT32);
     }
     stamp(0, vk::PipelineStageFlags2::TOP_OF_PIPE);
-    record_forward(device, r);
-    stamp(1, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
+    if !r.batcher.shadow().is_empty() {
+        record_shadow(device, r);
+    }
+    stamp(1, vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS);
+    record_forward(device, r, |i| stamp(2 + i, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
     record_post(device, r);
-    stamp(2, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
+    stamp(count as usize - 1, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
     // SAFETY: `cmd` is recording and no render pass is open.
     unsafe { device.end_command_buffer(cmd) }.ctx("vkEndCommandBuffer")
 }
 
+const DEPTH_RANGE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
+    aspect_mask: vk::ImageAspectFlags::DEPTH,
+    base_mip_level: 0,
+    level_count: 1,
+    base_array_layer: 0,
+    layer_count: 1,
+};
+const FRAGMENT_READ: Sync = (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_SAMPLED_READ);
 const COLOR_WRITE: Sync = (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
+const DEPTH_WRITE: Sync = (
+    vk::PipelineStageFlags2::from_raw(
+        vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS.as_raw() | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS.as_raw(),
+    ),
+    vk::AccessFlags2::from_raw(
+        vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.as_raw()
+            | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw(),
+    ),
+);
 
-/// 3D scene at internal resolution.
-fn record_forward(device: &Device, r: &FrameRecord<'_>) {
-    let (cmd, extent) = (r.cmd, r.internal.color.extent);
-    let depth_tests = vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
-    let depth_write = vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
-    let barriers = [
-        // Waits for the previous frame's post pass to finish reading.
-        image_barrier(
-            r.internal.color.raw,
-            color_range(1, 1),
-            (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE),
-            COLOR_WRITE,
-            vk::ImageLayout::UNDEFINED,
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-        ),
-        image_barrier(
-            r.internal.depth.raw,
-            vk::ImageSubresourceRange { aspect_mask: vk::ImageAspectFlags::DEPTH, ..color_range(1, 1) },
-            (depth_tests, depth_write),
-            (depth_tests, depth_write | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ),
-            vk::ImageLayout::UNDEFINED,
-            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
-        ),
-    ];
-    let color = [vk::RenderingAttachmentInfo::default()
-        .image_view(r.internal.color.view)
-        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-        .load_op(vk::AttachmentLoadOp::CLEAR)
-        .store_op(vk::AttachmentStoreOp::STORE)
-        .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: CLEAR_COLOR } })];
-    let depth = vk::RenderingAttachmentInfo::default()
-        .image_view(r.internal.depth.view)
+fn depth_attachment(view: vk::ImageView, store: vk::AttachmentStoreOp) -> vk::RenderingAttachmentInfo<'static> {
+    vk::RenderingAttachmentInfo::default()
+        .image_view(view)
         .image_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
         .load_op(vk::AttachmentLoadOp::CLEAR)
-        .store_op(vk::AttachmentStoreOp::DONT_CARE)
-        .clear_value(vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 } });
-    let area = vk::Rect2D { offset: vk::Offset2D::default(), extent };
-    let rendering = vk::RenderingInfo::default()
-        .render_area(area)
-        .layer_count(1)
-        .color_attachments(&color)
-        .depth_attachment(&depth);
+        .store_op(store)
+        .clear_value(vk::ClearValue { depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 } })
+}
+
+fn set_area(device: &Device, cmd: vk::CommandBuffer, extent: vk::Extent2D) {
     let viewport = [vk::Viewport {
         x: 0.0,
         y: 0.0,
@@ -270,27 +304,36 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>) {
         min_depth: 0.0,
         max_depth: 1.0,
     }];
-    let push = ForwardPush { view_proj: r.camera.view_proj.to_cols_array() };
-    // SAFETY: `cmd` is recording outside a render pass; every handle outlives the frame; draw ranges come
-    // from live meshes and the instance ranges were written by the batcher for this slot.
+    // SAFETY: `cmd` is recording.
     unsafe {
-        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
-        device.cmd_begin_rendering(cmd, &rendering);
-        device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, r.pipelines.get(PipelineId::Forward));
         device.cmd_set_viewport(cmd, 0, &viewport);
-        device.cmd_set_scissor(cmd, 0, &[area]);
-        let layout = r.pipelines.forward_layout;
-        device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::VERTEX, 0, as_bytes(&[push]));
-        let buffers = [r.resources.vertex_buf.raw, r.batcher.ring.raw];
-        device.cmd_bind_vertex_buffers(cmd, 0, &buffers, &[0, r.batcher.slot_offset(r.slot)]);
-        device.cmd_bind_index_buffer(cmd, r.resources.index_buf.raw, 0, vk::IndexType::UINT32);
-        let mut bound = vk::DescriptorSet::null();
-        for b in r.batcher.batches() {
-            if b.texture_set != bound {
-                bound = b.texture_set;
-                let point = vk::PipelineBindPoint::GRAPHICS;
-                device.cmd_bind_descriptor_sets(cmd, point, layout, 0, &[bound], &[]);
+        device.cmd_set_scissor(cmd, 0, &[vk::Rect2D { offset: vk::Offset2D::default(), extent }]);
+    }
+}
+
+fn bind(device: &Device, cmd: vk::CommandBuffer, pipeline: vk::Pipeline) {
+    // SAFETY: `cmd` is recording and the pipeline is live.
+    unsafe { device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline) };
+}
+
+/// Draws batches of one pipeline. `cull` = whether the pass cares about facing at all.
+fn draw_batches(device: &Device, cmd: vk::CommandBuffer, batches: &[Batch], cull: bool) {
+    let mut state = None;
+    for b in batches {
+        if state != Some((b.double_sided, b.mirrored)) {
+            state = Some((b.double_sided, b.mirrored));
+            let sides = if cull && !b.double_sided { vk::CullModeFlags::BACK } else { vk::CullModeFlags::NONE };
+            // Mirroring turns counter-clockwise triangles clockwise.
+            let front = if b.mirrored { vk::FrontFace::CLOCKWISE } else { vk::FrontFace::COUNTER_CLOCKWISE };
+            // SAFETY: `cmd` is recording.
+            unsafe {
+                device.cmd_set_cull_mode(cmd, sides);
+                device.cmd_set_front_face(cmd, front);
             }
+        }
+        // SAFETY: a render pass with a matching pipeline is open; ranges come from live meshes, and the
+        // batcher wrote these instances for this slot.
+        unsafe {
             device.cmd_draw_indexed(
                 cmd,
                 b.index_count,
@@ -300,51 +343,150 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>) {
                 b.first_instance,
             );
         }
-        device.cmd_end_rendering(cmd);
     }
 }
 
-/// Fullscreen tone, dither, quantize and nearest upscale into the output.
-fn record_post(device: &Device, r: &FrameRecord<'_>) {
-    let (cmd, out) = (r.cmd, r.output_extent);
-    let internal = r.internal.color.extent;
-    let rect = upscale_rect((internal.width, internal.height), (out.width, out.height));
-    let to_read = [
+/// Splits off the leading batches of pipeline `p`. Batches are sorted by pipeline.
+fn take_pipeline<'a>(batches: &mut &'a [Batch], p: usize) -> &'a [Batch] {
+    let (now, rest) = batches.split_at(batches.partition_point(|b| b.pipeline as usize <= p));
+    *batches = rest;
+    now
+}
+
+/// Depth of the shadow casters, seen from the light.
+fn record_shadow(device: &Device, r: &FrameRecord<'_>) {
+    let (cmd, map) = (r.cmd, r.shadow_map);
+    let to_write = [image_barrier(
+        map.raw,
+        DEPTH_RANGE,
+        (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE),
+        DEPTH_WRITE,
+        vk::ImageLayout::UNDEFINED,
+        vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+    )];
+    let to_read = [image_barrier(
+        map.raw,
+        DEPTH_RANGE,
+        DEPTH_WRITE,
+        FRAGMENT_READ,
+        vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    )];
+    let depth = depth_attachment(map.view, vk::AttachmentStoreOp::STORE);
+    let rendering = vk::RenderingInfo::default()
+        .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent: map.extent })
+        .layer_count(1)
+        .depth_attachment(&depth);
+    // SAFETY: `cmd` is recording outside a render pass and the image outlives the frame.
+    unsafe {
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_write));
+        device.cmd_begin_rendering(cmd, &rendering);
+    }
+    set_area(device, cmd, map.extent);
+    let mut batches = r.batcher.shadow();
+    for (p, &pipeline) in r.pipelines.shadow.iter().enumerate() {
+        let now = take_pipeline(&mut batches, p);
+        if !now.is_empty() {
+            bind(device, cmd, pipeline);
+            draw_batches(device, cmd, now, false);
+        }
+    }
+    // SAFETY: the render pass opened above is still open.
+    unsafe {
+        device.cmd_end_rendering(cmd);
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
+    }
+}
+
+/// 3D scene at internal resolution. Calls `done(i)` after the engine materials (0), after each custom
+/// shader (1..), and after sky and blobs.
+fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
+    let (cmd, extent) = (r.cmd, r.internal.color.extent);
+    // Blob shadows read the color they darken.
+    let color_use = (COLOR_WRITE.0, COLOR_WRITE.1 | vk::AccessFlags2::COLOR_ATTACHMENT_READ);
+    let barriers = [
+        // Waits for the previous frame's post pass to finish reading.
         image_barrier(
             r.internal.color.raw,
             color_range(1, 1),
-            COLOR_WRITE,
-            (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_SAMPLED_READ),
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        ),
-        // COLOR_ATTACHMENT_OUTPUT chains with the acquire semaphore, COPY with a previous screenshot.
-        image_barrier(
-            r.output_image,
-            color_range(1, 1),
-            (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::COPY, vk::AccessFlags2::NONE),
-            COLOR_WRITE,
+            (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE),
+            color_use,
             vk::ImageLayout::UNDEFINED,
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
         ),
+        image_barrier(
+            r.internal.depth.raw,
+            DEPTH_RANGE,
+            DEPTH_WRITE,
+            DEPTH_WRITE,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+        ),
     ];
-    let output_dst = if r.output_final == vk::ImageLayout::TRANSFER_SRC_OPTIMAL {
-        (vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ)
-    } else {
-        // The present semaphore does the rest.
-        (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE)
-    };
-    let to_final = [image_barrier(
-        r.output_image,
-        color_range(1, 1),
-        COLOR_WRITE,
-        output_dst,
-        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-        r.output_final,
-    )];
+    let clear = vk::ClearColorValue { float32: r.env.background.extend(1.0).to_array() };
+    let color = [vk::RenderingAttachmentInfo::default()
+        .image_view(r.internal.color.view)
+        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+        .load_op(vk::AttachmentLoadOp::CLEAR)
+        .store_op(vk::AttachmentStoreOp::STORE)
+        .clear_value(vk::ClearValue { color: clear })];
+    let depth = depth_attachment(r.internal.depth.view, vk::AttachmentStoreOp::DONT_CARE);
+    let rendering = vk::RenderingInfo::default()
+        .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent })
+        .layer_count(1)
+        .color_attachments(&color)
+        .depth_attachment(&depth);
+    // SAFETY: `cmd` is recording outside a render pass and the images outlive the frame.
+    unsafe {
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
+        device.cmd_begin_rendering(cmd, &rendering);
+    }
+    set_area(device, cmd, extent);
+    let mut batches = r.batcher.forward();
+    let engine_pipelines = FORWARD_VARIANTS.len();
+    for (p, &pipeline) in r.pipelines.forward.iter().enumerate() {
+        let now = take_pipeline(&mut batches, p);
+        if !now.is_empty() {
+            if FORWARD_VARIANTS.get(p).is_some_and(|v| v.depth_first) {
+                bind(device, cmd, r.pipelines.alpha_depth);
+                draw_batches(device, cmd, now, true);
+            }
+            bind(device, cmd, pipeline);
+            draw_batches(device, cmd, now, true);
+        }
+        if p + 1 >= engine_pipelines {
+            done(p + 1 - engine_pipelines);
+        }
+    }
+    if r.env.sky.is_some() {
+        bind(device, cmd, r.pipelines.sky);
+        // SAFETY: a render pass with a matching pipeline is open; the shader makes its own vertices.
+        unsafe { device.cmd_draw(cmd, 3, 1, 0, 0) };
+    }
+    let (first, count) = r.batcher.blobs;
+    if count > 0 {
+        bind(device, cmd, r.pipelines.blob);
+        // SAFETY: as above, and the batcher wrote these instances for this slot.
+        unsafe { device.cmd_draw(cmd, 6, count, 0, first) };
+    }
+    // SAFETY: the render pass opened above is still open.
+    unsafe { device.cmd_end_rendering(cmd) };
+    done(r.pipelines.forward.len() - engine_pipelines + 1);
+}
+
+/// Fullscreen triangle into `target`, reading one image.
+fn draw_fullscreen(
+    device: &Device,
+    r: &FrameRecord<'_>,
+    pipeline: vk::Pipeline,
+    set: vk::DescriptorSet,
+    target: (vk::ImageView, vk::Extent2D),
+    rect: UpscaleRect,
+) {
+    let (cmd, out) = (r.cmd, target.1);
     // Clearing gives the black letterbox bars.
     let color = [vk::RenderingAttachmentInfo::default()
-        .image_view(r.output_view)
+        .image_view(target.0)
         .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
         .load_op(vk::AttachmentLoadOp::CLEAR)
         .store_op(vk::AttachmentStoreOp::STORE)
@@ -370,21 +512,70 @@ fn record_post(device: &Device, r: &FrameRecord<'_>) {
         color_steps: (r.post.color_levels.max(2) - 1) as f32,
         dither: r.post.dither,
     };
-    // SAFETY: `cmd` is recording outside a render pass and every handle outlives the frame.
+    let layout = r.pipelines.post_layout;
+    bind(device, cmd, pipeline);
+    // SAFETY: `cmd` is recording outside a render pass, every handle outlives the frame, and `PostPush` has
+    // no padding.
     unsafe {
-        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
         device.cmd_begin_rendering(cmd, &rendering);
-        let point = vk::PipelineBindPoint::GRAPHICS;
-        device.cmd_bind_pipeline(cmd, point, r.pipelines.get(PipelineId::Post));
         device.cmd_set_viewport(cmd, 0, &viewport);
         device.cmd_set_scissor(cmd, 0, &scissor);
-        let layout = r.pipelines.post_layout;
-        device.cmd_bind_descriptor_sets(cmd, point, layout, 0, &[r.internal.set], &[]);
+        device.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, layout, 0, &[set], &[]);
         device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::FRAGMENT, 0, as_bytes(&[push]));
         device.cmd_draw(cmd, 3, 1, 0, 0);
         device.cmd_end_rendering(cmd);
-        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_final));
     }
+}
+
+/// Tone, dither and color reduction at internal resolution, then nearest upscale into the output.
+fn record_post(device: &Device, r: &FrameRecord<'_>) {
+    let internal = r.internal.color.extent;
+    let size = (internal.width, internal.height);
+    let barrier = |image, src, dst, old, new| image_barrier(image, color_range(1, 1), src, dst, old, new);
+    let pipeline_barrier = |barriers: &[vk::ImageMemoryBarrier2<'_>]| {
+        // SAFETY: `cmd` is recording outside a render pass and the images outlive the frame.
+        unsafe {
+            device.cmd_pipeline_barrier2(r.cmd, &vk::DependencyInfo::default().image_memory_barriers(barriers));
+        }
+    };
+    let (undefined, target, readable) = (
+        vk::ImageLayout::UNDEFINED,
+        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    );
+    pipeline_barrier(&[
+        barrier(r.internal.color.raw, COLOR_WRITE, FRAGMENT_READ, target, readable),
+        // Waits for the previous frame's upscale to finish reading.
+        barrier(
+            r.internal.toned.raw,
+            (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE),
+            COLOR_WRITE,
+            undefined,
+            target,
+        ),
+    ]);
+    let whole = upscale_rect(size, size);
+    draw_fullscreen(device, r, r.pipelines.tone, r.internal.sets[0], (r.internal.toned.view, internal), whole);
+    pipeline_barrier(&[
+        barrier(r.internal.toned.raw, COLOR_WRITE, FRAGMENT_READ, target, readable),
+        // COLOR_ATTACHMENT_OUTPUT chains with the acquire semaphore, COPY with a previous screenshot.
+        barrier(
+            r.output_image,
+            (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::COPY, vk::AccessFlags2::NONE),
+            COLOR_WRITE,
+            undefined,
+            target,
+        ),
+    ]);
+    let rect = upscale_rect(size, (r.output_extent.width, r.output_extent.height));
+    draw_fullscreen(device, r, r.pipelines.upscale, r.internal.sets[1], (r.output_view, r.output_extent), rect);
+    let output_dst = if r.output_final == vk::ImageLayout::TRANSFER_SRC_OPTIMAL {
+        (vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ)
+    } else {
+        // The present semaphore does the rest.
+        (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE)
+    };
+    pipeline_barrier(&[barrier(r.output_image, COLOR_WRITE, output_dst, target, r.output_final)]);
 }
 
 #[cfg(test)]

@@ -201,6 +201,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F2c | Ortalama GPU süresine bakarak ayar yapmak yanılttı | GPU saat hızı yüke göre değişiyor | En kötü %1 kareyi karşılaştır | ortalama 2,0-2,3; %1 kare 4,9 ms | GPU ayarını ortalamayla değil p99 ile yap |
+| F2c | Sis çok pahalıydı | Gökyüzü rengi her pikselde hesaplanıyordu | Köşe başına hesapla | yaklaşık 170 shader komutu eksildi | Yavaş değişen değeri pikselde hesaplama |
+| F2c | Her özelliğe ayrı pipeline gerekir sanıldı | - | Dallanmalı tek shader + önce alpha derinlik geçişi | 4,5 ms'den 3,7 ms'ye, 6 pipeline | Pipeline sayısını ölçmeden artırma |
 | F6d | Hızlı kılıç ince hedeflerin 100'de 36'sını kaçırdı | Düz süpürme, bıçağın dönüşünü görmüyor | Ara açılarda örtüşme testi | kaçan 36'dan 0'a | Dönen nesneyi düz çizgiyle süpürme |
 | F5a | Çarpışma kodu 5200 satıra çıkmıştı | Her şekil çifti için ayrı kod yazılmış | Tek genel dışbükey yöntem, yalnızca ışın-üçgen özel | 5200 satırdan 1676'ya; hız benzer veya daha iyi | Çok özel durum yerine tek genel yöntemi ölçerek dene |
 | F2-F5 | Testlerde sürücü çöktü, motor hatası sanıldı | Temiz kopya ve canlı klasör aynı `CARGO_TARGET_DIR`'i paylaştı, yarım shader karıştı | Her kopyaya ayrı derleme klasörü | ayrı klasörde 60 tekrar hatasız | Çökmede önce derlenen dosyaların aynı kaynaktan geldiğini doğrula |

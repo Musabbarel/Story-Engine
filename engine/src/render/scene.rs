@@ -4,7 +4,8 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 
 use crate::core::error::{self, AngineError};
 use crate::render::{
-    Camera, DrawItem, DrawList, MaterialDesc, MaterialHandle, MeshHandle, Renderer, TextureArrayDesc, Vertex,
+    Camera, DrawItem, DrawList, MaterialDesc, MaterialHandle, MeshHandle, Renderer, Texture, TextureArrayDesc,
+    TextureData, Vertex,
 };
 
 /// Builds a right-handed CCW box centered at the origin with `uv = (0, 0)` at the top-left of each face.
@@ -118,9 +119,8 @@ impl SampleScene {
         let tex_array = renderer.create_texture_array(&TextureArrayDesc {
             width: 64,
             height: 64,
-            layers: 4,
-            rgba8: &tex_bytes,
-            generate_mips: true,
+            data: TextureData::Rgba8 { layers: 4, pixels: &tex_bytes, generate_mips: true },
+            srgb: true,
         })?;
 
         let (unit_v, unit_i) = build_box_mesh(Vec3::splat(0.5), Vec2::ONE);
@@ -132,29 +132,25 @@ impl SampleScene {
         let (dome_v, dome_i) = build_curved_patch_mesh(98);
         let dome_mesh = renderer.create_mesh(&dome_v, &dome_i)?;
 
-        let mat_ground = renderer.create_material(MaterialDesc {
-            texture_array: tex_array,
-            layer: 0,
-            base_color: [0.85, 0.90, 1.0, 1.0],
-            unlit: false,
+        let mat_ground = renderer.create_material(&MaterialDesc {
+            texture: Some(Texture { array: tex_array, layer: 0 }),
+            base_color: [0.85, 0.90, 1.0],
+            ..MaterialDesc::default()
         })?;
-        let mat_facade = renderer.create_material(MaterialDesc {
-            texture_array: tex_array,
-            layer: 1,
-            base_color: [1.0, 1.0, 1.0, 1.0],
-            unlit: false,
+        let mat_facade = renderer.create_material(&MaterialDesc {
+            texture: Some(Texture { array: tex_array, layer: 1 }),
+            base_color: [1.0, 1.0, 1.0],
+            ..MaterialDesc::default()
         })?;
-        let mat_gradient = renderer.create_material(MaterialDesc {
-            texture_array: tex_array,
-            layer: 2,
-            base_color: [1.05, 0.95, 0.85, 1.0],
-            unlit: false,
+        let mat_gradient = renderer.create_material(&MaterialDesc {
+            texture: Some(Texture { array: tex_array, layer: 2 }),
+            base_color: [1.05, 0.95, 0.85],
+            ..MaterialDesc::default()
         })?;
-        let mat_bollard = renderer.create_material(MaterialDesc {
-            texture_array: tex_array,
-            layer: 3,
-            base_color: [1.0, 0.88, 0.72, 1.0],
-            unlit: false,
+        let mat_bollard = renderer.create_material(&MaterialDesc {
+            texture: Some(Texture { array: tex_array, layer: 3 }),
+            base_color: [1.0, 0.88, 0.72],
+            ..MaterialDesc::default()
         })?;
 
         let camera = Camera::perspective(
@@ -170,84 +166,82 @@ impl SampleScene {
         Ok(Self { box_unit, ground_mesh, dome_mesh, mat_ground, mat_facade, mat_gradient, mat_bollard, camera })
     }
 
+    /// Camera of the live view: a circle around the pillar.
+    pub fn orbit(&self, angle: f32, aspect: f32) -> Camera {
+        let eye = Vec3::new(angle.sin() * 9.0, 2.6, -4.5 + angle.cos() * 9.0);
+        Camera::perspective(eye, Vec3::new(0.0, 0.2, -4.5), Vec3::Y, 55f32.to_radians(), aspect, 0.2, 60.0)
+    }
+
     /// Populates `draws` for `frame_index` without allocating.
     pub fn populate(&self, frame_index: u32, draws: &mut DrawList) -> Result<(), AngineError> {
         draws.clear();
 
         // 1. Tiled cobblestone ground plane.
-        draws.push(DrawItem {
-            mesh: self.ground_mesh,
-            material: self.mat_ground,
-            transform: Mat4::from_translation(Vec3::new(0.0, -1.25, -4.5)),
-        })?;
+        draws.push(DrawItem::new(
+            self.ground_mesh,
+            self.mat_ground,
+            Mat4::from_translation(Vec3::new(0.0, -1.25, -4.5)),
+        ))?;
 
         // 2. Far background apartment block (partially occluded by midground & foreground).
-        draws.push(DrawItem {
-            mesh: self.box_unit,
-            material: self.mat_facade,
-            transform: Mat4::from_scale_rotation_translation(
-                Vec3::new(4.8, 4.4, 2.2),
-                Quat::IDENTITY,
-                Vec3::new(0.2, 1.0, -10.5),
-            ),
-        })?;
+        draws.push(DrawItem::new(
+            self.box_unit,
+            self.mat_facade,
+            Mat4::from_scale_rotation_translation(Vec3::new(4.8, 4.4, 2.2), Quat::IDENTITY, Vec3::new(0.2, 1.0, -10.5)),
+        ))?;
 
         // 3. Midground left building with asymmetric facade texture (roof top, lit windows top, cyan sign left, door bottom).
-        draws.push(DrawItem {
-            mesh: self.box_unit,
-            material: self.mat_facade,
-            transform: Mat4::from_scale_rotation_translation(
+        draws.push(DrawItem::new(
+            self.box_unit,
+            self.mat_facade,
+            Mat4::from_scale_rotation_translation(
                 Vec3::new(3.0, 3.2, 2.4),
                 Quat::from_rotation_y(0.24),
                 Vec3::new(-2.1, 0.45, -5.8),
             ),
-        })?;
+        ))?;
 
         // 4. Midground right curved dome/monument showing smooth gradient + 4x4 Bayer dithering.
-        draws.push(DrawItem {
-            mesh: self.dome_mesh,
-            material: self.mat_gradient,
-            transform: Mat4::from_scale_rotation_translation(
+        draws.push(DrawItem::new(
+            self.dome_mesh,
+            self.mat_gradient,
+            Mat4::from_scale_rotation_translation(
                 Vec3::new(1.8, 1.8, 1.8),
                 Quat::from_rotation_y(-0.30),
                 Vec3::new(2.15, 0.45, -5.3),
             ),
-        })?;
+        ))?;
 
         // 5. Foreground pillar closer to camera, overlapping the left facade to verify depth testing.
         let angle = (frame_index as f32) * 0.02;
-        draws.push(DrawItem {
-            mesh: self.box_unit,
-            material: self.mat_gradient,
-            transform: Mat4::from_scale_rotation_translation(
+        draws.push(DrawItem::new(
+            self.box_unit,
+            self.mat_gradient,
+            Mat4::from_scale_rotation_translation(
                 Vec3::new(0.85, 1.9, 0.85),
                 Quat::from_rotation_y(0.35 + angle),
                 Vec3::new(-0.75, -0.20, -2.4),
             ),
-        })?;
+        ))?;
 
         // 6. Six identical `(box_unit, mat_bollard)` street bollards -> automatically instanced into 1 draw call!
         for i in 0..6 {
             let side = if i % 2 == 0 { -1.35 } else { 1.35 };
             let z = -1.2 - (i / 2) as f32 * 2.1;
-            draws.push(DrawItem {
-                mesh: self.box_unit,
-                material: self.mat_bollard,
-                transform: Mat4::from_scale_rotation_translation(
+            draws.push(DrawItem::new(
+                self.box_unit,
+                self.mat_bollard,
+                Mat4::from_scale_rotation_translation(
                     Vec3::new(0.32, 0.65, 0.32),
                     Quat::IDENTITY,
                     Vec3::new(side, -0.82, z),
                 ),
-            })?;
+            ))?;
         }
 
         // 7. Three objects outside the camera frustum (behind / far side) to exercise CPU frustum culling.
         for pos in [Vec3::new(0.0, 0.0, 12.0), Vec3::new(0.0, 0.0, 18.0), Vec3::new(45.0, 0.0, -4.0)] {
-            draws.push(DrawItem {
-                mesh: self.box_unit,
-                material: self.mat_bollard,
-                transform: Mat4::from_translation(pos),
-            })?;
+            draws.push(DrawItem::new(self.box_unit, self.mat_bollard, Mat4::from_translation(pos)))?;
         }
 
         Ok(())
@@ -338,6 +332,13 @@ pub struct StressScene {
 }
 
 impl StressScene {
+    /// Camera of the live view: a circle around the wall of patches.
+    pub fn orbit(angle: f32, aspect: f32) -> Camera {
+        let center = Vec3::new(0.0, 0.0, -11.0);
+        let eye = center + Vec3::new(angle.sin() * 14.0, 2.0, angle.cos() * 14.0);
+        Camera::perspective(eye, center, Vec3::Y, 55f32.to_radians(), aspect, 0.5, 120.0)
+    }
+
     pub fn build(renderer: &mut Renderer, triangles: u32, draw_calls: u32) -> Result<Self, AngineError> {
         if draw_calls == 0 || triangles < draw_calls {
             return Err(AngineError::new(
@@ -355,9 +356,8 @@ impl StressScene {
             tex_handles.push(renderer.create_texture_array(&TextureArrayDesc {
                 width: 32,
                 height: 32,
-                layers: 8,
-                rgba8: &tex_bytes,
-                generate_mips: true,
+                data: TextureData::Rgba8 { layers: 8, pixels: &tex_bytes, generate_mips: true },
+                srgb: true,
             })?);
         }
 
@@ -394,11 +394,12 @@ impl StressScene {
             let tex = tex_handles[(i as usize) % tex_handles.len()];
             let layer = (i / 4) % 8;
             let hue = (i as f32 * 0.618_034).fract();
-            let mat = renderer.create_material(MaterialDesc {
-                texture_array: tex,
-                layer,
-                base_color: [0.55 + 0.45 * hue, 0.60 + 0.35 * (1.0 - hue), 0.75, 1.0],
-                unlit: false,
+            let mat = renderer.create_material(&MaterialDesc {
+                texture: Some(Texture { array: tex, layer }),
+                // For `angine run`, whose camera goes around the back.
+                double_sided: true,
+                base_color: [0.55 + 0.45 * hue, 0.60 + 0.35 * (1.0 - hue), 0.75],
+                ..MaterialDesc::default()
             })?;
 
             let slice = i / per_slice;
@@ -407,7 +408,7 @@ impl StressScene {
             let row = in_slice / cols;
 
             let z = -8.0 - (slice as f32) * 5.0 - ((col + row) % 3) as f32 * 0.6;
-            let half_h = (-z) * tan_half_y * 0.72;
+            let half_h = (-z) * tan_half_y;
             let half_w = half_h * aspect;
             let fx = if cols > 1 { (col as f32 / (cols - 1) as f32) * 2.0 - 1.0 } else { 0.0 };
             let fy = if rows > 1 { (row as f32 / (rows - 1) as f32) * 2.0 - 1.0 } else { 0.0 };
@@ -419,7 +420,7 @@ impl StressScene {
                 Vec3::new(fx * half_w, fy * half_h, z),
             );
             let mesh = if i < extra { mesh_plus.expect("extra > 0") } else { mesh_base };
-            list.push(DrawItem { mesh, material: mat, transform })?;
+            list.push(DrawItem::new(mesh, mat, transform))?;
         }
 
         Ok(Self { camera, draws: list })

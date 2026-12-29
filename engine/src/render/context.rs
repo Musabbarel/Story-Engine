@@ -41,6 +41,8 @@ pub(crate) struct VkContext {
     pub mem_props: vk::PhysicalDeviceMemoryProperties,
     pub device: Device,
     pub queue: vk::Queue,
+    /// BC1 to BC7 textures.
+    pub block_textures: bool,
     pub cmd_pool: vk::CommandPool,
     upload_cmd: vk::CommandBuffer,
     upload_fence: vk::Fence,
@@ -97,11 +99,22 @@ impl VkContext {
 
         let prio = [1.0f32];
         let qci = [vk::DeviceQueueCreateInfo::default().queue_family_index(picked.family).queue_priorities(&prio)];
-        let mut f13 = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true).dynamic_rendering(true);
+        let mut f13 = vk::PhysicalDeviceVulkan13Features::default()
+            .synchronization2(true)
+            .dynamic_rendering(true)
+            // What `discard` compiles to. Every Vulkan 1.3 device has it.
+            .shader_demote_to_helper_invocation(true);
         let swapchain_ext = [khr::swapchain::NAME.as_ptr()];
         let exts: &[*const i8] = if surface.is_some() { &swapchain_ext } else { &[] };
-        let dci =
-            vk::DeviceCreateInfo::default().queue_create_infos(&qci).enabled_extension_names(exts).push_next(&mut f13);
+        // SAFETY: `picked.phys` belongs to `instance`.
+        let available = unsafe { instance.get_physical_device_features(picked.phys) };
+        let block_textures = available.texture_compression_bc == vk::TRUE;
+        let features = vk::PhysicalDeviceFeatures::default().texture_compression_bc(block_textures);
+        let dci = vk::DeviceCreateInfo::default()
+            .enabled_features(&features)
+            .queue_create_infos(&qci)
+            .enabled_extension_names(exts)
+            .push_next(&mut f13);
         // SAFETY: `picked.phys` is valid and Vulkan 1.3 + sync2 + dynamic_rendering were verified in pick_device.
         let device = unsafe { instance.create_device(picked.phys, &dci, None) }.ctx("vkCreateDevice")?;
         // SAFETY: queue family and queue index 0 were requested in DeviceCreateInfo above.
@@ -146,6 +159,7 @@ impl VkContext {
             mem_props,
             device,
             queue,
+            block_textures,
             cmd_pool,
             upload_cmd,
             upload_fence,
