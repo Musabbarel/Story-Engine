@@ -480,10 +480,11 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [~] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
 - [~] Hikaye verisi: bayrak, tetikleyici, diyalog dallanması, zaman çizelgesi. (Sonnet)
 - [~] Altyazı, Türkçe karakter, dil tablosu. Varsayılan: satırda 40 karakter, 2 satır, saniyede 17 karakter, 5/6-7 s, yazı en az 46 px (1080p), arkada yarı saydam kutu. Kaynak: [Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/if-any-subtitles-captions-are-used-present-them-in-a-clear-easy-to-read-way/), [Netflix](https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977). (Sonnet)
-- [ ] NPC: yol noktası, bakma, konuşma pozu. (Sonnet)
+- [x] NPC: yol noktası, bakma, konuşma pozu. (Sonnet)
 - Kabul: "pasaport ver, nöbetçi incele, bariyer aç" sahnesi yalnızca veri dosyası + dar API ile çalışır.
 - F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
 - F6b animasyon (2026-12-29): GEÇTİ, işlemci tarafı bitti: 12 karakter x 48 kemik, olay, bağlama noktası, bakış. Ajanın ölçümü ortalama 0,095 ms. Kalan: GPU'da çizme ve glTF'ten doldurma.
+- F6e NPC (2026-12-29): GEÇTİ. 16 NPC, 60 Hz'de ortalama 0,154 ms, %1 0,223 ms (yük 11); 10 Hz'de 0,013 ms; ayırma 0. Kalan: çizim (F2d) ve bağımsız test.
 - Bağımsız F6 testi (2026-12-29, Neon): yalnızca dokümanla yazılan program 3. denemede derlendi. 19 zorlama testi; 2 küçük hata bulundu ve düzeltildi. Denenmedi: gerçek ses cihazı, ses akışı, yakın dövüş taraması.
 
 ### F7 Araç ve uzun yol

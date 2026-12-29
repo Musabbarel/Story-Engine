@@ -1,0 +1,10 @@
+(
+    character: "soldier",
+    start: "post",
+    route: (mode: PingPong, stops: [(point: "post", wait: 2.0, face: 3.14), (point: "gate", wait: 2.0)]),
+    look: (distance: 6.0, angle: 1.6),
+    sight: (distance: 14.0, angle: 0.8),
+    health: 100.0,
+    attack: (range: 1.5, every: 1.2),
+    reactions: [(on: Noise("shot"), do: Attack), (on: Hurt, do: React("flinch"))],
+)

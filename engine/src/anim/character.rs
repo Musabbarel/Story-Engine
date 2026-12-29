@@ -1,10 +1,11 @@
 use super::*;
+use crate::combat::{ClipInfo, Marker, Markers};
 use serde::Deserialize;
 use std::path::Path;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Marker {
+struct RawMarker {
     time: f64,
     event: String,
 }
@@ -20,7 +21,7 @@ struct Entry {
     #[serde(default, rename = "loop")]
     looping: bool,
     #[serde(default)]
-    events: Vec<Marker>,
+    events: Vec<RawMarker>,
 }
 fn one() -> f64 {
     1.0
@@ -40,6 +41,23 @@ pub struct Action<'a> {
     pub(super) events: Vec<(i64, usize)>,
 }
 pub struct Character<'a>(Vec<Action<'a>>);
+
+impl Action<'_> {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Playing time of one pass at the action's speed, in seconds. Infinite when the speed is 0.
+    pub fn seconds(&self) -> f32 {
+        (self.clip.duration as f64 / HZ as f64 / self.speed.abs()) as f32
+    }
+    /// (seconds after the start, event id) of every marker, in playing time.
+    pub fn markers(&self) -> impl Iterator<Item = (f32, usize)> + '_ {
+        self.events.iter().map(move |&(t, event)| {
+            let t = if self.speed < 0.0 { self.clip.duration - t } else { t };
+            ((t as f64 / HZ as f64 / self.speed.abs()) as f32, event)
+        })
+    }
+}
 
 fn distance(a: &str, b: &str) -> usize {
     let mut row: Vec<_> = (0..=b.chars().count()).collect();
@@ -61,6 +79,21 @@ fn unknown<'a>(path: &str, name: &str, names: impl Iterator<Item = &'a str>) -> 
 impl<'a> Character<'a> {
     pub fn action(&self, name: &str) -> Option<&Action<'a>> {
         self.0.iter().find(|a| a.name == name)
+    }
+    pub fn actions(&self) -> &[Action<'a>] {
+        &self.0
+    }
+    /// What `combat` needs to know about an action. `events` is the list given to `load`; names that
+    /// are not combat markers (footsteps) are left out.
+    pub fn clip_info<'n>(&self, action: &'n str, events: &[&str]) -> Option<ClipInfo<'n>> {
+        let found = self.action(action)?;
+        let mut markers = Markers::NONE;
+        for (_, event) in found.markers() {
+            if let Some(m) = events.get(event).and_then(|n| Marker::from_name(n)) {
+                markers.insert(m);
+            }
+        }
+        Some(ClipInfo { name: action, seconds: found.seconds(), markers })
     }
     pub fn load(
         path: impl AsRef<Path>,

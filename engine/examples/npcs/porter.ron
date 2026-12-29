@@ -1,0 +1,6 @@
+(
+    character: "citizen",
+    start: "east",
+    route: (mode: Loop, stops: [(point: "south_door", wait: 2.0), (point: "crossing"), (point: "east")]),
+    reactions: [(on: Noise("shot"), do: React("duck"))],
+)

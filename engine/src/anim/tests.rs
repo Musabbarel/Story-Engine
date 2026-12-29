@@ -271,3 +271,69 @@ fn decimal_loop_endpoint_fires_on_exact_step() {
         assert_eq!(q.drain().count(), usize::from(i % 54 == 0));
     }
 }
+
+#[test]
+fn a_sword_swing_driven_by_a_real_animation_hits_exactly_once() {
+    use crate::combat::{ActionDef, Damage, ItemSet, Marker, Markers, Melee, NOBODY, Names, Weapon, WeaponInput};
+    use crate::physics::{Collider, Pose, Scene, Shape, StaticWorld};
+
+    let s = rig();
+    let c = constant(&s, 0.0);
+    let character = Character::parse(
+        "x",
+        r#"(actions:[(name:"draw",clip:"c"),(name:"idle",clip:"c",loop:true),(name:"holster",clip:"c"),
+        (name:"swing",clip:"c",speed:2.0,events:[(time:0.3,event:"hit_start"),(time:0.4,event:"foot"),
+        (time:0.7,event:"hit_end")])])"#,
+        &[("c", &c)],
+        &["foot", "hit_start", "hit_end"],
+    )
+    .unwrap();
+    let events = ["foot", "hit_start", "hit_end"];
+    let clips = ["draw", "idle", "holster", "swing"].map(|n| character.clip_info(n, &events).unwrap());
+    assert_eq!(clips[3].seconds, 0.5);
+    assert_eq!(clips[3].markers, Markers::of(&[Marker::HitStart, Marker::HitEnd]));
+    let times: Vec<_> = character.action("swing").unwrap().markers().collect();
+    assert_eq!(times, [(0.15, 1), (0.2, 0), (0.35, 2)]);
+    assert!(character.clip_info("swnig", &events).is_none());
+
+    let text = r#"(model: "m", socket: "hand_r",
+        clips: { "draw": "draw", "idle": "idle", "use": "swing", "holster": "holster" },
+        use: Melee(damage: 40.0, kind: "blade", base: (0.0, 0.0, 0.0), tip: (0.0, 0.0, -1.0), radius: 0.05))"#;
+    let names =
+        Names { models: &["m"], sockets: &["hand_r"], sounds: &[], clips: &clips, kinds: &["blade"], events: &[] };
+    let set = ItemSet::parse(&[("sword", "sword.ron", text)], &names).unwrap();
+    let item = set.get("sword").unwrap();
+    let ActionDef::Melee(def) = item.action else { panic!() };
+    let mut weapon = Weapon::new(item, 1);
+    let mut melee = Melee::new(def).unwrap();
+    let world = StaticWorld::default();
+    let target = [Collider::new(7, Shape::sphere(0.2).unwrap(), Pose::at(Vec3::new(0.0, 0.0, -0.8)))];
+    let scene = Scene { world: &world, moving: &target };
+    let mut player = Player::new(1, character.action("idle").unwrap());
+    let mut anim = queue();
+    let mut damage = EventQueue::<Damage>::new(8, WhenFull::Reject);
+    let (mut hits, mut active) = (0, 0);
+    for step in 0..180 {
+        player.step(Update::Full, &mut anim);
+        let mut markers = Markers::NONE;
+        for e in anim.drain() {
+            if let Some(m) = Marker::from_name(events[e.event]) {
+                markers.insert(m);
+            }
+        }
+        let input = WeaponInput { draw: step == 0, use_pressed: step == 90, markers, ..Default::default() };
+        let out = weapon.step(item, input);
+        if out.entered == Some(crate::combat::WeaponState::Using) {
+            player.play(character.action("swing").unwrap());
+        }
+        active += u32::from(out.swinging);
+        // The blade crosses the target in the middle of the swing.
+        let angle = -1.5 + (step as f32 - 90.0) * 0.12;
+        let tip = Quat::from_rotation_y(angle) * Vec3::NEG_Z;
+        melee.step(scene, (Vec3::ZERO, tip), out.swing_started, out.swinging, NOBODY, &mut damage);
+        hits += damage.drain().count();
+    }
+    // 0.15 s to 0.35 s of the clip.
+    assert!((11..=14).contains(&active), "{active}");
+    assert_eq!(hits, 1);
+}

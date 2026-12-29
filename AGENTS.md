@@ -59,6 +59,7 @@ No other commands exist. `check`, `new` and the like are planned, not built.
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
+    engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
@@ -115,6 +116,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 - `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.
+- `docs/ai/npc.md`: NPC files, waypoint routes, states, story link, perception; example `--example npc`.
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.

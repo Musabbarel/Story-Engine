@@ -1,0 +1,7 @@
+(
+    character: "citizen",
+    start: "north_door",
+    walk_speed: 1.1,
+    route: (mode: PingPong, stops: [(point: "north_door", wait: 3.0), (point: "alley_end", wait: 3.0)]),
+    reactions: [(on: Noise("shot"), do: Flee)],
+)

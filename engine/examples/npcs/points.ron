@@ -1,0 +1,14 @@
+(
+    points: [
+        (name: "west", at: (-14.0, 0.0, 0.0)), (name: "crossing", at: (-2.0, 0.0, 0.0)),
+        (name: "east", at: (14.0, 0.0, 0.0)), (name: "north_door", at: (-7.0, 0.0, -2.8)),
+        (name: "south_door", at: (6.0, 0.0, 2.8)), (name: "alley_mouth", at: (2.0, 0.0, -2.0)),
+        (name: "alley_end", at: (2.0, 0.0, -10.0)), (name: "post", at: (9.0, 0.0, -2.0)),
+        (name: "gate", at: (11.5, 0.0, 2.0)),
+    ],
+    links: [
+        ("west", "north_door"), ("north_door", "crossing"), ("crossing", "alley_mouth"),
+        ("alley_mouth", "alley_end"), ("crossing", "south_door"), ("south_door", "east"),
+        ("alley_mouth", "post"), ("post", "east"), ("post", "gate"), ("gate", "east"), ("crossing", "east"),
+    ],
+)

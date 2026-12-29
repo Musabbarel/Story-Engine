@@ -82,6 +82,12 @@ A marker may occur at several times. Repeating the same ID at the same time is i
 The clock uses 60 million ticks per second. Each step advances by speed times one
 million, rounded to the nearest tick. Cost grows with the number of crossed loops.
 
+## Lengths and marker times
+
+`character.actions()`, `action.name()`, `action.seconds()` (one pass at the action's speed) and
+`action.markers()` (seconds, event id). `character.clip_info("swing", &events)` fills combat's `ClipInfo`
+from them, so item files need no hand-copied lengths.
+
 ## Compression and diagnostics
 
 `clip.compression()` reports key payload bytes, excluding runtime containers and
