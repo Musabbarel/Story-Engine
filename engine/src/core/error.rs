@@ -124,8 +124,8 @@ catalog! {
         "Screenshot GPU readback or PNG file encoding/writing failed.",
         "Use a writable .png path and a headless renderer. Draw at least one frame first.";
     HEADLESS_REQUIRED = "E0407", "headless_required",
-        "`angine run` was called without `--headless`; the interactive windowed game loop is not built yet.",
-        "Pass `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
+        "`--frames`, `--screenshot` and `--at` only work without a window.",
+        "Add `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
     INVALID_LIGHTING = "E0408", "invalid_lighting",
         "Environment::shadow names a light that cannot cast one, or has values out of range.",
         "Point Shadow::Light at a spot light of Environment::lights, or use Shadow::Sun. See docs/ai/lighting.md.";
@@ -292,6 +292,54 @@ catalog! {
     SCENE_OVER_BUDGET = "E0716", "scene_over_budget",
         "The whole scene has more triangles than may be visible at once. Warning only.",
         "Split it into zones or reduce detail.";
+    FRACTURE_INVALID = "E0800", "fracture_invalid",
+        "A breakable is open, intersecting, degenerate or cannot be cut reliably.",
+        "Export a closed outward-facing solid, apply scale and remove thin slivers.";
+    UI_FONT = "E0850", "ui_font",
+        "Font data or requested raster size is invalid, or the atlas is full.",
+        "Supply an outline TTF or OTF and reduce the sizes or glyph set.";
+    UI_FULL = "E0851", "ui_full",
+        "The UI quad budget was exhausted.",
+        "Reserve more quads at load or draw fewer items.";
+    UI_PNG = "E0852", "ui_png",
+        "The UI snapshot could not be written.",
+        "Check the output path, dimensions and available storage.";
+    FRACTURE_BUDGET = "E0801", "fracture_budget",
+        "The pieces of a breakable exceed the triangle budget.",
+        "Simplify the mesh or reduce break_pieces.";
+    SAVE_DIR_UNAVAILABLE = "E0950", "save_dir_unavailable",
+        "The user data directory cannot be found from the environment.",
+        "Set HOME or XDG_DATA_HOME (Windows: APPDATA) to an absolute path.";
+    SAVE_NAME_INVALID = "E0951", "save_name_invalid",
+        "A game id or slot name could leave the save directory or is not portable.",
+        "Use 1-32 of a-z 0-9 _ -, starting with a letter or digit.";
+    SAVE_DAMAGED = "E0952", "save_damaged",
+        "A save file is truncated, changed or missing after an interrupted write. The file is kept.",
+        "Load the backup (SaveStore::load does) and tell the player.";
+    SAVE_VERSION = "E0953", "save_version",
+        "The save uses another file format version.",
+        "Open it with the game version that wrote it, or start a new save.";
+    SAVE_NOT_FOUND = "E0954", "save_not_found",
+        "The slot has no save and no backup.",
+        "Use SaveStore::list to see the slots.";
+    SAVE_INCOMPATIBLE = "E0955", "save_incompatible",
+        "The data does not match the game's save types, or would not read back (for example a NaN).",
+        "Give new fields #[serde(default)]; save only finite numbers.";
+    SAVE_WRITE_FAILED = "E0956", "save_write_failed",
+        "A save or settings file could not be written. The previous one is unchanged.",
+        "Check permissions and free disk space, then save again.";
+    SAVE_QUEUE_FULL = "E0957", "save_queue_full",
+        "Too many different slots are waiting to be written.",
+        "Wait for SaveStore::poll before saving more slots.";
+    SETTINGS_VALUE = "E0958", "settings_value",
+        "A setting is unknown, badly typed or out of range. Its default is used.",
+        "Fix that line of settings.ron, or delete it. See docs/ai/saves.md.";
+    SETTINGS_FILE = "E0959", "settings_file",
+        "settings.ron cannot be read as a map. All defaults are used.",
+        "Fix the syntax. The next settings save keeps the old file as settings.ron.damaged-N.";
+    SAVE_READ_FAILED = "E0960", "save_read_failed",
+        "A save file or directory exists but cannot be read.",
+        "Check permissions and the disk.";
 }
 
 pub struct AngineError {

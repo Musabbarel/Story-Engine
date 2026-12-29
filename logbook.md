@@ -167,3 +167,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F6b animasyonu temiz kopyada test etti, GEÇTİ (129 motor testi). F6c yazı ve arayüzün işlemci tarafı Astra-1'e verildi.
+
+## 2026-12-29 17:24
+- Ajan: F5a fizik alt ajanı (Opus 5.6), Carbon'dan devralındı
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Carbon'un yaklaşık 5200 satırlık yarım işi incelendi ve yaklaşık 1670 satıra yeniden yazıldı (`engine/src/physics/`: shape, bvh, narrow, world, character). Dar faz tek yöntem oldu: nokta bulutu + yarıçap, f64 GJK, Newton adımlı süpürme, EPA; ışın-üçgen tek özel durum. Işın, süpürme, örtüşme sorguları ve kapsül karakter hazır. 23 test (110.000 ışın, 22.000 süpürme, 3 x 10.000 adım bit düzeyinde aynı, 0 ayırma) geçti. E0500-E0502, docs/ai/physics.md, physics ve physics_bench örnekleri eklendi. Fizik dışı bulgu: HEAD 4856421'de `render_headless` testlerinden 2'si bu makinede kalıyor ve render testleri yük altında Intel sürücüsünde (vkDestroyInstance) ara sıra çöküyor. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 17:40
+- Ajan: F8a parçalama alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: pack içine deterministik Voronoi kesimi, iç yüzey malzemeleri, hull, kütle ve atalet, komşuluk ve sabit nokta maskeleri, ayırmasız bağlantı taraması eklendi. Paket v2, E0800/E0801, 16.384 üçgen sınırı, docs/ai/fracture.md ve fracture örneği hazır. Pack 19 test, Clippy ve biçim kontrolü geçti. 200 rastgele katıda en büyük hacim hatası %0,000001897. target/shots altında plate.glb, crate.glb, wall.glb ve gözle denetlenen fracture.png üretildi. Ortak çalışma alanında lighting testlerinden 13 tanesi kaldı, motor Clippy ve genel biçim denetimi geçmedi.
+
+## 2026-12-29 17:43
+- Ajan: F6c arayüz alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: CPU arayüzü, DejaVu Sans ve lisansı, ab_glyph ile boyut başına atlas, ortak altyazı sarma, kırpılmış çizim listesi, HUD, menü, PNG çizici, örnek ve docs/ai/ui.md eklendi. Açık ve koyu zeminde 14 PNG incelendi. Açık zeminde altyazı kontrastı 13,55:1. Release 10.000 kare, 209 dörtgen, tek grup, 0 tahsis. Yük altında iki çalıştırmada ortalama 386,508 ve 510,949 µs, p99 5544,175 ve 9725,625 µs. Temiz HEAD + F6c üzerinde shader yeniden derlenince 185 test, Clippy ve biçim denetimi geçti. Ortak dizinde diğer işlerin Clippy ve biçim hataları vardı. GPU geçişi sonraki görev.
+
+## 2026-12-29 17:46
+- Ajan: F9b kayıt alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/save/` yazıldı: kayıt yuvaları, sağlama toplamı ve yedekle çökmeye dayanıklı arka plan yazımı, `settings.ron`, E0950-E0960, `docs/ai/saves.md` ve örnek. `InputConfig` türlerine `Serialize` eklendi. Temiz kopyada (HEAD + bu görevin dosyaları) 198 test, clippy ve fmt geçti. 300 kill -9: 300 yüklenebilir kayıt. Release: kayıt isteği 0 ayırma, ortanca 2 µs, en çok 163 µs.
