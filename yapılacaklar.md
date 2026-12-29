@@ -1,6 +1,6 @@
 # Yapılacaklar: kısa hikayeli retro oyun motoru
 
-Durum: ONAYLI (2026-12-29, `execute`). F0 bitti, F1 sürüyor.
+Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1 kodu bitti, bağımsız testi sürüyor. F2 ve F5 başladı.
 "Hedef" yazan sayılar ölçüm değildir. F0 ve F2'de ölçülür, gerekirse düzeltilir.
 
 ## 1. Amaç
@@ -14,7 +14,7 @@ Durum: ONAYLI (2026-12-29, `execute`). F0 bitti, F1 sürüyor.
 ### Kapsam dışı
 
 - Açık dünya, çok oyunculu, voxel dünya, her şeyin kırılması.
-- Işın izleme, PBR malzeme kütüphanesi, TAA, gerçek zamanlı küresel aydınlatma.
+- Işın izleme, tam PBR, ekran uzayı AO (SSAO), hacimsel ışık, çalışırken displacement/tessellation, TAA, gerçek zamanlı küresel aydınlatma.
 - Kendi görsel editörümüz. Sahne Blender'da veya veri dosyasında kurulur.
 - Mobil, konsol, web.
 
@@ -316,6 +316,34 @@ Animasyon kaynağı: Blender'da elle, Blender script'iyle, lisansı uygun hazır
 - Su yüksekliği tek fonksiyondur; fizik ve görüntü aynı dalgayı kullanır.
 - Yeni model (uçak gibi) `VehicleModel` arayüzüyle `game/` içinde yazılır; koltuk, kamera ve girdi yeniden kullanılır.
 
+### 8.6 İstenen görsel teknikler
+
+Oyun sahibi ajana teknik adı verir ("bloom, PBR, AO kullan"). Ajan her adın bu motordaki karşılığını `docs/ai/techniques.md` içinde bulur.
+
+| İstenen | Motordaki karşılığı | Durum |
+|---|---|---|
+| Blender | glTF hattı | Var |
+| Shadow map | Sabit ışık lightmap'te, 1 canlı gölge haritası | Var |
+| Particle system | 4096'lık havuz | Var |
+| Instanced foliage | Instancing + vertex shader'da rüzgar | Var, rüzgar eklendi |
+| World dressing | Instancing + `pack` içinde tohumlu serpiştirme | Var, serpiştirme eklendi |
+| Ambient occlusion | Lightmap'e pişirilir. Hareketli nesnede blob gölge | Karşılık |
+| Displacement | `pack` geometriye veya normal map'e çevirir | Karşılık |
+| Procedural architecture | Blender script'i veya `pack` üreteci; sonuç sabit mesh | Karşılık |
+| Normal map | Malzeme seçeneği. Lightmap için baskın ışık yönü saklanır | Eklendi |
+| PBR materials | Sade metal/roughness + bölge başına 1 sabit yansıma haritası | Eklendi, sade |
+| Atmospheric scattering | Önceden hesaplanan gökyüzü dokusu | Eklendi |
+| Aerial perspective | Sis rengi gökyüzü yönünden alınır | Eklendi |
+| Bloom | Düşük çözünürlükte küçült/büyüt | Eklendi |
+| Color grading | Son geçişte LUT dokusu, ek geçiş yok | Eklendi |
+| Flow map | Su ve malzemede akış dokusu | Eklendi |
+| Signed distance field | Yazı ve ikon; oyun shader'ında küçük şekil. Tüm sahne SDF çizimi yok | Kısmi |
+
+- Her seçenek malzeme veya sahne başına açılır. Kapalı seçeneğin GPU maliyeti yoktur.
+- Özel shader: ajan `game/shaders/` içine malzeme fonksiyonu yazar. `pack` derler, pipeline yüklemede oluşur, GPU süresi malzeme adıyla raporlanır. Doku okuma sayısı ve döngü sınırlıdır.
+- Ajan desteklenmeyen tekniği sessizce atlamaz ve taklit edip "yaptım" demez. Kullanıcıya karşılığını ve farkını yazar.
+- `techniques.md` her satırda ölçülen GPU maliyetini verir.
+
 ## 9. Devir dosyası: `yapılacakskill.md`
 
 - Skill bu projede yazılmaz. Kullanıcı dosyayı başka bir projeye verir; skill'i oradaki ajan yazar.
@@ -361,14 +389,15 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F1 Çekirdek
 
-- [ ] `Pool<T>`: sabit kapasite, boş liste, nesilli kimlik, yoğun aktif dizi, dolma kuralı. (Sonnet)
-- [ ] Kare arenası, bölge arenası. (Sonnet)
-- [ ] Sabit adım döngüsü ve ara değerleme. (Sonnet)
-- [ ] Sistem kaydı: `budget_us`, `rate`, `capacity`, `when_full` zorunlu. (Carbon)
-- [ ] Girdi kaydı ve aynı sonucu veren tekrar oynatma. (Sonnet)
-- [ ] Girdi: klavye, fare, gamepad; yeniden atanabilir. (Sonnet)
+- [x] `Pool<T>`: sabit kapasite, boş liste, nesilli kimlik, yoğun aktif dizi, dolma kuralı. (Sonnet)
+- [x] Kare arenası, bölge arenası. (Sonnet)
+- [x] Sabit adım döngüsü ve ara değerleme. (Sonnet)
+- [x] Sistem kaydı: `budget_us`, `rate`, `capacity`, `when_full` zorunlu. (Carbon)
+- [x] Girdi kaydı ve aynı sonucu veren tekrar oynatma. (Sonnet)
+- [x] Girdi: klavye, fare, gamepad; yeniden atanabilir. (Sonnet)
 - [ ] Havuz testi: rastgele 1 milyon al/bırak, eski kimlik reddi, dolu havuz. (Neon)
 - Kabul: testler geçer, al/bırak sırasında ayırma 0.
+- Ara sonuç (2026-12-29): 46 birim + 10 doküman testi geçti, 0 ayırma, 60 FPS. Neon zorlama ve temiz ajan testi sürüyor.
 
 ### F2 Temel render
 
@@ -378,6 +407,10 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
 - [ ] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
 - [ ] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
+- [ ] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
+- [ ] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
+- [ ] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
+- [ ] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)
 - [ ] Pipeline listesini yüklemede oluşturma ve cache. (Sonnet)
 - [ ] Stres sahnesi: 500 çağrıyla 25.000, 50.000, 100.000 ve 200.000 üçgen. Bütçe bu sonuca göre sabitlenir. (Neon)
 - Kabul: stres sahnesinde GPU ≤ 5 ms. Tutmazsa bölüm 4 bütçesi yeniden belirlenir.
@@ -386,6 +419,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 - [ ] glTF okuma, özel alanlar, vertex sıkıştırma, BC doku, mipmap. (Sonnet)
 - [ ] İkili paket, sürüm numarası, bozuk dosya denetimi. (Sonnet)
+- [ ] Displacement'ı geometri/normal map'e çevirme, tohumlu serpiştirme. (Sonnet)
 - [ ] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
 - [ ] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
 - [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
@@ -395,10 +429,12 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 - [ ] CPU lightmap pişirici: ışın izleme, dolaylı ışık, UV2 açma, kenar taşırma. (Carbon)
 - [ ] Probe ızgarası. (Carbon)
+- [ ] Lightmap'e AO ve baskın ışık yönü; gökyüzü dokusu ve sabit yansıma haritası pişirme. (Carbon)
 - [ ] Açılıp kapanan lamba: bölge başına en fazla 2 ayrı lightmap katmanı. (Carbon)
 - [ ] Nesne başına 4 dinamik ışık, tek gölge haritası, blob gölge. (Sonnet)
 - [ ] Referans kareyle görsel karşılaştırma. (Astra)
-- Kabul: 40 sabit lambalı gece sokağı, F2 bütçesi içinde.
+- [ ] Bölüm 8.6'daki tüm tekniklerin birlikte açık olduğu sahne; her birinin ayrı GPU maliyeti. (Neon)
+- Kabul: 40 sabit lambalı gece sokağı ve "hepsi açık" sahnesi GPU ≤ 5 ms. Tutmazsa sığmayan seçenek varsayılan kapalı kalır ve maliyeti yazılır.
 
 ### F5 Fizik
 
@@ -452,6 +488,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] API'yi gözden geçir, tekrarlanan yolları sil, sürüm 1 olarak sabitle. (Carbon)
 - [ ] `api.md`, `costs.md`, `errors.md` üretimi ve CI güncellik denetimi. (Sonnet)
 - [ ] `bench` gerileme kapısı. (Sonnet)
+- [ ] `techniques.md`: bölüm 8.6 tablosu, örnek ve ölçülen maliyetle. (Sonnet)
 - [ ] `systems.md`: ajanın kendi sistemini yazma rehberi. (Sonnet)
 - [ ] 5 dakikalık örnek: avluda sigara, arabaya binme, gece sürüşü, kontrol noktası, kırılan bir cam. (Sonnet, varlıklar Astra)
 - [ ] Genişletme testi: ajan, motorun bilmediği bir şeyi (kanca) `engine/` klasörüne dokunmadan ekler. (Neon)
@@ -475,6 +512,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 | Eski GPU Vulkan 1.3 desteklemez | F10'da gerçek cihaz listesi çıkar, açılışta anlaşılır hata |
 | Windows'ta sorun geç çıkar | F2 sonunda Windows derlemesi denenir. Test makinesi henüz belli değil |
 | AI'ın ürettiği animasyon kötü görünür | Ortak iskelet, hazır klip desteği, `angine preview` ile görsel kontrol |
+| Efektler üst üste binip bütçeyi aşar | Hepsi seçmeli, ayrı ölçülür, birlikte test edilir |
 | Kitler motoru şişirir | İlk sürümde yalnızca 4 kit; kullanılmayan derlenmez |
 | Doküman koddan geri kalır | API, maliyet ve hata sayfaları üretilir; tarifler CI'da çalışır |
 | Ajan bütçeyi yükselterek sorunu gizler | Her sapma `check` raporunda görünür |

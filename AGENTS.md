@@ -2,7 +2,7 @@
 
 Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
-Status: phase F0 only. An empty window, measurement, and two commands exist. Nothing else is built yet.
+Status: phases F0 and F1 core (pool, arenas, fixed step, input, events, systems). Windowed game loop is not built yet.
 
 ## Setup and build
 
@@ -26,7 +26,7 @@ Needs a graphical session and a Vulkan 1.3 GPU driver. `bench` opens a real wind
 - `bench` opens an empty window, skips W warm-up frames (default 60), measures N frames (N >= 1), prints
   frame mean/p99/max ms, FPS, CPU ms, GPU ms, allocations per frame, device, resolution, present mode,
   monitor refresh (null when the window system does not say). `--json` prints one JSON object.
-- `explain` prints cause and fix for an error code (E0001 ... E0104).
+- `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
 No other commands exist. `check`, `run`, `new` and the like are planned, not built.
@@ -37,6 +37,13 @@ No other commands exist. `check`, `run`, `new` and the like are planned, not bui
     engine/src/core/measure.rs  scope timer, percentiles, counting allocator
     engine/src/core/pacing.rs   60 FPS limiter (works on monitors faster than 60 Hz)
     engine/src/render/mod.rs    Vulkan 1.3: instance, device, swapchain, 2 frames in flight, clear only
+    engine/src/core/pool.rs     fixed-capacity handle pool          docs/ai/pools.md
+    engine/src/core/arena.rs    frame and zone bump arenas          docs/ai/core.md
+    engine/src/core/step.rs     60 Hz fixed step with alpha         docs/ai/core.md
+    engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
+    engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
+    engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems)
     engine/src/app.rs           winit loop and the bench run
     cli/src/main.rs             `angine` binary, argument parsing
     pack/ game/ bench/          empty stubs, no F0 work
@@ -64,6 +71,23 @@ with a unique code; never print an ad-hoc error.
 - Dev builds enable VK_LAYER_KHRONOS_validation when installed and print a note when it is not
   (Arch/CachyOS package: vulkan-validation-layers). The report shows `validation` and `build`.
   Take performance numbers from `--release` only.
+
+## Run with Vulkan validation
+
+Dev (debug) binary, with the layer unpacked under `.tools/vvl`:
+
+    VK_ADD_LAYER_PATH=$PWD/.tools/vvl/usr/share/vulkan/explicit_layer.d \
+    LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib \
+    cargo run -p angine-cli -- bench --frames 120
+
+The report shows `"validation": "enabled"` when the layer loaded; messages go to stderr.
+
+## Docs for agents
+
+- `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
+- `docs/ai/core.md`: frame/zone arenas, fixed step.
+- `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
+- `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
 
 ## Rules
 

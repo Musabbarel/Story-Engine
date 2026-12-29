@@ -48,6 +48,60 @@ catalog! {
     BENCH_INCOMPLETE = "E0104", "bench_incomplete",
         "The window was closed before all requested frames were rendered.",
         "Keep the window open until the bench prints its report, and do not minimize it.";
+    ARENA_EXHAUSTED = "E0200", "arena_exhausted",
+        "An arena allocation did not fit in its fixed capacity. Arenas never grow.",
+        "Raise the arena capacity at construction, or allocate less per frame. `high_water()` shows the real peak.";
+    INPUT_FILE_UNREADABLE = "E0201", "input_file_unreadable",
+        "The input bindings file could not be opened or read.",
+        "Check the path and permissions of the .ron file.";
+    INPUT_FILE_INVALID = "E0202", "input_file_invalid",
+        "The input bindings file is not valid RON for the expected schema (unknown field, wrong variant, syntax).",
+        "Fix the line and column shown. Valid names: see docs/ai/input.md. Example: actions: { \"jump\": [Key(Space)] }.";
+    INPUT_BINDING_EMPTY = "E0203", "input_binding_empty",
+        "An action or axis has an empty binding list, or an empty name.",
+        "Give it at least one binding, or delete it from the file.";
+    INPUT_BINDING_DUPLICATE = "E0204", "input_binding_duplicate",
+        "The same binding is listed twice for one action or axis.",
+        "Remove the duplicate entry.";
+    INPUT_BINDING_CONFLICT = "E0205", "input_binding_conflict",
+        "One key, mouse button or pad button is bound to two different actions.",
+        "Keep the binding on one action only, or choose another key for one of them.";
+    INPUT_TOO_MANY = "E0206", "input_too_many",
+        "More than 64 actions or more than 8 axes are defined.",
+        "Merge or remove actions or axes. The limits keep per-step input a small fixed-size record.";
+    INPUT_VALUE_OUT_OF_RANGE = "E0207", "input_value_out_of_range",
+        "A deadzone is outside 0.0..1.0 (1.0 excluded), or a scale is not a finite number, or neg and pos are the same key.",
+        "Use deadzone 0.0..0.99, a finite scale, and two different keys for a key axis.";
+    RECORDING_INVALID = "E0208", "recording_invalid",
+        "The input recording is malformed, has an unsupported version, or was made for different actions or axes.",
+        "Record again with the current bindings, or load the bindings file the recording was made with.";
+    RECORDING_FILE_FAILED = "E0209", "recording_file_failed",
+        "The input recording file could not be read or written.",
+        "Check the path, permissions and free disk space.";
+    GAMEPAD_UNAVAILABLE = "E0210", "gamepad_unavailable",
+        "The gamepad backend (gilrs) could not start. Keyboard and mouse still work.",
+        "Check that udev is available and /dev/input is readable by this user, or continue without a gamepad.";
+    SYSTEM_RATE_INVALID = "E0300", "system_rate_invalid",
+        "A system requested Hz(0), Hz above 60, or mismatched Rate::Event and its registration method.",
+        "Use Rate::EveryStep or Rate::Hz(1..=60) with add_system, and Rate::Event with add_event_system.";
+    SYSTEM_SPEC_INVALID = "E0301", "system_spec_invalid",
+        "A system declared an empty name, budget_us of 0, or bound an event system to a zero-capacity queue.",
+        "Give SystemSpec a non-empty name, budget_us >= 1, and an EventQueue with capacity >= 1.";
+    SYSTEM_NAME_DUPLICATE = "E0302", "system_name_duplicate",
+        "Two systems with the same SystemSpec::name were registered in one scheduler.",
+        "Give every registered system a unique name so timing reports and budgets.ron stay unambiguous.";
+    BUDGET_FILE_UNREADABLE = "E0303", "budget_file_unreadable",
+        "The budgets.ron override file could not be opened or read.",
+        "Check the path and permissions of budgets.ron, or pass None when no override file is used.";
+    BUDGET_FILE_INVALID = "E0304", "budget_file_invalid",
+        "budgets.ron is not a valid RON map of unique system names to integer microsecond budgets.",
+        "Fix the RON syntax or duplicate key. Expected format: { \"door\": 80, \"patrol\": 200 }.";
+    BUDGET_UNKNOWN_SYSTEM = "E0305", "budget_unknown_system",
+        "budgets.ron names a system that is not registered in the scheduler.",
+        "Use one of the registered system names shown in sınır, or delete the stale entry from budgets.ron.";
+    BUDGET_VALUE_INVALID = "E0306", "budget_value_invalid",
+        "A budget override in budgets.ron is zero, negative, or exceeds u32::MAX microseconds.",
+        "Use an integer microsecond budget of at least 1 (a 60 Hz step is 16667 us).";
 }
 
 pub struct AngineError {

@@ -37,3 +37,28 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F0 kabul testini çalıştırdı, GEÇTİ (3x600 kare, 60 FPS, ayırma 0). Vulkan doğrulama katmanını Arch paketinden imza doğrulayarak `.tools/` içine kurdu; doğrulama açıkken uyarı yok. Karar: gamepad için `gilrs`, bütçe dosyası için `ron` bağımlılığına izin.
+
+## 2026-12-29 14:44
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (ajana verilen görsel teknik listesi bu motorda yapılabilir mi)
+- Yapılan iş: 16 tekniği planla karşılaştırdı. Eksik olanları seçmeli olarak plana ekledi (bölüm 8.6; F2, F3, F4, F10). Karar: tam PBR, SSAO, çalışırken displacement kapsam dışı kaldı.
+
+## 2026-12-29 15:19
+- Ajan: F1 sistem kaydı alt ajanı (Carbon)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F1 olay kuyrukları (`engine/src/core/event.rs`), zorunlu `SystemSpec` ve deterministik zamanlayıcı (`engine/src/core/system.rs`), `E0300`..`E0306` hata kodları, `budgets.ron` sapma raporu, 7 `compile_fail` doctest ve birim testleri, `engine/examples/systems.rs` ve `docs/ai/systems.md` yazıldı; `AGENTS.md` güncellendi. `unsafe` sıfır, adım içi heap ayırma 0.
+
+## 2026-12-29 15:21
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F1 sistem kaydı ve olaylar (Carbon) teslimini test etti, GEÇTİ: 12 birim testi, 10 dokümantasyon testi, örnek program 600 adımda 0 ayırma. Commit, Sonnet kolu bitince birlikte yapılacak.
+
+## 2026-12-29 15:21
+- Ajan: F1 çekirdek alt ajanı, benim yarım (Sonnet)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/core/` içine pool.rs (Pool, Handle, WhenFull), arena.rs (FrameArena, ZoneArena), step.rs (60 Hz sabit adım), input.rs (RON eylem haritası, adım başı örnekleme, kayıt/oynatma, winit ve gilrs kenarları) yazıldı. error.rs içine E0200-E0210 eklendi. engine/examples/ (pools, core, input), docs/ai/pools.md, core.md, input.md ve AGENTS.md güncellendi. Miri (nightly) pool, arena, step testlerinde geçti. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 15:25
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F1 kodunu test etti (46 birim + 10 doküman testi, 0 ayırma, 60 FPS). Release profilini `thin` LTO yaptı, yayın için `dist` profili ekledi. Karar: F2 ve F5 paralel başladı; Neon bağımsız testi beklenmedi.

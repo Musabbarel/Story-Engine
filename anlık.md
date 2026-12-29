@@ -2,7 +2,7 @@
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 8
-- Havuzdaki thread'ler: `a424fb4504b99ffac` (Haiku, boşta), `a137c10f409719c56` (Sonnet, F1 çekirdek)
+- Havuzdaki thread'ler: `a424fb4504b99ffac` (Haiku, boşta), `a137c10f409719c56` (Sonnet, boşta), `F1 sistem kaydı ve olaylar` delegate (Carbon-1, F2a render temeli; childThreadId sonu `7ee6eb53-c913-449e-bedf-40f8791fa0e4`)
 
 ## Konu
 
@@ -13,7 +13,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Planlama sürüyor. Asıl kullanıcı AI ajanları; motor dokümanı onlara göre. Skill bu projede YAZILMAYACAK. `yapılacakskill.md` devir dosyası her faz sonunda güncellenir, kullanıcı başka projeye verir.
 - Plan taslağı hazır: `yapılacaklar.md`, satır haritası `şema.md`.
 - Seçimler: Rust + Vulkan, 427x240 iç çözünürlük, lightmap, kendi fiziğimiz, önceden kırılmış Voronoi parçaları. Voxel önerisi düştü.
-- F0 GEÇTİ (2026-12-29). F1 iki kolda: Sonnet (havuz, arena, döngü, girdi), Carbon (sistem kaydı).
+- F0 GEÇTİ. F1 kodu GEÇTİ, bağımsız Neon testi sürüyor. F2a (Carbon-1), F5a (Carbon-2) paralel.
 - Test dünyası plana eklendi: F5'te ilk oynanabilir sürüm, her faz köşe ekler.
 - Rust ve Blender bu makinede bulunamadı.
 
@@ -23,10 +23,12 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 
 - Üçgen bütçesi kullanıcı itirazıyla 25.000'den geçici 100.000'e çıktı. Kesin sayı F2 stres ölçümünden gelecek.
 
+- Görsel teknik desteği eklendi (bölüm 8.6): normal map, sade PBR, bloom, LUT, akış dokusu, özel shader, `techniques.md`. Hepsi seçmeli.
+
 ## Sonraki adım
 
-1. F1 teslimlerini ana ajan test etsin, sonra Neon havuz testi + temiz ajan testi.
-2. F1 geçerse F2 (render) ve F5 (fizik) paralel.
+1. Neon raporundaki API/doküman hatalarını düzelttir.
+2. F2a sonrası: F2b efektler (Sonnet), F2c malzeme (Carbon). F5a sonrası: F5b cisimler (Carbon-2), mermi (Sonnet), test dünyası.
 
 ## Gece modu notları
 

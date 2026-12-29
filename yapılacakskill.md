@@ -142,6 +142,17 @@ Başlangıç bütçeleri `[PLAN]`, motor ölçümüyle güncellenecek:
 - Uzaktaki nesneye ayrı sade model (LOD) veya düz kart ver.
 - Dışa aktarmadan önce modifier'ları uygula, üçgen sayısını yaz, `angine check` çalıştır.
 
+### Kullanıcı teknik adı verirse
+
+"Bloom, PBR, AO, displacement kullan" gibi istek geldiğinde:
+
+1. Her adın amacını bul: derinlik, parıltı, temas gölgesi, renk havası.
+2. Motorun karşılığına bak (`docs/ai/techniques.md` `[PLAN]`).
+3. Ucuzdan pahalıya seç: pişir, dokuya koy, tek geçişe ekle, en son canlı hesapla.
+4. Teker teker aç, her birinin GPU maliyetini ölç.
+5. Bütçe aşılırsa görüntüye en az katkı vereni kapat.
+6. Yapılamayanı veya karşılıkla yapılanı kullanıcıya açıkça yaz.
+
 ### Uyarı işaretleri
 
 - Her kare nesne oluşturma, sahnede arama veya metin birleştirme.
@@ -183,6 +194,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F1 | Olay kuyruğu adım sonunda silinince bazı sistemler olayı kaçırıyor | Üretici, erken çalışan aboneden sonra gelebilir | Her abone kendi okuma konumunu tutar; herkes okuyunca yer boşalır | - | Olayı herkes görmeden silme |
+| F1 | Release derlemesi iki ajan çalışırken 6 dakika | Tam LTO + ortak `target` kilidi | Günlük işte `thin` LTO, pakette `dist` profili, ajan başına ayrı `CARGO_TARGET_DIR` | temizden 86 s, artımlı 23 s | Hızlı deneme derlemesi ile yayın derlemesini ayır |
+| F1 | Arena hizası yanlış olabilir | Tamponun başlangıç adresi hizalı olmak zorunda değil | Konumu değil gerçek adresi hizala | - | Bellek ayırıcıyı Miri ile sına |
 | F0 | Bellek sayacı 0 gösterse de sürücü bellek ayırabilir | Rust sayacı yalnızca Rust heap'ini görür | Raporda ölçüm kapsamını yaz | - | Bir ölçümün neyi görmediğini sayıyla birlikte raporla |
 | F0 | Tek koşuda en kötü kare 28,3 ms, sonraki 3 koşuda 16,7-17,7 ms | Tek seferlik sistem gürültüsü | En az 3 koşu, ortalama ve %1 kareye bak | - | Tek ölçüme göre karar verme; aykırı değeri gizleme |
 | F0 | Wayland'da monitör hızı pencere açılırken bilinmiyor | Ekran pencereye sonradan atanıyor | Rapor anında yeniden sor | null / 60,03 Hz | Pencere bilgisini açılışta kesin sayma |
