@@ -1,6 +1,8 @@
 use super::*;
+use crate::core::error::{AngineError, SAVED_STATE_INVALID};
 use crate::core::event::EventQueue;
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnimEvent {
@@ -8,24 +10,24 @@ pub struct AnimEvent {
     pub event: usize,
 }
 
-struct Playback<'a> {
-    action: &'a Action<'a>,
+struct Playback {
+    action: Action,
     time: i64,
     speed: f64,
     cursor: Cursor,
 }
 
-impl<'a> Playback<'a> {
-    fn new(action: &'a Action<'a>) -> Self {
+impl Playback {
+    fn new(action: &Action) -> Self {
         let time = if action.speed < 0.0 && !action.looping { action.clip.duration } else { 0 };
-        Self { action, time, speed: action.speed, cursor: [[0; 3]; MAX_BONES] }
+        Self { action: action.clone(), time, speed: action.speed, cursor: [[0; 3]; MAX_BONES] }
     }
     fn position(&self, t: i64) -> i64 {
         let d = self.action.clip.duration;
         if self.action.looping { t.rem_euclid(d) } else { t.clamp(0, d) }
     }
     fn advance(&mut self, id: u32, queue: Option<&mut EventQueue<AnimEvent>>) {
-        let a = self.action;
+        let a = &self.action;
         let from = self.time;
         let end = from.saturating_add(ticks(self.speed / 60.0));
         self.time = self.position(end);
@@ -42,7 +44,7 @@ impl<'a> Playback<'a> {
         if from < to {
             let last = if a.looping { to / d } else { 0 };
             for cycle in 0..=last {
-                for &(t, event) in &a.events {
+                for &(t, event) in &*a.events {
                     let at = (cycle * d).saturating_add(t);
                     if from < at && at <= to {
                         emit(event)
@@ -64,6 +66,53 @@ impl<'a> Playback<'a> {
     fn sample(&mut self, pose: &mut Pose, mask: u64, weight: f32) {
         self.action.clip.sample((self.time as f64 / HZ as f64) as f32, &mut self.cursor, pose, mask, weight)
     }
+}
+
+/// One playing action in a save. Times are clock ticks, `speed` is `f64::to_bits`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PlaybackSave {
+    action: String,
+    time: i64,
+    speed: u64,
+}
+
+/// Everything `Player` needs to go on bit for bit. `f64` values are stored as bits, because text
+/// formats may round them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlayerSave {
+    current: PlaybackSave,
+    outgoing: Option<PlaybackSave>,
+    layer: Option<(PlaybackSave, u64, f32)>,
+    fade_elapsed: u64,
+    /// Translation, rotation, scale of every bone: frozen, base, previous, pose.
+    poses: [Vec<[f32; 10]>; 4],
+    rate: u8,
+    phase: u8,
+    /// (neck, head, direction, yaw limit, pitch limit, response)
+    look: Option<(usize, usize, [f32; 3], f32, f32, f32)>,
+    angles: [f32; 2],
+}
+
+fn pack_pose(pose: &Pose, bones: usize) -> Vec<[f32; 10]> {
+    pose[..bones]
+        .iter()
+        .map(|t| {
+            let ([a, b, c], [d, e, f, g], [h, i, j]) = (t.translation.into(), t.rotation.into(), t.scale.into());
+            [a, b, c, d, e, f, g, h, i, j]
+        })
+        .collect()
+}
+
+fn unpack_pose(saved: &[[f32; 10]]) -> Pose {
+    let mut pose = [Transform::IDENTITY; MAX_BONES];
+    for (t, v) in pose.iter_mut().zip(saved) {
+        *t = Transform {
+            translation: Vec3::new(v[0], v[1], v[2]),
+            rotation: Quat::from_xyzw(v[3], v[4], v[5], v[6]),
+            scale: Vec3::new(v[7], v[8], v[9]),
+        };
+    }
+    pose
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,11 +153,12 @@ impl Palette {
     }
 }
 
-pub struct Player<'a> {
+/// Keeps its own handles to the actions it plays, so it borrows nothing.
+pub struct Player {
     id: u32,
-    current: Playback<'a>,
-    outgoing: Option<Playback<'a>>,
-    layer: Option<(Playback<'a>, u64, f32)>,
+    current: Playback,
+    outgoing: Option<Playback>,
+    layer: Option<(Playback, u64, f32)>,
     fade_elapsed: f64,
     frozen: Pose,
     base: Pose,
@@ -119,8 +169,8 @@ pub struct Player<'a> {
     pub look: Option<LookAt>,
     angles: Vec2,
 }
-impl<'a> Player<'a> {
-    pub fn new(id: u32, action: &'a Action<'a>) -> Self {
+impl Player {
+    pub fn new(id: u32, action: &Action) -> Self {
         let mut current = Playback::new(action);
         let mut base = [Transform::IDENTITY; MAX_BONES];
         current.sample(&mut base, u64::MAX, 1.0);
@@ -140,8 +190,8 @@ impl<'a> Player<'a> {
             angles: Vec2::ZERO,
         }
     }
-    pub fn play(&mut self, action: &'a Action<'a>) {
-        assert!(std::ptr::eq(self.current.action.clip.rig, action.clip.rig));
+    pub fn play(&mut self, action: &Action) {
+        assert!(self.current.action.clip.rig.same(&action.clip.rig));
         let old = std::mem::replace(&mut self.current, Playback::new(action));
         self.frozen = self.base;
         // An interrupted blend starts from its last composite, before layer and look.
@@ -152,9 +202,9 @@ impl<'a> Player<'a> {
         assert!(speed.is_finite());
         self.current.speed = speed;
     }
-    pub fn layer(&mut self, action: Option<&'a Action<'a>>, mask: u64, weight: f32) {
+    pub fn layer(&mut self, action: Option<&Action>, mask: u64, weight: f32) {
         self.layer = action.map(|a| {
-            assert!(std::ptr::eq(a.clip.rig, self.current.action.clip.rig));
+            assert!(a.clip.rig.same(&self.current.action.clip.rig));
             // `max` turns NaN into 0; `clamp` alone keeps it and spoils every bone.
             (Playback::new(a), mask, weight.clamp(0.0, 1.0).max(0.0))
         });
@@ -167,6 +217,86 @@ impl<'a> Player<'a> {
         self.previous = self.pose;
         self.phase = 0;
     }
+    /// Allocates; not for use inside a frame.
+    pub fn save(&self) -> PlayerSave {
+        let play =
+            |p: &Playback| PlaybackSave { action: p.action.name().to_owned(), time: p.time, speed: p.speed.to_bits() };
+        let bones = self.current.action.clip.rig.bones.len();
+        PlayerSave {
+            current: play(&self.current),
+            outgoing: self.outgoing.as_ref().map(play),
+            layer: self.layer.as_ref().map(|(p, mask, weight)| (play(p), *mask, *weight)),
+            fade_elapsed: self.fade_elapsed.to_bits(),
+            poses: [&self.frozen, &self.base, &self.previous, &self.pose].map(|p| pack_pose(p, bones)),
+            rate: match self.rate {
+                Update::Full => 0,
+                Update::Hold10 => 1,
+                Update::Interpolate10 => 2,
+            },
+            phase: self.phase,
+            look: self.look.map(|l| (l.neck, l.head, l.direction.into(), l.yaw_limit, l.pitch_limit, l.response)),
+            angles: self.angles.into(),
+        }
+    }
+
+    /// Takes over a saved state. `character` holds the actions, on the skeleton this player plays.
+    /// A save is untrusted: every field is checked first and a bad one changes nothing (E1302).
+    pub fn restore(&mut self, character: &Character, save: &PlayerSave) -> Result<(), AngineError> {
+        let rig = self.current.action.clip.rig.clone();
+        let bones = rig.bones.len();
+        let mut bad = Vec::new();
+        let mut play = |field: &'static str, s: &PlaybackSave| {
+            let action = character.action(&s.action).filter(|a| a.clip.rig.same(&rig));
+            let speed = f64::from_bits(s.speed);
+            match action.filter(|a| (0..=a.clip.duration).contains(&s.time) && speed.is_finite()) {
+                Some(a) => Some(Playback { time: s.time, speed, ..Playback::new(a) }),
+                None => {
+                    bad.push(field);
+                    None
+                }
+            }
+        };
+        let current = play("current", &save.current);
+        let outgoing = save.outgoing.as_ref().and_then(|s| play("outgoing", s));
+        let layer = save.layer.as_ref().and_then(|(s, mask, weight)| Some((play("layer", s)?, *mask, *weight)));
+        let fade_elapsed = f64::from_bits(save.fade_elapsed);
+        let poses_ok = save.poses.iter().all(|p| p.len() == bones && p.as_flattened().iter().all(|v| v.is_finite()));
+        let look_ok = save.look.is_none_or(|(neck, head, direction, yaw, pitch, response)| {
+            neck < bones && head < bones && [yaw, pitch, response].iter().chain(&direction).all(|v| v.is_finite())
+        });
+        for (ok, field) in [
+            (save.layer.as_ref().is_none_or(|l| (0.0..=1.0).contains(&l.2)), "layer weight"),
+            (fade_elapsed >= 0.0, "fade_elapsed"),
+            (poses_ok, "poses"),
+            (save.rate < 3, "rate"),
+            (save.phase < 6, "phase"),
+            (look_ok, "look"),
+            (save.angles.iter().all(|v| v.is_finite()), "angles"),
+        ] {
+            if !ok {
+                bad.push(field);
+            }
+        }
+        let Some(current) = current.filter(|_| bad.is_empty()) else {
+            return Err(AngineError::new(SAVED_STATE_INVALID, "Player", bad.join(", "), "a save of this character"));
+        };
+        let [frozen, base, previous, pose] = [0, 1, 2, 3].map(|i| unpack_pose(&save.poses[i]));
+        (self.current, self.outgoing, self.layer, self.fade_elapsed) = (current, outgoing, layer, fade_elapsed);
+        (self.frozen, self.base, self.previous, self.pose) = (frozen, base, previous, pose);
+        self.rate = [Update::Full, Update::Hold10, Update::Interpolate10][usize::from(save.rate)];
+        self.phase = save.phase;
+        self.look = save.look.map(|(neck, head, direction, yaw_limit, pitch_limit, response)| LookAt {
+            neck,
+            head,
+            direction: direction.into(),
+            yaw_limit,
+            pitch_limit,
+            response,
+        });
+        self.angles = save.angles.into();
+        Ok(())
+    }
+
     pub fn step(&mut self, rate: Update, events: &mut EventQueue<AnimEvent>) {
         self.current.advance(self.id, Some(events));
         if let Some(old) = &mut self.outgoing {
@@ -207,7 +337,7 @@ impl<'a> Player<'a> {
             layer.sample(&mut self.pose, *mask, *weight)
         }
         if let Some(l) = self.look {
-            let rig = self.current.action.clip.rig;
+            let rig = &self.current.action.clip.rig;
             let mut bone = Some(l.head);
             let mut q = Quat::IDENTITY;
             let mut neck_to_head = Quat::IDENTITY;
@@ -235,7 +365,7 @@ impl<'a> Player<'a> {
         }
     }
     pub fn render(&self, alpha: f32, out: &mut Palette) {
-        let rig = self.current.action.clip.rig;
+        let rig = &self.current.action.clip.rig;
         let t = match self.rate {
             Update::Full => alpha,
             Update::Hold10 => 1.0,

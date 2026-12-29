@@ -15,7 +15,7 @@ fn rig() -> Skeleton {
     )
     .unwrap()
 }
-fn constant(rig: &Skeleton, x: f32) -> Clip<'_> {
+fn constant(rig: &Skeleton, x: f32) -> Clip {
     let mut k = vec![Tracks::default(); 2];
     k[0].translation.push((0.0, x * Vec3::X));
     k[1].translation.push((0.0, Vec3::X + x * Vec3::Y));

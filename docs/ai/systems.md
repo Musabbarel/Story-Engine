@@ -47,7 +47,7 @@ EventQueue::<T>::new(capacity, when_full)      EventQueue::<T>::from_spec(&Sys::
 queue.push(event) -> PushOutcome               // Stored | RecycledOldest | Skipped | Rejected
 queue.read(sub) -> ReadIter<'_, T>             // multi-subscriber exact-once FIFO (&T)
 queue.pop_for(sub) -> Option<T>                // T: Clone; releases borrow between iterations
-queue.drain() -> Drain<'_, T>                  // single-consumer FIFO by value
+queue.drain() -> Drain<'_, T>                  // single-consumer FIFO by value; events not reached stay queued
 queue.stats() -> EventStats                    // capacity, pending, peak, pushed, recycled, skipped, rejected, dropped()
 
 // Scheduler<W>: deterministic registration order.

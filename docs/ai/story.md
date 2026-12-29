@@ -43,6 +43,10 @@ Types:
 - Ids inside a `StoryEvent` are `u16`; turn them into names with `story.name(space, id)`. The variants are in
   `engine/src/story/run.rs`; a `match` needs a `_ => {}` arm for those you do not use.
 
+Keys of the language files that no story file uses are kept, so the game's own text (HUD, key
+list) comes from the same tables: `story.id(Space::Line, "hud.saved")`, then `story.text(id)`. One
+missing in a language is a warning, also in the fallback; `text` then returns the fallback or `?`.
+
 ## Data format
 
 `Some(..)` is never needed: write `next: "b"`. Ids are strings. Positions are `(x, y, z)` metres,

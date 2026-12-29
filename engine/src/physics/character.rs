@@ -6,8 +6,9 @@ use super::bodies::Bodies;
 use super::body::{Body, BodyDesc, Motion};
 use super::shape::{Layers, Pose, Radians, Shape, SurfaceId};
 use super::world::{Filter, Hit, ObjectId, Overlap, Scene, StaticWorld};
-use crate::core::error::{AngineError, CHARACTER_CONFIG_INVALID};
+use crate::core::error::{AngineError, CHARACTER_CONFIG_INVALID, SAVED_STATE_INVALID};
 use crate::core::pool::Handle;
+use crate::core::state::CharacterSave;
 use crate::core::step::FixedStep;
 
 /// Contacts handled in one move. The motion left after the last one is dropped.
@@ -185,6 +186,73 @@ impl Character {
             standing_room: Shape::capsule(c.radius * 0.995, c.height - 0.01 * c.radius)?,
             config,
         })
+    }
+
+    /// Metres per second from the next step on, for running and walking. A negative or
+    /// non-finite speed changes nothing.
+    pub fn set_walk_speed(&mut self, speed: f32) {
+        if speed.is_finite() && speed >= 0.0 {
+            self.config.walk_speed = speed;
+        }
+    }
+
+    pub fn save(&self) -> CharacterSave {
+        let ground = self.ground.map(|g| {
+            let (kind, index) = match g.object {
+                ObjectId::Triangle(i) => (0, i),
+                ObjectId::Solid(i) => (1, i),
+                ObjectId::Moving(i) => (2, i),
+            };
+            (g.point.into(), g.normal.into(), kind, index, g.surface.0)
+        });
+        CharacterSave {
+            position: self.position.into(),
+            velocity: self.velocity.into(),
+            wish: self.wish.into(),
+            ground,
+            crouching: self.crouching,
+            walk_speed: self.config.walk_speed,
+        }
+    }
+
+    /// Takes over a saved state and moves its own body there. Restore `bodies` before this. A save
+    /// is untrusted: every field is checked first and a bad one changes nothing (E1302).
+    pub fn restore(&mut self, save: &CharacterSave, bodies: &mut Bodies) -> Result<(), AngineError> {
+        let finite = |v: &[f32; 3]| v.iter().all(|x| x.is_finite());
+        let bad: Vec<&str> = [
+            (finite(&save.position), "position"),
+            (finite(&save.velocity), "velocity"),
+            (finite(&save.wish), "wish"),
+            (save.ground.is_none_or(|g| finite(&g.0) && finite(&g.1) && g.2 < 3), "ground"),
+            (save.walk_speed.is_finite() && save.walk_speed >= 0.0, "walk_speed"),
+        ]
+        .iter()
+        .filter(|c| !c.0)
+        .map(|c| c.1)
+        .collect();
+        if !bad.is_empty() {
+            return Err(AngineError::new(SAVED_STATE_INVALID, "Character", bad.join(", "), "finite numbers"));
+        }
+        let crouched = self.crouching;
+        (self.position, self.velocity) = (save.position.into(), save.velocity.into());
+        (self.wish, self.crouching) = (save.wish.into(), save.crouching);
+        self.config.walk_speed = save.walk_speed;
+        self.ground = save.ground.map(|(point, normal, kind, index, surface)| {
+            let object = match kind {
+                0 => ObjectId::Triangle(index),
+                1 => ObjectId::Solid(index),
+                _ => ObjectId::Moving(index),
+            };
+            Ground { point: point.into(), normal: normal.into(), object, surface: SurfaceId(surface) }
+        });
+        if crouched != self.crouching {
+            bodies.replace_shape(self.body, self.shape(), Pose::at(Vec3::Y * (0.5 * self.height())));
+        }
+        bodies.set_ignored(self.body, self.ground.map(|g| g.object));
+        if bodies.get(self.body).is_some_and(|b| b.pose().position() != self.position) {
+            bodies.teleport(self.body, Pose::at(self.position));
+        }
+        Ok(())
     }
 
     /// `None` in the air.

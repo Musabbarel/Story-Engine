@@ -8,6 +8,7 @@ pub use player::*;
 
 use crate::core::error::*;
 use glam::{Mat4, Quat, Vec3};
+use std::sync::Arc;
 
 pub const MAX_BONES: usize = 48;
 type Pose = [Transform; MAX_BONES];
@@ -50,9 +51,11 @@ pub struct Socket {
     pub bone: usize,
     pub offset: Mat4,
 }
+/// Shared by its clips, actions and players: a clone is two reference counts.
+#[derive(Clone)]
 pub struct Skeleton {
-    bones: Vec<Bone>,
-    sockets: Vec<Socket>,
+    bones: Arc<[Bone]>,
+    sockets: Arc<[Socket]>,
 }
 impl Skeleton {
     pub fn new(bones: Vec<Bone>, sockets: Vec<Socket>) -> Result<Self, AngineError> {
@@ -84,10 +87,14 @@ impl Skeleton {
                 return Err(AngineError::new(ANIM_BONE, &s.name, s.bone.to_string(), ANIM_BONE.fix));
             }
         }
-        Ok(Self { bones, sockets })
+        Ok(Self { bones: bones.into(), sockets: sockets.into() })
     }
     pub fn bone(&self, name: &str) -> Option<usize> {
         self.bones.iter().position(|b| b.name == name)
+    }
+    /// Clips and actions fit a player only when they were built on the same skeleton.
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.bones, &other.bones)
     }
     pub fn socket(&self, name: &str) -> Option<&Socket> {
         self.sockets.iter().find(|s| s.name == name)

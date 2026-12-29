@@ -260,7 +260,7 @@ impl ActionMap {
 
     /// Parses RON text. Syntax and schema errors report line and column.
     pub fn from_ron_str(text: &str, origin: &str) -> Result<Self, AngineError> {
-        let cfg: InputConfig = ron::from_str(text).map_err(|e| {
+        let cfg: InputConfig = crate::core::data_ron().from_str(text).map_err(|e| {
             bad(error::INPUT_FILE_INVALID, origin.into(), e.to_string(), "valid RON, see docs/ai/input.md")
         })?;
         Self::from_config(&cfg, origin)

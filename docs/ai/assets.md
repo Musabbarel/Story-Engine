@@ -36,6 +36,7 @@ Every file goes through the engine's own reader and all errors are printed at on
 | `input.ron`, `bindings.ron`, `menu.ron`, `*.input.ron` | input bindings |
 | file in `lang/` or `play/`, a folder with `lang/`, or `story.ron` | story folder; `play/*.ron` scripts are played |
 | file in `items/`, `npcs/`, or next to `points.ron` | items / npcs folder |
+| file in `tables/` | the game's own data table: listed under `not checked` |
 | file in `effects/`, `characters/`, `input/` | particle effect / character / input bindings |
 
 A file of a folder kind loads its whole folder. Any other `.ron` gives warning E1200 (an error

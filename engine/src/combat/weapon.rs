@@ -1,10 +1,13 @@
 //! The state machine of the held item: one `step` per 60 Hz tick. It plays nothing and hits
 //! nothing; `WeaponOut` says what the game has to do this step.
 
+use serde::{Deserialize, Serialize};
+
 use super::Rng;
 use super::item::{ActionDef, Clip, ClipName, Item, Marker, Markers};
+use crate::core::error::{AngineError, SAVED_STATE_INVALID};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeaponState {
     #[default]
     Holstered,
@@ -59,6 +62,26 @@ pub struct Recoil {
 /// Share of the recoil left after one step (recovery rate 8 per second).
 const RECOVER: f32 = 0.875;
 
+/// The longest `time` a save may hold: an hour of steps.
+const MAX_TIME: u32 = 60 * 60 * 60;
+
+/// Everything of a `Weapon` that a save keeps.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct WeaponSave {
+    state: WeaponState,
+    time: u32,
+    ammo: u16,
+    reserve: u16,
+    buffer: u32,
+    holster_wanted: bool,
+    reload_wanted: bool,
+    window_open: bool,
+    done: bool,
+    /// Pitch, yaw.
+    recoil: [f32; 2],
+    rng: u64,
+}
+
 /// One held item of one owner.
 #[derive(Clone, Copy, Debug)]
 pub struct Weapon {
@@ -100,6 +123,55 @@ impl Weapon {
             recoil: Recoil::default(),
             rng: Rng::new(seed),
         }
+    }
+
+    pub fn save(&self) -> WeaponSave {
+        WeaponSave {
+            state: self.state,
+            time: self.time,
+            ammo: self.ammo,
+            reserve: self.reserve,
+            buffer: self.buffer,
+            holster_wanted: self.holster_wanted,
+            reload_wanted: self.reload_wanted,
+            window_open: self.window_open,
+            done: self.done,
+            recoil: [self.recoil.pitch, self.recoil.yaw],
+            rng: self.rng.state(),
+        }
+    }
+
+    /// Takes over a saved state of the same `item`. A save is untrusted: every field is checked
+    /// first and a bad one changes nothing (E1302).
+    pub fn restore(&mut self, item: &Item, save: &WeaponSave) -> Result<(), AngineError> {
+        let full = Weapon::new(item, 0).ammo;
+        let bad: Vec<&str> = [
+            (save.time <= MAX_TIME, "time"),
+            (save.ammo <= full, "ammo"),
+            (save.buffer <= item.buffer, "buffer"),
+            (save.recoil.iter().all(|v| v.is_finite()), "recoil"),
+        ]
+        .iter()
+        .filter(|c| !c.0)
+        .map(|c| c.1)
+        .collect();
+        if !bad.is_empty() {
+            return Err(AngineError::new(SAVED_STATE_INVALID, "Weapon", bad.join(", "), "a save of this item"));
+        }
+        *self = Weapon {
+            state: save.state,
+            time: save.time,
+            ammo: save.ammo,
+            reserve: save.reserve,
+            buffer: save.buffer,
+            holster_wanted: save.holster_wanted,
+            reload_wanted: save.reload_wanted,
+            window_open: save.window_open,
+            done: save.done,
+            recoil: Recoil { pitch: save.recoil[0], yaw: save.recoil[1] },
+            rng: Rng::new(save.rng),
+        };
+        Ok(())
     }
 
     pub fn state(&self) -> WeaponState {

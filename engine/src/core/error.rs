@@ -415,6 +415,9 @@ catalog! {
     CHECK_PATH = "E1201", "check_path_unreadable",
         "A path given to `angine check` does not exist or cannot be read.",
         "Check the path and permissions.";
+    SAVED_STATE_INVALID = "E1302", "saved_state_invalid",
+        "A saved weapon, animation player or character state is damaged or was made with other data.",
+        "Restore it with the items and characters it was saved with; the named fields are wrong.";
     GAME_LOAD = "E1300", "game_load_failed",
         "The game's level, character models or data lack something the game needs.",
         "Add what the message names; see game/assets/README.md for the level contract.";

@@ -13,7 +13,7 @@ mod weapon;
 pub use ballistics::{Ballistics, Casing, MARKS, Mark, Projectile, SHELLS, SHOTS};
 pub use item::{ActionDef, ClipInfo, ClipName, Item, ItemSet, Marker, Markers, MeleeDef, Names, ShotDef, SoundName};
 pub use melee::{MAX_TARGETS, Melee};
-pub use weapon::{Recoil, Weapon, WeaponInput, WeaponOut, WeaponState};
+pub use weapon::{Recoil, Weapon, WeaponInput, WeaponOut, WeaponSave, WeaponState};
 
 use glam::Vec3;
 
@@ -117,6 +117,11 @@ pub struct Rng(u64);
 impl Rng {
     pub const fn new(seed: u64) -> Self {
         Self(seed)
+    }
+
+    /// `Rng::new(state())` continues the same sequence.
+    pub(crate) const fn state(&self) -> u64 {
+        self.0
     }
 
     /// Uniform in [0, 1).

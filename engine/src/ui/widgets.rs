@@ -114,7 +114,7 @@ impl Ui<'_> {
         let Rect(x, y, w, _) = self.safe();
         let width = (w * 0.46).min(424.);
         let px = if right { x + w - width } else { x };
-        self.rect(Rect(px, y, width, 72. + n.min(7) as f32 * 32.), 14., PANEL);
+        self.rect(Rect(px, y, width, 72. + n as f32 * 32.), 14., PANEL);
         self.text(Rect(px + 20., y + 8., width - 40., 46.), title, Size::Body, Align::Left, ACCENT);
         Rect(px + 20., y + 54., width - 40., 32.)
     }
@@ -123,8 +123,10 @@ impl Ui<'_> {
         self.text(Rect(r.0 + r.2 * 0.6, r.1, r.2 * 0.4, r.3), val, Size::Small, Align::Right, MUTED);
     }
     pub fn keys(&mut self, title: &str, keys: &[(&str, &str)]) {
-        let mut row = self.panel(title, keys.len(), true);
-        for &(name, key) in keys.iter().take(7) {
+        // Every row that fits in the safe area.
+        let shown = keys.len().min(((self.safe().3 - 72.) / 32.) as usize);
+        let mut row = self.panel(title, shown, true);
+        for &(name, key) in &keys[..shown] {
             self.pair(row, name, key);
             row.1 += 32.;
         }
@@ -134,7 +136,7 @@ impl Ui<'_> {
         let mut out = &mut buf[..];
         write!(out, "{fps} FPS").unwrap();
         let n = 64 - out.len();
-        let mut row = self.panel(std::str::from_utf8(&buf[..n]).unwrap(), systems.len(), false);
+        let mut row = self.panel(std::str::from_utf8(&buf[..n]).unwrap(), systems.len().min(7), false);
         for &(name, ms) in systems.iter().take(7) {
             let mut out = &mut buf[..];
             write!(out, "{ms:.2} ms").unwrap();

@@ -1,6 +1,6 @@
 (
     model: "cup", socket: "hand_r",
-    clips: { "draw": "cup_draw", "idle": "idle", "use": "use", "holster": "holster" },
+    clips: { "idle": "idle", "use": "use" },
     sounds: { "use": "click" },
     use: Consume(amount: 25.0, uses: 3),
 )

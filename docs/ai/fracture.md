@@ -78,6 +78,9 @@ This pure flood fill allocates nothing. It excludes already broken pieces. With 
 remaining anchors it returns all remaining pieces. Swapping meshes, body pooling,
 sounds and particles belong to the game.
 
+`fracture::Material::from_code(record.material)` turns a package break record's number into the
+engine's material (`None` for an unknown number).
+
 ## Inspect
 
 Run `cargo run --release -p angine-pack --example fracture` from the workspace root.

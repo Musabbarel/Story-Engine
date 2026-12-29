@@ -28,7 +28,8 @@ It checks allocations with `core::measure`. The first 120 steps warm up the benc
    in stable ID order, e.g. `["foot", "hit_start"]`. Use one skeleton per character.
    Both return `Err(Vec<AngineError>)`, so `?` into a `Box<dyn Error>` does not compile.
 4. Resolve `character.action("walk")`, `rig.socket("hand_r")` and `rig.bone("head")`
-   once. Keep the rig, clips and character alive while players borrow them.
+   once. Nothing borrows: `Skeleton`, `Clip`, `Action` and `Player` share their
+   data by reference count, so a game may own them all in one struct or drop what it no longer names.
 
 ```ron
 (actions: [
@@ -68,6 +69,12 @@ with the fixed-step clock's alpha in [0, 1]. Drawing never advances playback.
   Dot each row with [x,y,z,1] in bind space. Blend by vertex weights, then apply
   the character world transform. `palette.socket_world(world, socket)` uses the
   same interpolated globals before inverse bind and applies the socket offset.
+
+## Saves
+
+`player.save()` gives a serde `PlayerSave` (actions by name, times, the pose buffers);
+`player.restore(&character, &save)` continues bit for bit. The character must be on the player's
+skeleton. A damaged save is E1302 and changes nothing. Allocates: not for use inside a frame.
 
 ## Event rules
 

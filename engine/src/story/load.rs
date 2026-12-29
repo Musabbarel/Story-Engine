@@ -4,8 +4,6 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use ron::extensions::Extensions;
-
 use super::data::*;
 use crate::core::error::{self, AngineError, ErrorInfo};
 
@@ -612,9 +610,18 @@ impl Loader {
 
     /// Fills the language tables. Returns warnings (missing translations).
     fn languages(&mut self, tables: Vec<(String, Table)>) -> Vec<AngineError> {
+        // Keys no story file uses are kept too, so the game's own text comes from the same table.
+        // They are not required: a missing one is a warning, in the fallback language as well.
         let count = self.p.names[Space::Line as usize].len();
         for (code, table) in &tables {
-            let mut texts: Vec<Option<String>> = vec![None; count];
+            self.at = format!("lang/{code}.ron");
+            for (key, _) in &table.0 {
+                self.intern(Space::Line, key);
+            }
+        }
+        let all = self.p.names[Space::Line as usize].len();
+        for (code, table) in &tables {
+            let mut texts: Vec<Option<String>> = vec![None; all];
             let mut seen: Vec<&str> = Vec::new();
             for (key, text) in &table.0 {
                 self.at = format!("lang/{code}.ron: `{key}`");
@@ -649,21 +656,22 @@ impl Loader {
         };
         self.p.fallback = f;
         let mut warnings = Vec::new();
-        for i in 0..count {
+        for i in 0..all {
             let key = &self.p.names[Space::Line as usize][i];
             for (l, (code, texts)) in self.p.langs.iter().enumerate() {
                 if texts[i].is_some() {
                     continue;
                 }
                 let known = tables[l].1.0.iter().map(|e| e.0.as_str());
-                let info = if l == f { error::STORY_MISSING_TEXT } else { error::STORY_MISSING_TRANSLATION };
+                let required = l == f && i < count;
+                let info = if required { error::STORY_MISSING_TEXT } else { error::STORY_MISSING_TRANSLATION };
                 let e = AngineError::new(
                     info,
                     format!("{} (lang/{code}.ron)", self.line_use[i]),
                     format!("no text for `{key}`"),
                     suggest(key, known),
                 );
-                if l == f { self.errors.push(e) } else { warnings.push(e) }
+                if required { self.errors.push(e) } else { warnings.push(e) }
             }
         }
         warnings
@@ -671,8 +679,7 @@ impl Loader {
 }
 
 fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str, errors: &mut Vec<AngineError>) -> Option<T> {
-    let options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
-    match options.from_str(text) {
+    match crate::core::data_ron().from_str(text) {
         Ok(v) => Some(v),
         Err(e) => {
             errors.push(AngineError::new(

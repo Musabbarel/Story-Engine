@@ -2,6 +2,7 @@ use super::*;
 use crate::combat::{ClipInfo, Marker, Markers};
 use serde::Deserialize;
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,17 +33,19 @@ struct File {
     actions: Vec<Entry>,
 }
 
-pub struct Action<'a> {
-    name: String,
-    pub(super) clip: &'a Clip<'a>,
+/// A clone shares the clip, the name and the markers; `Player` keeps its own.
+#[derive(Clone)]
+pub struct Action {
+    name: Arc<str>,
+    pub(super) clip: Clip,
     pub(super) fade: f32,
     pub(super) speed: f64,
     pub(super) looping: bool,
-    pub(super) events: Vec<(i64, usize)>,
+    pub(super) events: Arc<[(i64, usize)]>,
 }
-pub struct Character<'a>(Vec<Action<'a>>);
+pub struct Character(Vec<Action>);
 
-impl Action<'_> {
+impl Action {
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -76,11 +79,11 @@ fn unknown<'a>(path: &str, name: &str, names: impl Iterator<Item = &'a str>) -> 
     let hint = names.min_by_key(|n| distance(name, n)).unwrap_or("no names registered");
     AngineError::new(ANIM_NAME, path, name, hint)
 }
-impl<'a> Character<'a> {
-    pub fn action(&self, name: &str) -> Option<&Action<'a>> {
-        self.0.iter().find(|a| a.name == name)
+impl Character {
+    pub fn action(&self, name: &str) -> Option<&Action> {
+        self.0.iter().find(|a| *a.name == *name)
     }
-    pub fn actions(&self) -> &[Action<'a>] {
+    pub fn actions(&self) -> &[Action] {
         &self.0
     }
     /// What `combat` needs to know about an action. `events` is the list given to `load`; names that
@@ -95,25 +98,17 @@ impl<'a> Character<'a> {
         }
         Some(ClipInfo { name: action, seconds: found.seconds(), markers })
     }
-    pub fn load(
-        path: impl AsRef<Path>,
-        clips: &[(&str, &'a Clip<'a>)],
-        events: &[&str],
-    ) -> Result<Self, Vec<AngineError>> {
+    pub fn load(path: impl AsRef<Path>, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<AngineError>> {
         let path = path.as_ref();
         let label = path.display().to_string();
         let text = std::fs::read_to_string(path)
             .map_err(|e| vec![AngineError::new(ANIM_FILE, &label, e.to_string(), "readable RON")])?;
         Self::parse(&label, &text, clips, events)
     }
-    pub fn parse(
-        path: &str,
-        text: &str,
-        clips: &[(&str, &'a Clip<'a>)],
-        events: &[&str],
-    ) -> Result<Self, Vec<AngineError>> {
-        let file: File =
-            ron::from_str(text).map_err(|e| vec![AngineError::new(ANIM_FILE, path, e.to_string(), "character RON")])?;
+    pub fn parse(path: &str, text: &str, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<AngineError>> {
+        let file: File = crate::core::data_ron()
+            .from_str(text)
+            .map_err(|e| vec![AngineError::new(ANIM_FILE, path, e.to_string(), "character RON")])?;
         let mut errors = Vec::new();
         let mut actions = Vec::<Action>::new();
         for (i, a) in file.actions.iter().enumerate() {
@@ -150,16 +145,16 @@ impl<'a> Character<'a> {
             }
             markers.sort_by_key(|m| m.0);
             if let Some(clip) = clip {
-                if actions.first().is_some_and(|b| !std::ptr::eq(b.clip.rig, clip.rig)) {
+                if actions.first().is_some_and(|b| !b.clip.rig.same(&clip.rig)) {
                     errors.push(bad("different skeleton"))
                 }
                 actions.push(Action {
-                    name: a.name.clone(),
-                    clip,
+                    name: a.name.as_str().into(),
+                    clip: clip.clone(),
                     fade: a.fade,
                     speed: a.speed,
                     looping: a.looping,
-                    events: markers,
+                    events: markers.into(),
                 });
             }
         }

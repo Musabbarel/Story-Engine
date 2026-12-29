@@ -135,6 +135,12 @@ player.is_crouching()   player.height()   player.shape()   player.pose()
 CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
 ```
 
+`player.set_walk_speed(metres_per_second)` changes `walk_speed` while the game runs (running,
+walking, wading). `player.save()` gives a serde `angine_engine::core::state::CharacterSave`;
+`player.restore(&save, &mut bodies)` takes it over and moves the body there. Restore `bodies` first;
+`Bodies` itself has no save yet, so the bit-for-bit promise holds only where the bodies are the same.
+A damaged save is E1302 and changes nothing.
+
 | `CharacterConfig` field | Default |
 |---|---|
 | `radius`, `height`, `crouch_height` | 0.35, 1.8, 1.0 m |

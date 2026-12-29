@@ -16,14 +16,15 @@ let mut particles = Particles::default();
 let id = particles.start(&smoke, Vec3::ZERO, 73).unwrap();
 // Each fixed 60 Hz step, after updating sockets:
 particles.follow(id, socket_position);
-particles.step(&camera);
+particles.step(&camera);              // or step(eye): sleep by distance only, no view cull
 // Once per render frame:
 let batches = particles.pack(&camera, plan.alpha);
 // Upload batches.alpha then batches.additive before the next mutable call.
 particles.stop(id);
 ```
 
-Load effects before creating the system. Keep them alive while borrowed.
+`step` takes an eye position (`Vec3`) or a `&Camera`; only `pack` needs the camera. `start` takes
+`&Effect`, borrowed for the system's life, or `Arc<Effect>` for an owner that cannot lend it.
 `Effect::parse(name, source)` also accepts embedded RON. E1000 reports a file or
 parse error with the nearest field or variant when available. E1001 lists all
 invalid parameter groups in a parsed effect. Both return a vector of catalog errors.
@@ -64,7 +65,7 @@ ranges use tuples. Metres, seconds, radians, Y up. Sample ranges are uniform.
 | blend | Alpha | Alpha or Additive |
 | fade | (40.,60.) | Linear opacity fade between camera distances |
 | radius | 3. | Frustum test sphere radius at source, include travel and sprite size |
-| floor | None | Some(y) stops motion at world height |
+| floor | none | `floor: y` stops motion at world height (`Some(y)` also parses) |
 | priority | 1 | 0..255, higher wins |
 
 Size and colour take 1 to 4 strictly increasing (normalized age, value) keys.

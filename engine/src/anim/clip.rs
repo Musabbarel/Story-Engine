@@ -70,9 +70,10 @@ struct Joint {
     rotation: Channel<Quat>,
     scale: Channel<Vec3>,
 }
-pub struct Clip<'a> {
-    pub(super) rig: &'a Skeleton,
-    joints: Vec<Joint>,
+#[derive(Clone)]
+pub struct Clip {
+    pub(super) rig: Skeleton,
+    joints: Arc<[Joint]>,
     pub(super) duration: i64,
     stats: Compression,
 }
@@ -84,8 +85,8 @@ pub(super) fn ticks(seconds: f64) -> i64 {
 }
 pub(super) type Cursor = [[usize; 3]; MAX_BONES];
 
-impl<'a> Clip<'a> {
-    pub fn new(rig: &'a Skeleton, duration: f64, tracks: &[Tracks]) -> Result<Self, AngineError> {
+impl Clip {
+    pub fn new(rig: &Skeleton, duration: f64, tracks: &[Tracks]) -> Result<Self, AngineError> {
         let length = ticks(duration);
         let duration = duration as f32;
         if !(1..=i64::MAX / 4).contains(&length) || tracks.len() != rig.bones.len() {
@@ -118,7 +119,7 @@ impl<'a> Clip<'a> {
                 scale: Channel::pack(&k.scale, b.rest.scale, &mut times, &mut stats),
             });
         }
-        let mut clip = Self { rig, joints, duration: length, stats };
+        let mut clip = Self { rig: rig.clone(), joints: joints.into(), duration: length, stats };
         clip.stats.max_joint_error_mm = clip.measure_error(tracks, duration);
         Ok(clip)
     }

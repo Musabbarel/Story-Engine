@@ -62,7 +62,7 @@ Ui::choices takes a slice of Choice { label, disabled } and the focus index.
 Some(reason) dims a row and prints its reason. Game logic owns selection.
 Four rows are visible around focus. Ui::timings(fps, systems) takes pairs of
 names and milliseconds. Ui::keys(title, keys) takes label and binding pairs.
-Both show the first seven rows. Ui::prompt accepts progress from 0 to 1.
+Ui::timings shows the first seven rows; Ui::keys shows every row that fits (28). Ui::prompt accepts progress from 0 to 1.
 Ui::crosshair draws a dot. Draw the menu on its own screen.
 
 ## Menu

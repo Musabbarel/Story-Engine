@@ -7,6 +7,7 @@ use crate::{
 pub use data::Effect;
 use data::{Blend, Emission, Shape};
 use glam::{Quat, Vec3, Vec4};
+use std::sync::Arc;
 pub const CAPACITY: usize = 4096;
 pub const MAX_EMITTERS: usize = 64;
 const DT: f32 = 1. / 60.;
@@ -32,8 +33,50 @@ pub struct Batches<'a> {
     pub additive: &'a [Instance],
 }
 pub type Id<'a> = Handle<Emitter<'a>>;
+/// The effect an emitter plays: borrowed, or shared by an owner that cannot lend it.
+#[derive(Clone)]
+pub enum EffectRef<'a> {
+    Borrowed(&'a Effect),
+    Shared(Arc<Effect>),
+}
+impl std::ops::Deref for EffectRef<'_> {
+    type Target = Effect;
+    fn deref(&self) -> &Effect {
+        match self {
+            Self::Borrowed(e) => e,
+            Self::Shared(e) => e,
+        }
+    }
+}
+impl<'a> From<&'a Effect> for EffectRef<'a> {
+    fn from(e: &'a Effect) -> Self {
+        Self::Borrowed(e)
+    }
+}
+impl From<Arc<Effect>> for EffectRef<'_> {
+    fn from(e: Arc<Effect>) -> Self {
+        Self::Shared(e)
+    }
+}
+/// What the simulation needs to know about whoever looks. A `Vec3` is the eye alone: emitters
+/// then sleep by distance only. A camera also puts those outside its view to sleep.
+#[derive(Clone, Copy)]
+pub struct Viewer<'c> {
+    pub eye: Vec3,
+    pub frustum: Option<&'c Camera>,
+}
+impl From<Vec3> for Viewer<'_> {
+    fn from(eye: Vec3) -> Self {
+        Self { eye, frustum: None }
+    }
+}
+impl<'c> From<&'c Camera> for Viewer<'c> {
+    fn from(camera: &'c Camera) -> Self {
+        Self { eye: camera.eye, frustum: Some(camera) }
+    }
+}
 pub struct Emitter<'a> {
-    effect: &'a Effect,
+    effect: EffectRef<'a>,
     pos: Vec3,
     last: Vec3,
     rng: u64,
@@ -97,9 +140,9 @@ impl Default for Particles<'_> {
     }
 }
 impl<'a> Particles<'a> {
-    pub fn start(&mut self, effect: &'a Effect, pos: Vec3, seed: u64) -> Option<Id<'a>> {
+    pub fn start(&mut self, effect: impl Into<EffectRef<'a>>, pos: Vec3, seed: u64) -> Option<Id<'a>> {
         self.emitters.spawn(Emitter {
-            effect,
+            effect: effect.into(),
             pos,
             last: pos,
             rng: seed,
@@ -142,19 +185,20 @@ impl<'a> Particles<'a> {
         self.angle.swap_remove(i);
         self.spin.swap_remove(i);
     }
-    pub fn step(&mut self, cam: &Camera) {
+    pub fn step<'c>(&mut self, viewer: impl Into<Viewer<'c>>) {
+        let cam = viewer.into();
         if self.emitters.is_empty() {
             return;
         }
         self.tick = self.tick.wrapping_add(1);
         self.order.clear();
         for (id, e) in self.emitters.iter_mut() {
-            let f = e.effect;
+            let f = &e.effect;
             if matches!(f.shape, Shape::Weather(_)) {
                 e.pos = cam.eye
             }
             e.distance = e.pos.distance(cam.eye);
-            let hidden = e.distance >= f.fade[1] || !cam.sphere_visible(e.pos, f.radius);
+            let hidden = e.distance >= f.fade[1] || cam.frustum.is_some_and(|c| !c.sphere_visible(e.pos, f.radius));
             if hidden {
                 e.sleeping = true;
                 e.last = e.pos;
@@ -167,7 +211,7 @@ impl<'a> Particles<'a> {
         let phase = (self.tick % 3600) as f32 * (std::f32::consts::TAU / 120.);
         for i in (0..self.live()).rev() {
             let e = self.emitters.get_mut(self.owner[i]).unwrap();
-            let f = e.effect;
+            let f = &e.effect;
             self.age[i] += 1;
             if e.sleeping || self.age[i] >= self.life[i] {
                 e.count -= 1;
@@ -216,7 +260,8 @@ impl<'a> Particles<'a> {
         for j in 0..self.order.len() {
             let id = self.order[j];
             let e = self.emitters.get_mut(id).unwrap();
-            let f = e.effect;
+            // A handle of its own: the emitter's random numbers need it mutably.
+            let f = e.effect.clone();
             let weather = matches!(f.shape, Shape::Weather(_));
             let warm = e.sleeping;
             let n = match f.emission {
@@ -284,7 +329,7 @@ impl<'a> Particles<'a> {
         self.keys.clear();
         let mut end = self.live();
         for (i, &id) in self.owner.iter().enumerate() {
-            let f = self.emitters.get(id).unwrap().effect;
+            let f = &self.emitters.get(id).unwrap().effect;
             let p = self.prev[i].lerp(self.pos[i], t);
             let q = self.instance(i, p, cam, t, f);
             if matches!(f.blend, Blend::Alpha) {

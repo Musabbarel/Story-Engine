@@ -12,17 +12,12 @@ use glam::{Vec3, vec3};
 static ALLOC: CountingAlloc = CountingAlloc;
 
 #[test]
-fn spawns_match_the_npc_points() {
+fn people_stand_at_the_level_spawns() {
     let d = Driver::new();
-    let level = d.game.level();
-    let points = std::fs::read_to_string(common::root().join("data/npcs/points.ron")).unwrap();
-    for v in level.volumes.iter().filter(|v| {
-        let n = level.name(v.name);
-        n.starts_with("npc_") || n.starts_with("route_")
-    }) {
-        let [x, y, z] = v.min;
-        let line = format!("(name: \"{}\", at: ({x:.1}, {y:.1}, {z:.1}))", level.name(v.name));
-        assert!(points.contains(&line), "points.ron lacks {line}");
+    let (level, npcs) = (d.game.level(), &d.game.world().npcs);
+    for name in ["npc_guard", "npc_walker"] {
+        let spawn = level.volumes.iter().find(|v| level.name(v.name) == name).unwrap();
+        assert_eq!(npcs.position(npcs.id(name).unwrap()), Vec3::from(spawn.min), "{name}");
     }
 }
 
@@ -331,7 +326,7 @@ fn steady_state_allocates_nothing() {
 #[test]
 fn every_hud_string_is_in_the_language_table() {
     let text = std::fs::read_to_string(common::root().join("data/story/lang/tr.ron")).unwrap();
-    let keys = ["move", "jump", "use", "fire", "reload", "slot", "save"];
+    let keys = ["move", "run", "jump", "use", "fire", "reload", "drop", "slot", "load", "reset"];
     let keys = keys.iter().flat_map(|k| [format!("keys.{k}"), format!("keys.{k}.key")]);
     for key in
         keys.chain(["keys.title", "hud.saved", "hud.loaded", "hud.save_failed", "hud.load_failed"].map(String::from))

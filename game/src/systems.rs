@@ -33,7 +33,8 @@ fn axis(w: &World, name: &str) -> f32 {
     w.content.map.axis(name).map_or(0.0, |a| w.input.axis(a))
 }
 
-/// The camera the particle system culls with. A fixed 16:9, so the simulation does not depend on the window.
+/// The camera particles are culled, sorted and faded by. A fixed 16:9, so the simulation does not depend on
+/// the window.
 pub fn camera(eye: Vec3, view: Quat) -> Camera {
     Camera::perspective(eye, eye + view * Vec3::NEG_Z, view * Vec3::Y, 1.2, 16.0 / 9.0, 0.05, 200.0)
 }
@@ -81,8 +82,8 @@ impl System<World> for PhysicsSystem {
         let forward = Vec2::new(-w.yaw.sin(), -w.yaw.cos());
         let right = Vec2::new(w.yaw.cos(), -w.yaw.sin());
         let wish = (right * axis(w, "move_x") + forward * axis(w, "move_y")).clamp_length_max(1.0);
-        let speed = if held(w, "run") { 1.0 } else { WALK_SPEED / RUN_SPEED };
-        let input = CharacterInput { walk: wish * speed, jump: pressed(w, "jump"), crouch: false };
+        w.player.set_walk_speed(if held(w, "run") { RUN_SPEED } else { WALK_SPEED });
+        let input = CharacterInput { walk: wish, jump: pressed(w, "jump"), crouch: false };
         w.previous_feet = w.player.position;
         w.player.step(&w.statics, &mut w.bodies, input);
         if w.player.ground().is_some() {
@@ -112,7 +113,8 @@ impl CombatSystem {
         if pressed(w, "drop") {
             drop_item(w);
         }
-        let items: &'static angine_engine::combat::ItemSet = &w.content.items;
+        // A handle of its own: the items stay borrowed while the world changes.
+        let content = w.content.clone();
         let mut markers = angine_engine::combat::Markers::NONE;
         for e in w.anim_events.drain() {
             if let Some(m) = EVENTS.get(e.event).and_then(|n| Marker::from_name(n)) {
@@ -125,7 +127,7 @@ impl CombatSystem {
         }
         let armed = w.carried.is_none();
         for i in 0..ITEMS.len() {
-            let item: &Item = items.get(ITEMS[i]).expect("checked by Content::load");
+            let item: &Item = content.items.get(ITEMS[i]).expect("checked by Content::load");
             let mine = w.current == Some(i);
             let keep = mine && w.wanted == Some(i);
             let input = WeaponInput {
@@ -147,10 +149,15 @@ impl CombatSystem {
                     WeaponState::Holstering => (Some(ClipName::Holster), Some(SoundName::Holster)),
                     WeaponState::Holstered => (None, None),
                 };
-                let actions = w.content.hands.character.actions();
-                let action = match clip.and_then(|c| item.clip(c)) {
+                let actions = content.hands.character.actions();
+                // No draw or holster clip: blend to the item's idle, or to empty hands.
+                let clip = clip.and_then(|c| match c {
+                    ClipName::Draw => item.clip(c).or_else(|| item.clip(ClipName::Idle)),
+                    _ => item.clip(c),
+                });
+                let action = match clip {
                     Some(a) => actions.get(usize::from(a)),
-                    None => w.content.hands.character.action("idle"),
+                    None => content.hands.character.action("idle"),
                 };
                 if let Some(a) = action {
                     w.hands.play(a);
@@ -172,7 +179,7 @@ impl CombatSystem {
                 w.ballistics.fire(scene, item, eye, aim * Vec3::NEG_Z, me, &mut w.damage);
                 w.npcs.noise(0, eye, 20.0);
                 let muzzle = eye + aim * Vec3::new(0.15, -0.12, -0.6);
-                let _ = w.particles.start(&w.content.effects[0], muzzle, w.steps);
+                let _ = w.particles.start(content.effects[0].clone(), muzzle, w.steps);
             }
             if i == 1 {
                 let socket = w.content.hands.skeleton.socket("hand_r").expect("checked by Content::load");
@@ -188,14 +195,9 @@ impl CombatSystem {
     fn damage(w: &mut World) {
         let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
         w.ballistics.step(scene, &mut w.damage);
-        // `Drain` consumes what is left when dropped, so take one at a time by index.
-        let mut hits = [None; 32];
-        for (slot, d) in hits.iter_mut().zip(w.damage.drain()) {
-            *slot = Some(d);
-        }
-        for d in hits.into_iter().flatten() {
+        while let Some(d) = w.damage.drain().next() {
             w.sound(HIT, d.point);
-            let _ = w.particles.start(&w.content.effects[1], d.point, w.steps ^ 1);
+            let _ = w.particles.start(w.content.effects[1].clone(), d.point, w.steps ^ 1);
             if w.npcs.npc_of(d.target).is_some() {
                 w.npcs.damage(&d, &mut w.bodies);
                 continue;
@@ -214,23 +216,15 @@ impl CombatSystem {
                 w.bodies.apply_impulse(h, d.direction * d.impulse, d.point);
             }
         }
-        let mut hard = [None; 32];
-        for (slot, i) in hard.iter_mut().zip(w.impacts.drain()) {
-            *slot = Some(i);
-        }
-        for impact in hard.into_iter().flatten() {
+        while let Some(impact) = w.impacts.drain().next() {
             w.fractures.impact(&mut w.bodies, &impact, 0.3);
         }
         w.fractures.step(&mut w.bodies);
-        let mut broke = [None; 32];
-        for (slot, e) in broke.iter_mut().zip(w.fractures.events.drain()) {
-            *slot = Some(e);
-        }
-        for e in broke.into_iter().flatten() {
+        while let Some(e) = w.fractures.events.drain().next() {
             if e.effect == angine_engine::fracture::Effect::Break {
                 let (effect, sound) = w.content.materials[e.material as usize];
                 w.sound(sound, e.point);
-                let _ = w.particles.start(&w.content.effects[effect], e.point, w.steps ^ 2);
+                let _ = w.particles.start(w.content.effects[effect].clone(), e.point, w.steps ^ 2);
             }
         }
     }
@@ -373,6 +367,7 @@ impl System<World> for EffectsSystem {
         when_full: WhenFull::Skip,
     };
     fn run(&mut self, w: &mut World, _: StepContext) {
+        // With the camera, not the eye alone: dust out of view is dropped.
         let camera = camera(w.eye(), w.view());
         w.particles.step(&camera);
     }
@@ -383,11 +378,7 @@ impl System<World> for AnimSystem {
     const SPEC: SystemSpec =
         SystemSpec { name: "anim", budget_us: 300, rate: Rate::EveryStep, capacity: 64, when_full: WhenFull::Reject };
     fn run(&mut self, w: &mut World, _: StepContext) {
-        let mut died = [None; 16];
-        for (slot, e) in died.iter_mut().zip(w.npcs.events.drain()) {
-            *slot = Some(e);
-        }
-        for e in died.into_iter().flatten() {
+        while let Some(e) = w.npcs.events.drain().next() {
             if let NpcEvent::Died { npc } = e {
                 let actor = &mut w.actors[usize::from(npc)];
                 actor.dead = true;

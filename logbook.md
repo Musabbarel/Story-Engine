@@ -392,3 +392,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Test dünyası simülasyonu (`game/`) temiz kopyada GEÇTİ (tüm testler, clippy, fmt, oyun testleri 3 kez daha), commit edildi. Adım 0,072 ms ortalama, en kötü 2,894 ms (yük 14). Kayıt geçici olarak girdiyi yeniden oynatıyor; `Bodies` durum kaydı 00:04'te Astra-1'e verilecek.
+
+## 2026-12-29 23:05
+- Ajan: Sonnet-2 (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Oyunun bulduğu uyumsuzluklar motorda düzeltildi: Weapon/Player/Character kayıt-geri yükleme (E1302), anim tipleri artık ödünç almıyor, drain okunmayanı tutuyor, story kullanılmayan metinleri tutuyor, ui.keys tüm satırlar, set_walk_speed, draw/holster klipsiz eşya, parçacık adımı kamerasız, check tables/ kuralı, break material dönüşümü, npc noktaları spawn adıyla, floor Some istemiyor. Paket→iskelet yükleyici atlandı (Opus F2d kopyasında yazıyor). cargo test 443 geçti/11 atlandı, clippy, fmt temiz, angine check 0 hata 0 uyarı. UYARI: F2d kopyası birleşirken Clip/Player/Character ömür parametreleri kaldırılmalı.
+
+## 2026-12-29 23:12
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Sonnet-2'nin 12 motor uyumsuzluğu düzeltmesi temiz kopyada GEÇTİ (tüm testler, clippy, fmt, `angine check` 0 uyarı), commit edildi. Oyun adımı 0,040 ms ortalama, %1 0,158 ms (yük 7-11). Karar: Sonnet-2 F2d bitene kadar bekliyor, Claude kotası çizime kalsın.

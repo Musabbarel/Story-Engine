@@ -420,7 +420,8 @@ fn convert(name: &str, raw: File, names: &Names, c: &mut Check) -> Item {
         RawAction::Event(event) => ActionDef::Event(c.name("use", &event, names.events.iter().copied())),
     };
     let reload = matches!(action, ActionDef::Shoot { .. }).then_some(ClipName::Reload);
-    let needed = [ClipName::Draw, ClipName::Idle, ClipName::Use, ClipName::Holster];
+    // Without `draw` or `holster` the item is in the hand, or gone, after one step.
+    let needed = [ClipName::Idle, ClipName::Use];
     for key in needed.into_iter().chain(reload) {
         let key = CLIP_KEYS[key as usize];
         if !raw.clips.contains_key(key) {
@@ -440,7 +441,7 @@ impl ItemSet {
         let mut items = Vec::new();
         let mut errors = Vec::new();
         for &(name, label, text) in files {
-            match ron::from_str::<File>(text) {
+            match crate::core::data_ron().from_str::<File>(text) {
                 Ok(raw) => {
                     let mut check = Check { file: label, errors: Vec::new() };
                     items.push(convert(name, raw, names, &mut check));

@@ -20,7 +20,8 @@ Examples: `engine/examples/items/{pistol,rifle,sword}.ron`.
 )
 ```
 
-`draw`, `idle`, `use`, `holster` clips are required; `Shoot` also needs `reload`. `Names` lists what a file may
+`idle` and `use` clips are required; `Shoot` also needs `reload`. Without a `draw` or `holster` clip
+the item is in the hand, or gone, after one step. `Names` lists what a file may
 use: models, sockets, sounds, damage kinds, events, and `ClipInfo { name, seconds, markers }` per clip
 (1/60 to 60 s). The game fills `ClipInfo` from its animation data: the same duration and marker names as in
 `characters/*.ron`. `Item` stores indexes into these lists.
@@ -95,6 +96,9 @@ If a clip has `eject` or `reload_done` but it never arrives, it happens when the
 `hit_end` closes at the end; a missing `hit_start` means no hit.
 
 For `Shoot`, `Using` lasts `interval`, not the clip.
+
+`weapon.save()` gives a serde `WeaponSave`; `weapon.restore(&item, &save)` continues bit for bit,
+ammunition, timers, recoil and spread sequence included. A damaged save is E1302 and changes nothing.
 
 ## Bullets
 

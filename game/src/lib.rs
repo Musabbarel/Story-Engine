@@ -2,12 +2,14 @@
 //! `Game::step` at 60 Hz, `Game::sounds`, and reads what to draw.
 
 pub mod content;
+mod save;
 pub mod sound;
 mod systems;
 pub mod world;
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 
 use angine_engine::anim::Palette;
 use angine_engine::audio::{Audio, PlayOptions};
@@ -16,29 +18,15 @@ use angine_engine::core::input::{ActionMap, StepInput};
 use angine_engine::core::system::Scheduler;
 use angine_engine::particles::Batches;
 use angine_engine::render::Camera;
-use angine_engine::save::SaveStore;
+use angine_engine::story::Space;
 use angine_engine::ui::{Align, Choice, DEFAULT_FONT, Font, Rect, Size, Ui, WHITE};
 use angine_pack::Package;
 use glam::{Mat4, Quat, Vec3};
-use serde::{Deserialize, Serialize};
 
 pub use content::{Content, ITEMS, SOUNDS};
 pub use sound::SoundBank;
 pub use systems::LOOK;
 pub use world::World;
-
-const SLOT: &str = "auto";
-/// shortcut: a save is the input log since the level started, so loading replays it (bit-identical,
-/// but load time grows with play time). Replace with a state snapshot when `Bodies`, `Character`,
-/// `Weapon` and `anim::Player` can save theirs. 30 minutes of play; after that checkpoints are refused.
-const LOG_STEPS: usize = 60 * 60 * 30;
-
-#[derive(Serialize, Deserialize)]
-struct SaveData {
-    actions: Vec<String>,
-    axes: Vec<String>,
-    log: Vec<(u64, u64, u64, [f32; 8])>,
-}
 
 /// Something of the level to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,37 +38,27 @@ pub enum Draw {
 }
 
 pub struct Game {
-    content: &'static Content,
+    content: Arc<Content>,
     world: World,
     scheduler: Scheduler<World>,
-    log: Vec<StepInput>,
-    log_full: bool,
-    store: Option<SaveStore<SaveData>>,
+    saves: save::Saves,
     ui: Ui<'static>,
 }
 
 impl Game {
     /// `assets` holds `test_world.glb`, `person.glb` and `hands.glb`; `data` is `game/data`.
     pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Vec<AngineError>> {
-        let content: &'static Content = Box::leak(Box::new(Content::load(assets.as_ref(), data.as_ref())?));
+        let content = Arc::new(Content::load(assets.as_ref(), data.as_ref())?);
         let font = Font::load(DEFAULT_FONT, 1080, false).map_err(|e| vec![e])?;
         let mut ui = Ui::new(font, 1920, 4096);
         ui.clear();
         Ok(Game {
+            world: World::new(content.clone())?,
             content,
-            world: World::new(content)?,
             scheduler: systems::scheduler(),
-            log: Vec::with_capacity(LOG_STEPS),
-            log_full: false,
-            store: None,
+            saves: save::Saves::new(),
             ui,
         })
-    }
-
-    /// Where checkpoints go. Without it a checkpoint reports that it could not save.
-    pub fn set_save_dir(&mut self, dir: impl Into<PathBuf>) -> Result<(), AngineError> {
-        self.store = Some(SaveStore::open_in(dir, env!("CARGO_PKG_VERSION"))?);
-        Ok(())
     }
 
     /// The bindings the drawer's `InputSampler` must use.
@@ -98,20 +76,14 @@ impl Game {
             self.load_checkpoint();
             return;
         }
-        if self.log.len() < LOG_STEPS {
-            self.log.push(*input);
-        } else {
-            self.log_full = true;
-        }
+        self.saves.record(*input);
         self.simulate(*input);
         if std::mem::take(&mut self.world.checkpoint) {
-            let saved = self.save();
+            let saved = self.saves.checkpoint(&self.content.map, &self.world.story, self.world.steps);
             self.world.checkpoints += 1;
             self.world.notice = (if saved { "hud.saved" } else { "hud.save_failed" }, 180);
         }
-        if let Some(report) = self.store.as_ref().and_then(SaveStore::poll)
-            && report.result.is_err()
-        {
+        if self.saves.failed() {
             self.world.notice = ("hud.save_failed", 180);
         }
     }
@@ -122,53 +94,15 @@ impl Game {
         self.world.steps += 1;
     }
 
-    /// Queues the checkpoint. Allocates the copy of the log.
-    fn save(&mut self) -> bool {
-        let Some(store) = self.store.as_ref().filter(|_| !self.log_full) else { return false };
-        let data = SaveData {
-            actions: self.content.map.action_names().to_vec(),
-            axes: self.content.map.axis_names().to_vec(),
-            log: self.log.iter().map(|s| (s.held, s.pressed, s.released, s.axes)).collect(),
-        };
-        store.checkpoint(SLOT, "checkpoint_01", self.world.steps / 60, &self.world.story, data).is_ok()
-    }
-
     /// The level as it started.
     pub fn reset(&mut self) {
         // The content built a world once already, so building it again cannot fail unless the
         // data files changed under the running game; then the old world stays.
-        if let Ok(world) = World::new(self.content) {
+        if let Ok(world) = World::new(self.content.clone()) {
             self.world = world;
             self.scheduler = systems::scheduler();
-            self.log.clear();
-            self.log_full = false;
+            self.saves.restart();
         }
-    }
-
-    /// Goes back to the last checkpoint. False when there is none or it does not fit this game.
-    pub fn load_checkpoint(&mut self) -> bool {
-        let loaded = self.store.as_ref().and_then(|s| s.load(SLOT).ok());
-        let Some(loaded) = loaded.filter(|l| {
-            l.game.actions == self.content.map.action_names() && l.game.axes == self.content.map.axis_names()
-        }) else {
-            self.world.notice = ("hud.load_failed", 180);
-            return false;
-        };
-        self.reset();
-        for &(held, pressed, released, axes) in &loaded.game.log {
-            let input = StepInput { held, pressed, released, axes };
-            self.log.push(input);
-            self.simulate(input);
-            self.world.sounds.clear();
-            if std::mem::take(&mut self.world.checkpoint) {
-                self.world.checkpoints += 1;
-                self.world.notice = ("hud.saved", 180);
-            }
-        }
-        // The story is saved by the engine too; a difference means data changed since the save.
-        let same = serde_json::to_string(&self.world.story.save()).ok() == serde_json::to_string(&loaded.story).ok();
-        self.world.notice = (if same { "hud.loaded" } else { "hud.load_failed" }, 180);
-        same
     }
 
     /// Plays what happened since the last call.
@@ -293,8 +227,7 @@ impl Game {
     /// The HUD of this frame. `fps` is the drawer's own measurement.
     pub fn draw_ui(&mut self, fps: u32) -> &Ui<'static> {
         let (w, ui) = (&self.world, &mut self.ui);
-        let text = &self.content.text;
-        let line = |key: &str| text.get(key).map_or("?", String::as_str);
+        let line = |key: &str| w.story.id(Space::Line, key).map_or("?", |id| w.story.text(id));
         ui.clear();
         ui.crosshair();
         if let Some((prompt, _)) = w.prompt {
@@ -319,13 +252,7 @@ impl Game {
             rows += 1;
         }
         ui.timings(fps, &times[..rows]);
-        let keys = ["move", "jump", "use", "fire", "reload", "slot", "save"];
-        let mut rows = [("", ""); 7];
-        for (row, key) in rows.iter_mut().zip(keys) {
-            let mut name = [0; 32];
-            let mut bound = [0; 32];
-            *row = (line(joined(&mut name, key, "")), line(joined(&mut bound, key, ".key")));
-        }
+        let rows = KEYS.map(|(label, bound)| (line(label), line(bound)));
         ui.keys(line("keys.title"), &rows);
         if let Some(i) = w.current {
             let mut buffer = [0u8; 32];
@@ -387,12 +314,16 @@ impl Game {
     }
 }
 
-/// `keys.<key><suffix>` without a heap string.
-fn joined<'a>(buffer: &'a mut [u8; 32], key: &str, suffix: &str) -> &'a str {
-    let mut n = 0;
-    for part in ["keys.", key, suffix] {
-        buffer[n..n + part.len()].copy_from_slice(part.as_bytes());
-        n += part.len();
-    }
-    std::str::from_utf8(&buffer[..n]).unwrap_or("")
-}
+/// (label, binding) in the language table.
+const KEYS: [(&str, &str); 10] = [
+    ("keys.move", "keys.move.key"),
+    ("keys.run", "keys.run.key"),
+    ("keys.jump", "keys.jump.key"),
+    ("keys.use", "keys.use.key"),
+    ("keys.fire", "keys.fire.key"),
+    ("keys.reload", "keys.reload.key"),
+    ("keys.drop", "keys.drop.key"),
+    ("keys.slot", "keys.slot.key"),
+    ("keys.load", "keys.load.key"),
+    ("keys.reset", "keys.reset.key"),
+];

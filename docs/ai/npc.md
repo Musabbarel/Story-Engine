@@ -18,6 +18,11 @@ There is no navigation mesh: NPCs walk along links, found with A*.
  links: [("gate", "booth")])
 ```
 
+A point without `at` stands at the level spawn of its name: `(name: "route_01")`. Load such a
+folder with `NpcSet::load_dir_with(dir, &names, &spawns)` (or `parse_with`), `spawns` being
+`(name, position)` pairs; an unknown name is E1052. `angine check` matches them against the spawns of
+the `.glb` files among its paths.
+
 Every other `*.ron` is one NPC; the file name is its name (and the story actor id).
 
 ```ron

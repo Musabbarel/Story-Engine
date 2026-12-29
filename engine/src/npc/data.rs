@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use glam::Vec3;
-use ron::extensions::Extensions;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -116,7 +115,8 @@ pub struct NpcSet {
 #[serde(deny_unknown_fields)]
 struct RawPoint {
     name: String,
-    at: (f32, f32, f32),
+    /// Without it, the level spawn of the same name gives the position.
+    at: Option<(f32, f32, f32)>,
 }
 
 #[derive(Deserialize)]
@@ -266,8 +266,7 @@ impl Check<'_> {
         min
     }
     fn parse<T: DeserializeOwned>(&mut self, text: &str) -> Option<T> {
-        let options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
-        match options.from_str(text) {
+        match crate::core::data_ron().from_str(text) {
             Ok(v) => Some(v),
             Err(e) => {
                 self.push(error::NPC_PARSE, "", e.to_string(), "docs/ai/npc.md");
@@ -280,6 +279,15 @@ impl Check<'_> {
 impl NpcSet {
     /// Reads `points.ron` and every other `*.ron` of the folder, in name order.
     pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<AngineError>> {
+        Self::load_dir_with(dir, names, &[])
+    }
+
+    /// `load_dir` where a point without `at` stands at the level spawn of its name.
+    pub fn load_dir_with(
+        dir: impl AsRef<Path>,
+        names: &Names,
+        spawns: &[(&str, Vec3)],
+    ) -> Result<Self, Vec<AngineError>> {
         let dir = dir.as_ref();
         let fail = |path: &Path, e: std::io::Error| {
             vec![AngineError::new(error::NPC_FILE, path.display().to_string(), e.to_string(), "readable file")]
@@ -299,11 +307,21 @@ impl NpcSet {
         };
         let points = files.remove(at).1;
         let files: Vec<(&str, &str)> = files.iter().map(|f| (f.0.as_str(), f.1.as_str())).collect();
-        Self::parse(&points, &files, names)
+        Self::parse_with(&points, &files, names, spawns)
     }
 
     /// `files` are `(npc name, text)`.
     pub fn parse(points: &str, files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<AngineError>> {
+        Self::parse_with(points, files, names, &[])
+    }
+
+    /// `parse` with the level spawns that points without `at` name.
+    pub fn parse_with(
+        points: &str,
+        files: &[(&str, &str)],
+        names: &Names,
+        spawns: &[(&str, Vec3)],
+    ) -> Result<Self, Vec<AngineError>> {
         let mut errors = Vec::new();
         let mut set = Self { points: Vec::new(), links: Vec::new(), defs: Vec::new() };
         let mut c = Check { file: "points.ron", errors: &mut errors };
@@ -314,7 +332,17 @@ impl NpcSet {
             return Err(errors);
         }
         for p in raw.points {
-            let at = Vec3::from(p.at);
+            let at = p.at.map_or_else(
+                || {
+                    let found = spawns.iter().find(|s| s.0 == p.name).map(|s| s.1);
+                    found.unwrap_or_else(|| {
+                        let hint = closest(&p.name, spawns.iter().map(|s| s.0));
+                        c.push(error::NPC_UNKNOWN_NAME, "points", p.name.as_str(), hint);
+                        Vec3::ZERO
+                    })
+                },
+                Vec3::from,
+            );
             if !at.is_finite() || set.points.iter().any(|q| q.0 == p.name) {
                 c.push(error::NPC_VALUE, "points", p.name.as_str(), "a unique name and a finite position");
             }

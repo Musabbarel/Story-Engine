@@ -1,7 +1,9 @@
 //! The state of one run of the level, built from the package. Reset builds a new one.
 
+use std::sync::Arc;
+
 use angine_engine::anim::{AnimEvent, Palette, Player};
-use angine_engine::combat::{Ballistics, Damage, Death, ItemSet, Melee, Weapon};
+use angine_engine::combat::{Ballistics, Damage, Death, Melee, Weapon};
 use angine_engine::core::error::AngineError;
 use angine_engine::core::event::EventQueue;
 use angine_engine::core::input::StepInput;
@@ -46,8 +48,8 @@ pub struct Target {
     pub hits: u32,
 }
 
-pub struct NpcActor<'a> {
-    pub player: Player<'a>,
+pub struct NpcActor {
+    pub player: Player,
     pub action: u16,
     pub previous: (Vec3, f32),
     pub dead: bool,
@@ -62,7 +64,7 @@ pub enum Thing {
 }
 
 pub struct World {
-    pub content: &'static Content,
+    pub content: Arc<Content>,
     pub input: StepInput,
     pub steps: u64,
     pub statics: StaticWorld,
@@ -93,9 +95,9 @@ pub struct World {
     /// Level node of each breakable, in registration order.
     pub breakables: Vec<u32>,
     pub npcs: Npcs,
-    pub actors: Vec<NpcActor<'static>>,
+    pub actors: Vec<NpcActor>,
     pub guard: usize,
-    pub hands: Player<'static>,
+    pub hands: Player,
     pub palette: Palette,
     pub anim_events: EventQueue<AnimEvent>,
     /// Footstep markers of people's clips.
@@ -205,13 +207,8 @@ fn fractures(level: &Package, bodies: &mut Bodies) -> Result<(Fractures, Vec<u32
     let mut fractures = Fractures::new(64);
     let mut nodes = Vec::new();
     for (index, b) in level.breakables.iter().enumerate() {
-        let material = match b.material {
-            1 => Material::Glass,
-            2 => Material::Wood,
-            4 => Material::Brick,
-            5 => Material::Ceramic,
-            _ => Material::Concrete,
-        };
+        let material = Material::from_code(b.material)
+            .ok_or_else(|| vec![fail("test_world.glb", format!("break material {}", b.material), "0..=5")])?;
         let pieces = &level.pieces[b.first_piece as usize..][..b.pieces as usize];
         let hulls: Vec<Vec<Vec3>> = pieces
             .iter()
@@ -256,14 +253,14 @@ fn fractures(level: &Package, bodies: &mut Bodies) -> Result<(Fractures, Vec<u32
 }
 
 impl World {
-    pub fn new(content: &'static Content) -> Result<World, Vec<AngineError>> {
+    pub fn new(content: Arc<Content>) -> Result<World, Vec<AngineError>> {
         let one = |e: AngineError| vec![e];
         let level = &content.level;
         let mut bodies = Bodies::new(BodiesConfig { bodies: 256, contacts: 2048, ..BodiesConfig::default() });
         let statics = statics(level).map_err(one)?;
 
         let at = |name: &str| spawn(level, name).map(|v| Vec3::from(v.min));
-        let config = CharacterConfig { walk_speed: RUN_SPEED, ..CharacterConfig::default() };
+        let config = CharacterConfig { walk_speed: WALK_SPEED, ..CharacterConfig::default() };
         let feet = at("player").map_err(one)?;
         let player = Character::new(config, feet, &mut bodies).map_err(one)?;
 
@@ -320,7 +317,9 @@ impl World {
         let person = &content.person;
         let actions: Vec<(&str, f32)> = person.character.actions().iter().map(|a| (a.name(), a.seconds())).collect();
         let names = Names { characters: &[CharacterNames { name: "person", actions: &actions }], noises: &["shot"] };
-        let set = NpcSet::load_dir(content.data.join("npcs"), &names)?;
+        let spawns: Vec<(&str, Vec3)> =
+            level.volumes.iter().filter(|v| v.kind == 1).map(|v| (level.name(v.name), v.min.into())).collect();
+        let set = NpcSet::load_dir_with(content.data.join("npcs"), &names, &spawns)?;
         let mut npcs = Npcs::new(set, &mut bodies).map_err(one)?;
         npcs.log = false;
         let guard = npcs.id("npc_guard").ok_or_else(|| vec![fail("npcs", "no npc_guard", "npc_guard.ron")])?;
@@ -343,8 +342,7 @@ impl World {
                 .ok_or_else(|| vec![fail("story.ron", format!("no interactable `{name}`"), "one per thing")])?;
         }
 
-        let items_set: &'static ItemSet = &content.items;
-        let item = |n: &str| items_set.get(n).expect("checked by Content::load");
+        let item = |n: &str| content.items.get(n).expect("checked by Content::load");
         let weapons = ITEMS.iter().enumerate().map(|(i, n)| Weapon::new(item(n), 17 + i as u64)).collect();
         let angine_engine::combat::ActionDef::Melee(blade) = item("sword").action else {
             return Err(vec![fail("items/sword.ron", "not Melee", "use: Melee(..)")]);
@@ -353,7 +351,6 @@ impl World {
             content.hands.character.action("idle").ok_or_else(|| vec![fail("hands.ron", "no idle", "idle")])?;
 
         Ok(World {
-            content,
             input: StepInput::default(),
             steps: 0,
             statics,
@@ -399,6 +396,7 @@ impl World {
             checkpoints: 0,
             notice: ("", 0),
             bodies,
+            content,
         })
     }
 

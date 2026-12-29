@@ -1,10 +1,7 @@
 //! Everything read once: packages, animation rigs, item, effect and language data.
 //!
-//! `anim::Player<'a>` borrows its actions, which borrow clips, which borrow the skeleton, so a game
-//! that owns them all would borrow itself. The content is loaded once per `Game::load` and leaked.
-
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use angine_engine::anim::{Bone, Character, Clip, Skeleton, Socket, Tracks, Transform};
 use angine_engine::combat::{ClipInfo, ItemSet, Names};
@@ -27,8 +24,8 @@ pub const EFFECTS: [&str; 6] = ["muzzle", "spark", "dust_glass", "dust_wood", "d
 /// One model with a skeleton and its actions.
 pub struct Rig {
     pub package: Package,
-    pub skeleton: &'static Skeleton,
-    pub character: &'static Character<'static>,
+    pub skeleton: Skeleton,
+    pub character: Character,
     /// Transform of the nodes above the skeleton's root; draw with `model * armature`.
     pub armature: Mat4,
 }
@@ -54,11 +51,9 @@ pub struct Content {
     pub person: Rig,
     pub hands: Rig,
     pub items: ItemSet,
-    pub effects: Vec<Effect>,
+    pub effects: Vec<Arc<Effect>>,
     /// (effect, sound) indices by `fracture::Material`.
     pub materials: [(usize, usize); 5],
-    /// The Turkish language table, for the strings the story does not reference.
-    pub text: BTreeMap<String, String>,
     pub map: ActionMap,
 }
 
@@ -119,9 +114,9 @@ fn rig(path: &Path, actions: &Path) -> Result<Rig, Vec<AngineError>> {
         .filter(|(_, b)| b.name == "hand_r")
         .map(|(bone, _)| Socket { name: "hand_r".into(), bone, offset: Mat4::IDENTITY })
         .collect();
-    let skeleton: &'static Skeleton = Box::leak(Box::new(Skeleton::new(bones, sockets).map_err(|e| vec![e])?));
+    let skeleton = Skeleton::new(bones, sockets).map_err(|e| vec![e])?;
 
-    let mut clips: Vec<(&'static str, &'static Clip<'static>)> = Vec::new();
+    let mut clips: Vec<(String, Clip)> = Vec::new();
     let count = package.channels.last().map_or(0, |c| c.clip + 1);
     for clip in 0..count {
         let mut tracks: Vec<Tracks> = (0..skeleton.bones().len())
@@ -143,11 +138,11 @@ fn rig(path: &Path, actions: &Path) -> Result<Rig, Vec<AngineError>> {
                 _ => track.scale = keys.map(|(t, v)| (t, Vec3::from_slice(v))).collect(),
             }
         }
-        let clip = Clip::new(skeleton, f64::from(duration), &tracks).map_err(|e| vec![e])?;
-        clips.push((name.leak(), Box::leak(Box::new(clip))));
+        clips.push((name, Clip::new(&skeleton, f64::from(duration), &tracks).map_err(|e| vec![e])?));
     }
-    let character = Character::load(actions, &clips, &EVENTS)?;
-    Ok(Rig { package, skeleton, character: Box::leak(Box::new(character)), armature })
+    let named: Vec<(&str, &Clip)> = clips.iter().map(|(name, clip)| (name.as_str(), clip)).collect();
+    let character = Character::load(actions, &named, &EVENTS)?;
+    Ok(Rig { package, skeleton, character, armature })
 }
 
 impl Content {
@@ -176,9 +171,9 @@ impl Content {
 
         let mut effects = Vec::new();
         for name in EFFECTS {
-            effects.push(Effect::load(data.join(format!("effects/{name}.ron")))?);
+            effects.push(Arc::new(Effect::load(data.join(format!("effects/{name}.ron")))?));
         }
-        let table: Materials = parse_ron(&data.join("materials.ron"))?;
+        let table: Materials = parse_ron(&data.join("tables/materials.ron"))?;
         let mut materials = [(0, 0); 5];
         // Order of `fracture::Material`.
         for (slot, fx) in
@@ -191,8 +186,7 @@ impl Content {
             };
             *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)?);
         }
-        let text = parse_ron(&data.join("story/lang/tr.ron"))?;
         let map = ActionMap::load(&data.join("input.ron")).map_err(|e| vec![e])?;
-        Ok(Content { data: data.to_owned(), level, person, hands, items, effects, materials, text, map })
+        Ok(Content { data: data.to_owned(), level, person, hands, items, effects, materials, map })
     }
 }

@@ -148,6 +148,7 @@ enum Kind {
     Effect,
     Input,
     Budgets,
+    Table,
 }
 
 impl Kind {
@@ -161,6 +162,7 @@ impl Kind {
             Kind::Effect => "effects",
             Kind::Input => "input",
             Kind::Budgets => "budgets",
+            Kind::Table => "tables",
         }
     }
 }
@@ -199,6 +201,7 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
         "items" => whole(Kind::Items, dir),
         "npcs" => whole(Kind::Npcs, dir),
         "effects" => file(Kind::Effect),
+        "tables" => file(Kind::Table),
         "characters" => file(Kind::Character),
         "input" => file(Kind::Input),
         _ if dir.join("points.ron").is_file() => whole(Kind::Npcs, dir),
@@ -211,7 +214,7 @@ struct Run {
     errors: Vec<AngineError>,
     warnings: Vec<AngineError>,
     checked: BTreeMap<&'static str, usize>,
-    not_checked: BTreeSet<&'static str>,
+    not_checked: BTreeSet<String>,
     /// (kind, unit) -> path as the user would write it.
     units: BTreeMap<(Kind, PathBuf), PathBuf>,
     seen: BTreeSet<PathBuf>,
@@ -336,9 +339,9 @@ fn characters(run: &mut Run) -> Actions {
     let empty = [Tracks { translation: Vec::new(), rotation: Vec::new(), scale: Vec::new() }];
     let from_models = !lengths.is_empty();
     if !from_models {
-        run.not_checked.insert("character clip names and event times (no .glb with animations among the paths)");
+        run.not_checked.insert("character clip names and event times (no .glb with animations among the paths)".into());
     }
-    run.not_checked.insert("character event names (the game supplies the list)");
+    run.not_checked.insert("character event names (the game supplies the list)".into());
     for path in files {
         let label = path.display().to_string();
         let text = match std::fs::read_to_string(&path) {
@@ -392,18 +395,42 @@ fn characters(run: &mut Run) -> Actions {
     out
 }
 
+/// A game's own tables: only the game knows their fields.
+fn tables(run: &mut Run) {
+    for path in run.of(Kind::Table) {
+        run.not_checked.insert(format!("{} (the game's own table)", path.display()));
+    }
+}
+
+/// Names of the level spawns in the models of this run.
+fn spawn_names(run: &Run) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for path in run.of(Kind::Model) {
+        if let Some(p) = angine_pack::build(&path, false).0 {
+            names.extend(p.volumes.iter().filter(|v| v.kind == 1).map(|v| p.name(v.name).to_owned()));
+        }
+    }
+    names
+}
+
 fn npcs(run: &mut Run, known: &Actions) {
+    let spawns = if run.of(Kind::Npcs).is_empty() { BTreeSet::new() } else { spawn_names(run) };
     for dir in run.of(Kind::Npcs) {
         let have = !known.characters.is_empty();
-        run.not_checked.insert("npc noise names (the game supplies the list)");
+        run.not_checked.insert("npc noise names (the game supplies the list)".into());
         if !have {
-            run.not_checked.insert("npc character and action names (no characters/*.ron among the paths)");
+            run.not_checked.insert("npc character and action names (no characters/*.ron among the paths)".into());
         }
-        // (characters, actions of learnt characters, noises)
-        let mut names = (BTreeSet::<String>::new(), BTreeSet::<String>::new(), BTreeSet::<String>::new());
+        let levels = !spawns.is_empty();
+        if !levels {
+            run.not_checked.insert("npc points without `at` (no .glb with spawns among the paths)".into());
+        }
+        // (characters, actions of learnt characters, noises, level spawns)
+        let mut names: [BTreeSet<String>; 4] = Default::default();
+        names[3] = spawns.clone();
         let errors = learning(
             &mut names,
-            |(chars, actions, noises)| {
+            |[chars, actions, noises, spawns]| {
                 let learnt: Vec<(&str, f32)> = actions.iter().map(|a| (a.as_str(), 1.0)).collect();
                 let real: Vec<Vec<(&str, f32)>> =
                     known.characters.iter().map(|c| c.1.iter().map(|a| (a.0.as_str(), a.1)).collect()).collect();
@@ -414,14 +441,17 @@ fn npcs(run: &mut Run, known: &Actions) {
                     chars.iter().map(|c| CharacterNames { name: c, actions: &learnt }).collect()
                 };
                 let noises: Vec<&str> = noises.iter().map(String::as_str).collect();
-                NpcSet::load_dir(&dir, &NpcNames { characters: &characters, noises: &noises }).err().unwrap_or_default()
+                let spawns: Vec<(&str, glam::Vec3)> = spawns.iter().map(|s| (s.as_str(), glam::Vec3::ZERO)).collect();
+                let names = NpcNames { characters: &characters, noises: &noises };
+                NpcSet::load_dir_with(&dir, &names, &spawns).err().unwrap_or_default()
             },
-            |(chars, actions, noises), e| {
+            |[chars, actions, noises, spawns], e| {
                 if e.info.code != error::NPC_UNKNOWN_NAME.code {
                     return false;
                 }
                 let set = match field(e) {
                     "reactions.on" => noises,
+                    "points" if !levels => spawns,
                     "character" if !have => chars,
                     f if !have && (f.starts_with("actions.") || f == "reactions.do") => actions,
                     _ => return false,
@@ -436,9 +466,10 @@ fn npcs(run: &mut Run, known: &Actions) {
 fn items(run: &mut Run, known: &Actions) {
     for dir in run.of(Kind::Items) {
         let have = !known.characters.is_empty();
-        run.not_checked.insert("item model, socket, sound, damage kind and event names (the game supplies the lists)");
+        run.not_checked
+            .insert("item model, socket, sound, damage kind and event names (the game supplies the lists)".into());
         if !have {
-            run.not_checked.insert("item clip names, lengths and markers (no characters/*.ron among the paths)");
+            run.not_checked.insert("item clip names, lengths and markers (no characters/*.ron among the paths)".into());
         }
         let mut names: [BTreeSet<String>; 6] = Default::default();
         const FIELDS: [&str; 6] = ["model", "socket", "sounds", "clips", "kind", "use"];
@@ -506,7 +537,7 @@ fn story(run: &mut Run) {
 /// An empty scheduler knows no system, so the reader stops at the first name: syntax is all it judges.
 fn budgets(run: &mut Run) {
     for path in run.of(Kind::Budgets) {
-        run.not_checked.insert("budgets.ron system names and values (the game registers the systems)");
+        run.not_checked.insert("budgets.ron system names and values (the game registers the systems)".into());
         if let Err(e) = Scheduler::<()>::new().load_budgets_file(&path)
             && e.info.code != error::BUDGET_UNKNOWN_SYSTEM.code
         {
@@ -524,6 +555,7 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     story(&mut run);
     items(&mut run, &known);
     npcs(&mut run, &known);
+    tables(&mut run);
     for path in run.of(Kind::Effect) {
         run.errors.extend(Effect::load(&path).err().unwrap_or_default());
     }

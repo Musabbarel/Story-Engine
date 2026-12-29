@@ -21,6 +21,18 @@ pub enum Material {
     Ceramic,
 }
 impl Material {
+    /// The material of a package's break record: 0 (none given) and 3 concrete, 1 glass, 2 wood,
+    /// 4 brick, 5 ceramic. `None` for any other number.
+    pub const fn from_code(code: u32) -> Option<Self> {
+        Some(match code {
+            0 | 3 => Self::Concrete,
+            1 => Self::Glass,
+            2 => Self::Wood,
+            4 => Self::Brick,
+            5 => Self::Ceramic,
+            _ => return None,
+        })
+    }
     pub fn defaults(self) -> (usize, f32) {
         match self {
             Self::Glass => (24, 0.5),

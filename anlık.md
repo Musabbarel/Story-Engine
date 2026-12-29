@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 22:44. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-29 23:12. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. Kullanıcı 22:00'de ayrıldı ve "ben gelene kadar gece modu" dedi: dönünce modu sor.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -21,7 +21,7 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (kota durdurdu, 21:33'te sürdürüldü): F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: motorda 13 uyumsuzluk (Weapon/Player/Character durum kaydı, Drain, iskelet yükleyici...). Test dünyası simülasyonunu (`game/`) teslim etti |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta, bilerek bekletiliyor: Claude kotası çizim işine kalsın. Sıradaki işi: F2d bitince `game/` pencere döngüsü. Motordaki 13 uyumsuzluğu teslim etti (12 düzeltildi; iskelet yükleyici Opus-1\'de) |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F8b commit edildi (overseer düzeltmesiyle, sınır 64) |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | DURDU, Codex kotası (23:57). Test dünyası varlıkları bitmişti, yalnızca son denetimi kalmıştı; overseer denetledi ve commit etti, sürdürmeye gerek yok |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
@@ -69,6 +69,8 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 
 
+- Carbon-2'ye söyle: `Particles::pack` içinde `let f = &self.emitters.get(id).unwrap().effect;` satırı değişti.
+- Boş makinede ölç: oyun adımı `e660d52` ile karşılaştır (Sonnet-2 yoğun adımlarda %10 yavaşlama ihtimali yazdı).
 - 00:04 alarmı: Astra-1'e `Bodies` durum kaydı ver (oyun kaydı şimdilik girdiyi yeniden oynatıyor, 30 dakika sınırı var).
 - F2d bitince: `game/` çizime bağlanacak (pencere döngüsü, `Game` API'si Sonnet-2 raporunda ve `game/src/lib.rs` içinde), sonra kullanıcının ekranında açılacak.
 

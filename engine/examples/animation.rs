@@ -9,7 +9,7 @@ use std::{hint::black_box, time::Instant};
 #[global_allocator]
 static ALLOC: measure::CountingAlloc = measure::CountingAlloc;
 
-fn motion(rig: &Skeleton, amplitude: f32) -> Clip<'_> {
+fn motion(rig: &Skeleton, amplitude: f32) -> Clip {
     let mut tracks = vec![Tracks::default(); MAX_BONES];
     for (i, k) in tracks.iter_mut().enumerate() {
         for frame in 0..=60 {

@@ -251,8 +251,8 @@ impl<T> EventQueue<T> {
         Some(item)
     }
 
-    /// Single-consumer FIFO drain by value. Empties all currently buffered events without
-    /// allocating.
+    /// Single-consumer FIFO drain by value, without allocating. Events are removed as they are
+    /// taken; what the iterator does not reach stays queued. `clear` drops everything.
     pub fn drain(&mut self) -> Drain<'_, T> {
         self.retire_seen();
         Drain { queue: self }
@@ -379,12 +379,6 @@ impl<T> Iterator for Drain<'_, T> {
 impl<T> ExactSizeIterator for Drain<'_, T> {}
 impl<T> FusedIterator for Drain<'_, T> {}
 
-impl<T> Drop for Drain<'_, T> {
-    fn drop(&mut self) {
-        for _ in self.by_ref() {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -409,13 +403,16 @@ mod tests {
         }
         assert_eq!(q.len(), 4);
 
-        // Partial drain: take two, drop the Drain iterator early; remaining two must also drop.
+        // Partial drain: take two and drop the iterator; the other two stay queued.
         {
             let mut d = q.drain();
             assert_eq!(d.next().unwrap().0, 0);
             assert_eq!(d.next().unwrap().0, 1);
         }
-        assert!(q.is_empty());
+        assert_eq!((q.len(), drops.get()), (2, 2));
+        assert_eq!(q.drain().next().unwrap().0, 2);
+        assert_eq!(q.drain().next().unwrap().0, 3);
+        assert!(q.drain().next().is_none());
         assert_eq!(drops.get(), 4);
     }
 

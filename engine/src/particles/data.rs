@@ -94,7 +94,7 @@ impl Effect {
         Self::parse(&name, &s)
     }
     pub fn parse(name: &str, s: &str) -> Result<Self, Vec<AngineError>> {
-        let e: Self = ron::from_str(s).map_err(|err| {
+        let e: Self = crate::core::data_ron().from_str(s).map_err(|err| {
             use ron::error::Error::*;
             let nearest = match &err.code {
                 NoSuchStructField { expected, found, .. } | NoSuchEnumVariant { expected, found, .. } => {
