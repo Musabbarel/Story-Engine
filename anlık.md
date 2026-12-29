@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 19:15. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-29 19:46. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 5 çalışır.
@@ -19,13 +19,13 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR: F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR: F5b (düşen cisim, yığın, menteşe, uyku, platform, Rapier karşılaştırması) |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: F6e NPC + anim klip bilgisi |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR: F4a leke düzeltme (kod commit edildi, görüntü kabul edilmedi) |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b teslim etti; overseer temiz kopyada test ediyor (yol: `.tools/overseer/son_temiz`). Geçerse commit et: `engine/src/physics engine/examples/{physics,physics_bench,bodies_bench}.rs docs/ai/physics.md bench Cargo.lock AGENTS.md`. Ajan ölçümü: 128 uyanık cisim 0,58-0,87 ms (yük 5-8), Rapier 1,1-1,5 kat hızlı |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: Talk/React hatası düzeltildi; şimdi F6e F5b uyarlaması (`Bodies`) ve `lib.rs` satırı. Bitince F5b üstünde temiz kopyada test et, commit et |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. F4a leke düzeltmesini teslim etti; görüntü kabul edildi (lekeler gitti, sokak biraz loş). Temiz kopyada test sürüyor; geçerse `pack docs/ai/baking.md` commit et (F5b'den sonra) |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F2b parçacık teslim etti |
-| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Kota yaklaşık 19:46'da açılır |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Kota yaklaşık 19:46'da açılır |
-| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | Kota yaklaşık 19:46'da açılır |
+| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | ÇALIŞIYOR: bağımsız test (hikaye, silah, kayıt, animasyon, ses, arayüz) |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Sıradaki: F8b (F5b commit edilince) |
+| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | ÇALIŞIYOR: F2b parçacık hızlandırma |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
 
@@ -37,6 +37,8 @@ Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 - Astra: kod da yazabilir, `medium`. Kota hızlı bitti; ağır işlerde teker teker çalıştır.
 - 3B işleri kullanıcının ekranında pencerede göster. Kullanıcı motor yapmadı; sade Türkçe anlat, "eli5" sever.
 - Kritik kodu yazan ajan kendi işini tek başına onaylamaz; başka model de dener.
+- Unity, Unreal, Godot kıyaslaması en sonda (F12, F11'den sonra). O zamana kadar "onlardan hızlı" deme.
+- Görülebilen testler kullanıcının ekranında pencerede yapılır, ama yalnızca sonucu değiştirmeyecekse. Süre ölçümü ve sayı testi ekransız kalır; ölçüm sürerken pencere açılmaz.
 - İsim, logo, lisans metni motor bitince. "angine" geçici ad. Depo onaysız herkese açılmaz.
 - Lisans kuralı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır.
 - Skill bu projede yazılmaz; `yapılacakskill.md` devir dosyası her fazda güncellenir (bölüm 8 ders tablosu).
@@ -74,6 +76,7 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 ## Sıradaki işler
 
+0. F5b ölçümü bitince gece sokağını kullanıcının ekranında aç. Test dünyasında F5b test sahnelerini de (10 kutuluk kule, 128 cisimlik yığın, menteşeli kapı, iten karakter) pencerede göster.
 1. **Test dünyası, ilk oynanabilir sürüm:** F5b + F2d bitince. `game/` içinde ana döngü (girdi, 60 Hz adım, fizik, hikaye, ses, çizim, arayüz) + düz alan: yürüme, basamak, rampa, kutular, kapı, atış hedefi, FPS paneli, tuş listesi, sıfırlama. Bitince kullanıcının ekranında aç.
 2. Neon-1 bağımsız test: hikaye, arayüz, kayıt, silah, animasyon, ses; önce yalnızca dokümanla temiz ajan testi, sonra zorlama.
 3. Carbon: F8b çalışırken kırılma (F5b sonrası). F7 araba ve tekne (F5b sonrası).

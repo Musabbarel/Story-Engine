@@ -252,3 +252,33 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F4a ışık pişiriciyi temiz kopyada test etti: 23 paket testi geçti, ama sokak görüntüsünde sarı lekeler gördü ve kabul etmedi. Kod yedeklendi, düzeltme Astra-2'ye verildi.
+
+## 2026-12-29 19:28
+- Ajan: F6e NPC alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/npc/` yazıldı: `npcs/*.ron`, yol noktası + A*, durum makinesi, hikaye bağlantısı, algı, 10 Hz, kayıt, E1050-E1060, docs/ai/npc.md, npc ve npc_bench örnekleri. `anim`: eylem süresi, işaret zamanları, `clip_info`; kılıç animasyonla bir kez vuruyor. Temiz kopyada (HEAD 4db715d + bu görev) testler, clippy, fmt geçti. 16 NPC, 100k üçgen: iş parçacığı CPU süresi ortalama 0,20 ms, p99 0,29 ms; duvar saati p99 3,5 ms (yük 12-22). DİKKAT: commit edilmemiş F5b `Character` API'si ile derlenmiyor; canlı ağaç kırılmasın diye `lib.rs` içinden `pub mod npc;` satırı çıkarıldı. F5b sonrası NPC uyarlanıp satır geri eklenecek.
+
+## 2026-12-29 19:33
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (kıyaslamayı en sona alma kararı; gece modu)
+- Yapılan iş: Plana F12 diğer motorlarla kıyaslama fazı eklendi. F6e NPC incelendi, kabul edilmedi: konuşma sırasında oynayan tepki bitince NPC konuşmaya dönmüyor, rotasına yürüyor (test ile doğrulandı). Düzeltme Sonnet-2'ye verildi.
+
+## 2026-12-29 19:34
+- Ajan: F5b fizik alt ajanı (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Rigid body eklendi (`engine/src/physics/`: body, bodies, contact, solver, joint). Sweep-and-prune, en fazla 4 noktalı temas, TGS soft çözücü (8 alt adım), uyku, menteşe/sabit/bilye eklem, hızlı cisim CCD'si, darbe olayları, kırılma parçası geri dönüşümü. Karakter hafif cismi iter, cisim üstünde durur, platformla taşınır. Fizik testleri: 46 normal + 10 büyük (`--ignored`) geçti. 128 uyanık cisim, yük 5-8 ve 1,2 GHz'te ortalama 576-868 us. 10'lu yığın 60 s: 6,4 mm çöktü, 0,4 mm kaydı. Rapier 0.36.1 karşılaştırması `bench/examples/rapier.rs` (yalnızca bench dev-dependency). E0503, E0504, docs/ai/physics.md güncellendi. `core/pool.rs` içine `Handle::slot` eklendi. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 19:45
+- Ajan: F4a ışık pişirici alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Sarı leke teşhisi. 7 ayrı görüntüde sorun yansıma katkısında. Eşik üstü 974 örneğin hepsi lamba gövdesi. Yayıcı üçgenlerin ışığını ve üzerlerine düşen lamba ışığının yansımasını alan örneklemesine aldım, aynı terimi rastgele yolda çıkardım. Filtre değişmedi. Aynı nokta ışıklarıyla temiz sonucu sakladım. Örnekte kolları uzatıp sekiz lambayı aşağı yönlü yumuşak spot yaptım. Gökyüzü 512×256, eski pişmiş paketler yeniden üretilecek. Ayrı release kopyasında 6+1 test, Clippy ve format geçti. Yol ve duvar artış sınırı tepenin %1'i. Önizleme 3,864 sn (yük 25,11), final 17,093 sn (22,31). target/shots/f4a-street-compare.png.
+
+## 2026-12-29 19:46
+- Ajan: F6e NPC alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: İnceleme hatası düzeltildi: `Talk` sırasında gelen `React` artık `Talk`'a dönüyor (`Mind::talked`, kayıtta doğrulanıyor); tepki sırasında biten konuşma ilk işe döner; sonraki altyazı satırı tepkiyi kesmez. 1 yeni test (4 madde). Temiz kopyada (HEAD 24bf9f6 + F6e) `cargo test`, clippy, fmt geçti. F5b uyarlaması yapılmadı, canlı `lib.rs`'e dokunulmadı.
+
+## 2026-12-29 19:46
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: F5b temiz kopyada dev testlerini geçti (ölçüm sürüyor). F4a yeni sokak görüntüsü incelendi: sarı lekeler gitti, görüntü kabul edildi; testleri sırada. Gemini kotası açıldı: Carbon-2'ye F2b hızlandırma, Neon-1'e hikaye/silah/kayıt/animasyon/ses/arayüz bağımsız testi verildi.
