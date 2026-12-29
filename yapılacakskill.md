@@ -201,6 +201,9 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F3a | Paket yükleme yavaştı | Sağlama toplamı bayt bayt hesaplanıyordu | 8 baytlık adımlarla hesapla | 32-36 ms, sonra 10-12 ms | Yüklemede her baytı gezen döngüyü ölç |
+| F3a | Bozuk model dosyası okuyucuyu çökertebiliyordu | Hazır kütüphane tipleri doğru varsayıyor | Tip ve sınırı önce denetle, rastgele bozulmuş dosyayla sına | 120.000 denemede çökme yok | Dışarıdan gelen dosyaya güvenme |
+| F9 | Perdesi değişen ses 5 kat pahalıydı | Her örnekte dallanma ve f64 konum | Sabit noktalı konum, dallanmasız iç döngü | 32 seste %1,8 çekirdek | Sıcak döngüden `if` çıkar |
 | F2a | Üçgen sınırını ilk başta 25.000 sandık | Genel bir öneri kesin sınır gibi alındı | Gerçek kartta ölç | 100k üçgen: GPU ort. 1,1 ms, %1 kare 3,5 ms (Iris Xe, 427x240, 500 çağrı, ışık yok) | Bütçeyi öneriden değil hedef makinedeki ölçümden al |
 | F2a | Silinen mesh'in belleği hâlâ çizilirken üzerine yazılabiliyordu | GPU iki kare geriden geliyor | Belleği GPU işi bitince yeniden kullan | - | GPU kaynağını silmek, GPU'nun işi bitince güvenlidir |
 | F2a | CPU süresi bazı koşularda sıçradı | Aynı anda derleme yapan süreçler; kesin kanıt yok | Yükü raporla, boş makinede tekrar ölç | %1 kare 1,2-27 ms arası oynadı | Ölçümle birlikte makine yükünü yaz |

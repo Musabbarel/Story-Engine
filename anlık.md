@@ -2,14 +2,16 @@
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 10 (kullanıcı kararı; hepsi birden çalışmaz, aynı anda en fazla 5)
-- Havuzdaki thread'ler (8/10):
+- Havuzdaki thread'ler (10/10, dolu):
   - Haiku: yerel ajan `a424fb4504b99ffac`, boşta
-  - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses motoru
+  - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses GEÇTİ, boşta (bağlamı çok dolu, yeni iş verme)
   - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
   - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
   - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2c malzeme + dinamik ışık + gölge
   - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a fizik (devraldı)
-  - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F6a düzeltme + F3a varlık hattı
+  - Sonnet-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A12fee3ea-f2c1-4c33-b552-205648423162`, F3a GEÇTİ; F9 kayıt dosyası ve ayarlar
+  - Astra-1: delegate `F6b iskelet animasyonu` (codex / gpt-6.3-astra, medium), çalışıyor
+  - Astra-2: delegate `F8a Voronoi kesici` (codex / gpt-6.3-astra, medium), çalışıyor
   - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
 
 ## Konu
@@ -33,6 +35,8 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 
 - Görsel teknik desteği eklendi (bölüm 8.6): normal map, sade PBR, bloom, LUT, akış dokusu, özel shader, `techniques.md`. Hepsi seçmeli.
 
+- Kullanıcı 3B testleri ekranda izlemek istiyor: 3B teslimleri pencerede de aç (`angine run --scene`, yoksa `bench --scene stress`).
+
 ## Sonraki adım
 
 1. Gelen teslimi temiz kopyada test et, yalnızca biten dosyaları commit'le (diğer ajanların yarım işini katma).
@@ -49,3 +53,4 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Eski iş tarifleri: scratchpad `briefs/F2a.md`, `briefs/F5a.md`. Kota bitince Neon'a F2/F5 bağımsız testi verilecek; o zamana kadar Sol 6.3 veya Sonnet.
 - Gemini kuralı (kullanıcı kararı): aynı anda en fazla 2 Gemini ajanı (Carbon + Neon toplam), hepsi `medium`.
 - Sıradaki bağımsız işler: F3 doku sıkıştırma + glTF okuma, F8 Voronoi kesici (Carbon). Havuzda 2 yer kaldı, biri Astra'ya ayrıldı.
+- Astra kuralı (kullanıcı kararı): kod da yazabilir, `medium`, aynı anda en fazla 2. Bekleyen bağımsız iş varsa boş yere hemen Astra verilir. Sırada: hikaye bağımsız testi, F8 Voronoi kesici, F9 kayıt dosyası.

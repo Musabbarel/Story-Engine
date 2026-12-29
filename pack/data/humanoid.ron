@@ -1,0 +1,9 @@
+// PLACEHOLDER bone names for the shared `humanoid` skeleton. The final list comes with the
+// chosen character source; change it here only.
+[
+    "hips", "spine", "chest", "neck", "head",
+    "upper_arm_l", "lower_arm_l", "hand_l",
+    "upper_arm_r", "lower_arm_r", "hand_r",
+    "upper_leg_l", "lower_leg_l", "foot_l",
+    "upper_leg_r", "lower_leg_r", "foot_r",
+]

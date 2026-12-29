@@ -137,3 +137,28 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F2a render temelini temiz kopyada test etti, GEÇTİ (7 ekransız render testi, görüntüler incelendi, üçgen ölçümü tekrarlandı). Karar: üçgen bütçesi 100.000. Opus-1'e F2c malzeme + dinamik ışık + gölge verildi; hepsi aynı shader'ı değiştirdiği için birleştirildi.
+
+## 2026-12-29 16:54
+- Ajan: F9 ses motoru alt ajanı (Sonnet)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/audio/` yazıldı: SPSC halka, 32 sesli mikser (öncelik/sessizlik/yaş ile çalma, rampalar, 5 bus, yumuşak limiter), 3B pan ve mesafe, kapanma alçak geçirgeni, WAV (kendi kodumuz) ve Ogg Vorbis (symphonia) çözme, pencere-sinc yeniden örnekleme, akış yükleyicisi, null/offline/cpal çıkışı. E0900-E0908 eklendi. Örnekler audio.rs, audio_bench.rs; docs/ai/audio.md; AGENTS.md bağlantısı. Canlı cihazda tek kez 0,05 ses seviyesiyle 0,4 sn kontrol yapıldı. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 16:56
+- Ajan: F6a hikaye alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F3a varlık hattı çekirdeği `pack/` içinde yazıldı (glTF okuma, vertex/indeks, BC1/BC3/BC5, mipmap, paket biçimi, bütçe ve extras denetimi, E0700-E0716, `docs/ai/assets.md`). Temiz kopyada engine+pack test ve clippy geçti, 120.000 bozuk paket panik üretmedi. 100k üçgen + 50 doku: paketleme 1,4-1,9 s, yükleme 10-12 ms. CLI komutları bağlanmadı.
+
+## 2026-12-29 16:56
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (Astra'ya kod görevi, medium)
+- Yapılan iş: Astra'nın görev tanımı kullanıcı kararıyla kodlamayı da kapsadı. F6b iskelet animasyonu Astra-1'e verildi (medium). Çalışan ajan sayısı 5, sınırda.
+
+## 2026-12-29 17:09
+- Ajan: F6b animasyon alt ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: CPU iskelet animasyonu, klip sıkıştırma ve hata ölçümü, geçiş, maskeli katman, olaylar, soket, baş/boyun bakışı, 10 Hz uzak poz, 3×4 matrisler, RON doğrulama (E0650-E0656), örnek ve doküman eklendi. Temiz kopyada 129 test, clippy ve fmt geçti. 100.000 rastgele adımda olaylar referansla aynı. Son dört release ölçümünde 12×48 kemik için ortalama 0,094–0,095 ms, p99 0,121–0,173 ms, 0 ayırma. Klip verisi 152.256 bayttan 47.824 bayta indi, en büyük ölçülen eklem hatası 0,000067 mm. Eşzamanlı derlemeler önceki ölçümlerde gecikme yarattı. GPU ve glTF bağlantısı kapsam dışı.
+
+## 2026-12-29 17:09
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; 3B testleri ekranda göster)
+- Yapılan iş: F3a varlık hattı, F9 ses motoru ve kayıt düzeltmesini temiz kopyada test etti, GEÇTİ. 100k üçgen testini pencerede gösterdi. Opus-1'den izlenebilir sahne penceresi istedi. F8a Voronoi kesici Astra-2'ye, F9 kayıt dosyası Sonnet-2'ye verildi. Havuz 10/10 doldu.

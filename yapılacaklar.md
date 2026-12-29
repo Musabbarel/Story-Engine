@@ -374,6 +374,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [ ] F8: kırılabilir cam, sandık, duvar. (Sonnet)
 - [ ] F9: ses alanı, kayıt noktası. (Sonnet)
 - [ ] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
+- [ ] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
 - Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
 
 ### F0 Kurulum ve ölçüm
@@ -418,13 +419,14 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F3 Varlık hattı
 
-- [ ] glTF okuma, özel alanlar, vertex sıkıştırma, BC doku, mipmap. (Sonnet)
-- [ ] İkili paket, sürüm numarası, bozuk dosya denetimi. (Sonnet)
+- [x] glTF okuma, özel alanlar, vertex sıkıştırma, BC doku, mipmap. (Sonnet)
+- [x] İkili paket, sürüm numarası, bozuk dosya denetimi. (Sonnet)
 - [ ] Displacement'ı geometri/normal map'e çevirme, tohumlu serpiştirme. (Sonnet)
-- [ ] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
-- [ ] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
+- [x] Bütçe denetimi ve anlaşılır hata mesajı. (Sonnet)
+- [~] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
 - [ ] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
 - Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
+- F3a (2026-12-29): GEÇTİ. 100k üçgen + 50 doku: paketleme 1,4-4,2 s, yükleme 10-28 ms (makine yüklüyken), 120.000 bozuk dosya denemesinde çökme yok. Kalan F3b: CLI komutları, yükleyici thread, displacement, serpiştirme, gerçek kemik adları.
 
 ### F4 Işık
 
@@ -480,10 +482,11 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 ### F9 Ses, kayıt, menü
 
-- [ ] 32 kanallı mikser, 3B ses, iç/dış filtre, akış. (Sonnet)
+- [x] 32 kanallı mikser, 3B ses, iç/dış filtre, akış. (Sonnet)
 - [ ] Kontrol noktası kaydı: bayraklar, konum, envanter. Geçici dosyaya yazıp yeniden adlandırma. (Sonnet)
 - [ ] Menü: ses, fare, dil, altyazı boyutu, dither, pencere. (Sonnet)
 - Kabul: kayıt sırasında süreç öldürülünce eski kayıt açılır.
+- Ses (2026-12-29): GEÇTİ. 32 adet 3B ses bir çekirdeğin %0,6'sı; perde değişimiyle %1,8; hepsi duvar arkası filtreliyse %2,4 (hedef %2, uç durum, kabul edildi).
 
 ### F10 AI katmanı ve örnek oyun
 

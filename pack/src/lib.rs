@@ -1,1 +1,161 @@
-//! Asset packer, lightmap baker, fracture tool. Not started (phase F3+).
+//! Asset pipeline: glTF/GLB in, one binary package out. See docs/ai/assets.md.
+//!
+//! Steps: [`source::read`] → [`checks::run`] → [`geom::build`] → [`tex::build`] →
+//! [`Package::save`]. [`check`] and [`pack`] run them for the CLI.
+
+pub mod checks;
+pub mod geom;
+pub mod package;
+pub mod source;
+pub mod tex;
+
+use std::fmt;
+use std::path::Path;
+
+use angine_engine::core::error::{AngineError, ErrorInfo};
+
+pub use package::Package;
+
+/// Numbers about one run, for the CLI report.
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    pub objects: usize,
+    pub meshes: usize,
+    pub instances: usize,
+    /// Triangles in the scene, every instance counted.
+    pub triangles: u64,
+    pub vertices_in: usize,
+    pub vertices_out: usize,
+    /// Average vertex cache misses per triangle (16-entry FIFO), before and after ordering.
+    pub acmr_before: f64,
+    pub acmr_after: f64,
+    pub max_normal_error_deg: f32,
+    pub max_uv_error: f32,
+    pub max_uv2_error: f32,
+    /// (name, format, width, height, PSNR in dB of the top mip)
+    pub textures: Vec<(String, &'static str, u32, u32, f64)>,
+    pub package_bytes: usize,
+}
+
+/// Every problem of one run, not only the first.
+#[derive(Default)]
+pub struct Report {
+    pub file: String,
+    pub errors: Vec<AngineError>,
+    pub warnings: Vec<AngineError>,
+    pub stats: Stats,
+}
+
+impl Report {
+    pub fn ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+
+    fn entry(&self, info: &'static ErrorInfo, object: &str, measured: String, limit: String) -> AngineError {
+        let subject = if object.is_empty() { self.file.clone() } else { format!("{}: {object}", self.file) };
+        AngineError::new(info, subject, measured, limit)
+    }
+
+    pub(crate) fn error(
+        &mut self,
+        info: &'static ErrorInfo,
+        object: &str,
+        measured: impl Into<String>,
+        limit: impl Into<String>,
+    ) {
+        let e = self.entry(info, object, measured.into(), limit.into());
+        self.errors.push(e);
+    }
+
+    pub(crate) fn warn(
+        &mut self,
+        info: &'static ErrorInfo,
+        object: &str,
+        measured: impl Into<String>,
+        limit: impl Into<String>,
+    ) {
+        let e = self.entry(info, object, measured.into(), limit.into());
+        self.warnings.push(e);
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        let list = |l: &[AngineError]| {
+            l.iter()
+                .map(|e| {
+                    serde_json::json!({"code": e.info.code, "name": e.info.name, "subject": e.subject,
+                        "measured": e.measured, "limit": e.limit, "fix": e.info.fix})
+                })
+                .collect::<Vec<_>>()
+        };
+        let s = &self.stats;
+        let textures: Vec<_> = s
+            .textures
+            .iter()
+            .map(|t| serde_json::json!({"name": t.0, "format": t.1, "width": t.2, "height": t.3, "psnr_db": t.4}))
+            .collect();
+        serde_json::json!({
+            "file": self.file, "ok": self.ok(), "errors": list(&self.errors), "warnings": list(&self.warnings),
+            "stats": {"objects": s.objects, "meshes": s.meshes, "instances": s.instances, "triangles": s.triangles,
+                "vertices_in": s.vertices_in, "vertices_out": s.vertices_out, "acmr_before": s.acmr_before,
+                "acmr_after": s.acmr_after, "max_normal_error_deg": s.max_normal_error_deg,
+                "max_uv_error": s.max_uv_error, "max_uv2_error": s.max_uv2_error,
+                "textures": textures, "package_bytes": s.package_bytes}
+        })
+    }
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for e in self.errors.iter().chain(&self.warnings) {
+            writeln!(f, "{e}")?;
+        }
+        let s = &self.stats;
+        writeln!(f, "{}: {} errors, {} warnings", self.file, self.errors.len(), self.warnings.len())?;
+        writeln!(
+            f,
+            "objects {}  meshes {}  instances {}  triangles {}  vertices {} -> {}  acmr {:.2} -> {:.2}",
+            s.objects, s.meshes, s.instances, s.triangles, s.vertices_in, s.vertices_out, s.acmr_before, s.acmr_after
+        )?;
+        writeln!(
+            f,
+            "max error: normal {:.2} deg, uv {:.6}, uv2 {:.6}",
+            s.max_normal_error_deg, s.max_uv_error, s.max_uv2_error
+        )?;
+        for t in &s.textures {
+            writeln!(f, "texture {}  {} {}x{}  psnr {:.1} dB", t.0, t.1, t.2, t.3, t.4)?;
+        }
+        write!(f, "package {} bytes", s.package_bytes)
+    }
+}
+
+/// Reads and builds everything in memory. `None` when the report has errors.
+pub fn build(input: &Path, encode_textures: bool) -> (Option<Package>, Report) {
+    let mut report = Report { file: input.display().to_string(), ..Report::default() };
+    let Some(model) = source::read(input, &mut report) else { return (None, report) };
+    checks::run(&model, &mut report);
+    let mut package = Package::default();
+    geom::build(&model, &mut package, &mut report);
+    if encode_textures {
+        tex::build(&model, &mut package, &mut report);
+    } else {
+        tex::check(&model, &mut report);
+    }
+    (report.ok().then_some(package), report)
+}
+
+/// `angine check`: all errors and warnings, nothing written, textures not encoded.
+pub fn check(input: &Path) -> Report {
+    build(input, false).1
+}
+
+/// `angine pack`: writes `output` only when there are no errors.
+pub fn pack(input: &Path, output: &Path) -> Report {
+    let (package, mut report) = build(input, true);
+    if let Some(p) = package {
+        match p.save(output) {
+            Ok(bytes) => report.stats.package_bytes = bytes,
+            Err(e) => report.errors.push(e),
+        }
+    }
+    report
+}

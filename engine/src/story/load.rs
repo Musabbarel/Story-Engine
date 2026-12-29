@@ -52,6 +52,8 @@ impl std::error::Error for StoryErrors {}
 pub(crate) type Acts = (u32, u32);
 
 pub(crate) struct Node {
+    /// Source content by name, for the save fingerprint.
+    pub src: String,
     pub speaker: Option<u16>,
     pub line: Option<u16>,
     pub voice: Option<u16>,
@@ -117,6 +119,7 @@ pub(crate) struct Interactable {
 }
 
 pub(crate) struct Sequence {
+    pub src: String,
     pub skippable: bool,
     pub tracks: Vec<Vec<Step>>,
 }
@@ -405,6 +408,7 @@ impl Loader {
                 self.err(error::STORY_BAD_VALUE, "speaker, voice or duration without line", "add `line`");
             }
             let node = Node {
+                src: format!("{n:?}"),
                 speaker: n.speaker.map(|s| self.get(Space::Actor, s)),
                 line: n.line.map(|l| self.line(l)),
                 voice: n.voice.map(|s| self.get(Space::Sound, s)),
@@ -588,7 +592,7 @@ impl Loader {
                     self.at = format!("{file}: sequence `{}` track {t}", s.id.0);
                     tracks.push(track.iter().map(|st| self.step(st)).collect());
                 }
-                self.p.sequences.push(Sequence { skippable: s.skippable, tracks });
+                self.p.sequences.push(Sequence { src: format!("{:?}", s.tracks), skippable: s.skippable, tracks });
             }
         }
         let c = &self.p.config;

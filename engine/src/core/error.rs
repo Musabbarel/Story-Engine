@@ -126,6 +126,21 @@ catalog! {
     HEADLESS_REQUIRED = "E0407", "headless_required",
         "`angine run` was called without `--headless`; the interactive windowed game loop is not built yet.",
         "Pass `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
+    INVALID_LIGHTING = "E0408", "invalid_lighting",
+        "Environment::shadow names a light that cannot cast one, or has values out of range.",
+        "Point Shadow::Light at a spot light of Environment::lights, or use Shadow::Sun. See docs/ai/lighting.md.";
+    SHADER_COMPILE_FAILED = "E0410", "shader_compile_failed",
+        "A custom material shader could not be compiled. The first line shows file and line.",
+        "Fix the GLSL at that line. Inputs and outputs are listed in docs/ai/materials.md.";
+    SHADER_LIMIT_EXCEEDED = "E0411", "shader_limit_exceeded",
+        "A custom material shader reads too many textures or contains a loop.",
+        "Combine textures into channels, drop reads, and write loops out by hand.";
+    SHADER_FILE_INVALID = "E0412", "shader_file_invalid",
+        "A compiled material shader is missing, damaged, or was made for another engine version.",
+        "Compile it again: `angine shader FILE.glsl --out FILE.spv`.";
+    SHADER_LIST_INVALID = "E0413", "shader_list_invalid",
+        "RenderConfig::custom_shaders has too many entries or two with the same name.",
+        "Keep at most 8 shaders with different file names.";
     SHAPE_INVALID = "E0500", "shape_invalid",
         "A sphere, capsule or box was given a size that is not finite or is too small.",
         "Sizes are in metres. Use at least 0.001 m, and a capsule height (caps included) of at least 2 * radius.";
@@ -219,6 +234,13 @@ catalog! {
     STORY_SCRIPT = "E0618", "story_script",
         "A headless playthrough script failed.",
         "Check the command named in the message against the transcript above it.";
+    ANIM_BONES = "E0650", "animation_bone_count", "Skeleton exceeds the bone budget or is empty.", "Use 1 to 48 bones.";
+    ANIM_PARENT = "E0651", "animation_parent", "Parent index is invalid or cyclic.", "Sort parents before children.";
+    ANIM_BONE = "E0652", "animation_bone", "Invalid bone or socket data.", "Use unique names, valid indices, finite transforms and unit rotations.";
+    ANIM_CLIP = "E0653", "animation_clip", "Invalid animation clip.", "Use positive duration, ordered finite keys in range and unit rotations.";
+    ANIM_FILE = "E0654", "animation_file", "Character file cannot be read or parsed.", "Check file path and RON syntax.";
+    ANIM_ACTION = "E0655", "animation_action", "Invalid character action or marker.", "Check names, timing, speed and duplicates.";
+    ANIM_NAME = "E0656", "animation_name", "Unknown clip or event.", "Use a registered name shown in sınır.";
     PACK_INPUT_UNREADABLE = "E0700", "pack_input_unreadable",
         "A glTF, buffer, image or package file could not be read, is too large, or points outside its folder.",
         "Keep buffers and images inside the folder of the .gltf, or export a single .glb.";

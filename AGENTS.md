@@ -49,11 +49,12 @@ No other commands exist. `check`, `new`, `run` with a window and the like are pl
     engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render)
+    engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
-    pack/ game/ bench/          empty stubs, no F0 work
+    pack/                       glTF -> package library (no CLI yet)  docs/ai/assets.md
+    game/ bench/                empty stubs, no F0 work
     yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
 
 ## Error format
@@ -96,8 +97,10 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
+- `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
+- `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.
 
 ## Rules
 

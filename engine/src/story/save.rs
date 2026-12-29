@@ -8,7 +8,23 @@ use super::run::{Phase, Running, Story, StoryEvent, Track, Wait};
 use super::subtitle::Entry;
 use crate::core::error::{self, AngineError};
 
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
+
+/// FNV-1a: unlike std hashers it is the same in every build.
+fn fingerprint(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
+/// Was `saved` made from this content? Names listed in `renamed` may differ.
+// shortcut: hashes derived `Debug` text, so a new schema field needs a SAVE_VERSION bump.
+fn same_content(src: &str, saved: u64, renamed: &[(String, String)]) -> bool {
+    let mut text = src.to_owned();
+    fingerprint(&text) == saved
+        || renamed.iter().rev().any(|(old, new)| {
+            text = text.replace(&format!("Name({new:?})"), &format!("Name({old:?})"));
+            fingerprint(&text) == saved
+        })
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedTrigger {
@@ -34,14 +50,16 @@ pub struct SavedLine {
 pub struct SavedDialogue {
     dialogue: String,
     node: String,
+    /// Content of the node; an edited node is refused.
+    content: u64,
     phase: Phase,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedSequence {
     id: String,
-    /// Steps per track when saved; a changed timeline is refused.
-    shape: Vec<u32>,
+    /// Content of the timeline; an edited sequence is refused.
+    content: u64,
     tracks: Vec<(u32, Wait)>,
     skipping: bool,
 }
@@ -133,12 +151,13 @@ impl Story {
                 .iter()
                 .map(|r| {
                     let (dialogue, node) = self.node_key(r.node);
-                    SavedDialogue { dialogue, node, phase: r.phase }
+                    let content = fingerprint(&self.p.nodes[r.node as usize].src);
+                    SavedDialogue { dialogue, node, content, phase: r.phase }
                 })
                 .collect(),
             sequence: self.sequence.map(|s| SavedSequence {
                 id: self.name(Space::Sequence, s).into(),
-                shape: self.p.sequences[usize::from(s)].tracks.iter().map(|t| t.len() as u32).collect(),
+                content: fingerprint(&self.p.sequences[usize::from(s)].src),
                 tracks: self.tracks.iter().map(|t| (t.pc, t.wait)).collect(),
                 skipping: self.skipping,
             }),
@@ -274,15 +293,22 @@ impl Story {
             if let Some(d) = find(&mut bad, Space::Dialogue, &r.dialogue)
                 && let Some(node) = node_of(&mut bad, d, &r.node)
             {
+                if !same_content(&p.nodes[node as usize].src, r.content, &p.renamed) {
+                    miss(&mut bad, format!("dialogue `{}` node `{}` was edited", r.dialogue, r.node));
+                }
                 self.dialogues.push(Running { dialogue: d, node, phase: r.phase });
             }
         }
         if let Some(q) = &s.sequence
             && let Some(id) = find(&mut bad, Space::Sequence, &q.id)
         {
-            let shape: Vec<u32> = p.sequences[usize::from(id)].tracks.iter().map(|t| t.len() as u32).collect();
-            if shape != q.shape || q.tracks.len() != shape.len() || q.tracks.iter().zip(&shape).any(|(t, n)| t.0 > *n) {
-                miss(&mut bad, format!("sequence `{}` changed: tracks {:?}, now {shape:?}", q.id, q.shape));
+            let seq = &p.sequences[usize::from(id)];
+            // The bounds check guards against a corrupt save.
+            if !same_content(&seq.src, q.content, &p.renamed)
+                || q.tracks.len() != seq.tracks.len()
+                || q.tracks.iter().zip(&seq.tracks).any(|(t, steps)| t.0 as usize > steps.len())
+            {
+                miss(&mut bad, format!("sequence `{}` was edited", q.id));
             } else {
                 self.sequence = Some(id);
                 self.skipping = q.skipping;

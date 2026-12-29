@@ -521,6 +521,32 @@ fn save_mismatch_version_and_migration() {
     assert_eq!(err.0[0].info.code, "E0615");
 }
 
+#[test]
+fn an_edited_sequence_or_running_node_of_the_same_shape_is_refused() {
+    let data = r#"flags: [Int("n", 0)], events: ["go"], actors: [(id: "a", name: "k.a")],
+        triggers: [(id: "t", on: Event("go"), do: [StartDialogue("d"), StartSequence("q")])],
+        dialogues: [(id: "d", nodes: [(id: "x", speaker: "a", line: "k.x", next: "y"), (id: "y")])],
+        sequences: [(id: "q", tracks: [[Wait(5), Do([SetInt("n", 1)])]])]"#;
+    let mut s = story(data);
+    raise(&mut s, "go");
+    idle(&mut s, 2);
+    let save = s.save();
+    let refused = |edited: String| {
+        let err = story(&edited).load(&save).unwrap_err();
+        assert_eq!(err.0.len(), 1, "{err}");
+        assert_eq!(err.0[0].info.code, "E0615");
+        err.to_string()
+    };
+    assert!(refused(data.replace("SetInt(\"n\", 1)", "SetInt(\"n\", 2)")).contains("sequence `q` was edited"));
+    assert!(refused(data.replace("next: \"y\"", "next: \"y\", once: true")).contains("node `x` was edited"));
+    // Ids shift when unrelated names are declared first; that is not an edit.
+    let reordered = data.replace("flags: [", "flags: [Int(\"other\", 0), ").replace("events: [", "events: [\"e\", ");
+    story(&reordered).load(&save).unwrap();
+    // Neither is a declared rename.
+    let renamed = format!("{}, renamed: [(\"n\", \"m\")]", data.replace("\"n\"", "\"m\""));
+    story(&renamed).load(&save).unwrap();
+}
+
 // ---------------------------------------------------------------- errors
 
 fn codes(body: &str) -> Vec<&'static str> {
