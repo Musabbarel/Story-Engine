@@ -1,7 +1,7 @@
 # Non-player characters (`angine_engine::npc`)
 
-Border guards, passers-by, a few enemies: data files plus a small state machine. At most 16 NPCs and
-128 points. Each NPC is a physics `Character` with a kinematic body in `Bodies`; this module says what to
+Border guards, passers-by, a few enemies: data files plus a small state machine. At most 16 NPCs,
+128 points and 256 stops per route (the stop index is a `u8`; more is `E1054`). Each NPC is a physics `Character` with a kinematic body in `Bodies`; this module says what to
 show and draws nothing.
 Metres, seconds, radians, Y up. Heading (`yaw`, `face`) 0 looks along -Z, positive turns left.
 
@@ -45,6 +45,24 @@ Every other `*.ron` is one NPC; the file name is its name (and the story actor i
 | `follow_distance` | 2.0 | like `attack.range`, at least `radius` + 0.45 |
 | `reactions` | [] | `on`: `Noise("n")`, `Seen`, `Hurt`; `do`: `React("action")`, `Flee`, `Follow`, `Attack`. First match wins |
 
+Ranges: `walk_speed` 0.1..=10, `run_speed` walk speed..=12, clip speeds 0.1..=12, `radius` 0.1..=1,
+`height` max(2 `radius`, 0.8)..=3, `face` -7..=7, stop `wait` 0..=3600 s, `health` 1..=1e6,
+`attack.range` and `follow_distance` ..=30, `attack.every` 0.1..=60, cone `distance` 0.1..=200, `angle`
+0.05..=3.14159. NPC names are unique. A route may have one stop: the NPC walks there and then, with
+`Once`, goes `Idle` with `RouteDone`; with `Loop` or `PingPong` it arrives again after each `wait`.
+
+## Signatures
+
+```rust
+NpcSet::parse(points: &str, files: &[(&str, &str)] /* (npc name, text) */, names: &Names)
+    -> Result<NpcSet, Vec<AngineError>>
+enum Target { Player, Npc(u8) }
+enum State { Idle, Route, GoTo(u8), Talk(Target), React { action: u16, left: u32 /* steps */ },
+             Follow(Target), Flee(Target), Attack(Target), Disabled }
+enum NpcEvent { Arrived { npc: u8, point: u8 }, RouteDone { npc: u8 }, Unreachable { npc: u8, point: u8 },
+                Stuck { npc: u8 }, Saw { npc: u8 }, Heard { npc: u8, noise: u16 }, Died { npc: u8 } }
+```
+
 ## Game code
 
 ```rust
@@ -74,12 +92,31 @@ Commands: `go_to(i, npcs.point("booth"))`, `follow_route`, `idle`, `talk(i, Targ
 `noise(index, position, radius)`, `damage(&Damage, &mut bodies)`. Events in `npcs.events`: `Arrived`, `RouteDone`,
 `Unreachable`, `Stuck`, `Saw`, `Heard`, `Died`.
 
+Commands act at once, so of several in one step the last wins; `talk` and `react` are interruptions
+(below). `Disabled` is final until a `load`. A `Target::Npc` that does not exist is ignored.
+
+To damage an NPC, pass the `Damage` of a bullet or blade, or build one; only `target` and `amount`
+matter here:
+
+```rust
+let Some(body) = npcs.body(i) else { return }; // dead or gone
+let hit = Damage { source: combat::NOBODY, target: Bodies::object(body), amount: 25.0,
+                   point, direction, impulse: 0.0, kind: 0 };
+npcs.damage(&hit, &mut bodies);
+```
+
+`Bodies::object` names a slot, which a later body may reuse. Do not despawn an NPC's body yourself:
+if you do, the next `step` or `damage` notices, disables the NPC and `body(i)` returns `None`. Until
+then `npc_of` can claim a new body in that slot.
+
 ## States
 
 `Idle`, `Route`, `GoTo`, `Talk`, `React`, `Follow`, `Flee`, `Attack`, `Disabled`.
 
 - `Talk` and `React` are interruptions: afterwards the NPC returns to what it did. A `React` during a
   `Talk` returns to the talk; if the talk ends meanwhile, to what it did before the talk.
+- After an interruption the rest of a waypoint `wait` and the stop's `face` are kept. Any other
+  command drops them.
 - `GoTo` ends in `Idle`. Call `follow_route` to start the route again.
 - `Flee` picks a point further from the threat; with none it stays. At 20 m it returns to its route.
 - `Seen` only triggers from `Idle` and `Route`. The cause of every reaction is the player.
@@ -113,10 +150,22 @@ until the NPC is there.
   `Stuck`; re-plan, then give up that link, then `Unreachable` and another try after 3 s.
 - Further than 30 m from `view`, or behind it beyond 10 m: 10 Hz, one sweep and one ray instead of six
   character steps (the full step runs when anything is near, and on a moving body). Arrival stays exact.
-- Perception: one ray to the player's eyes (1.6 m) at 5 Hz, spread over the steps.
+- Perception: from the NPC's eyes (0.9 `height`), one ray to the player's eyes (1.6 m) at 5 Hz. NPC `i`
+  looks on the steps where `(step + i) % 12 == 0`.
+- `look`: inside the cone it looks for 3 s and away for 2 s, NPC `i` shifted by 17 `i` steps; a talk
+  partner inside or outside the cone is looked at all the time.
 - `save()` / `load(&save, &world, &mut bodies)`: serde state of every NPC; load refuses other points or
-  NPC names and gives every NPC a new body, so old handles are stale. Story links (`bind`) are not saved;
-  `block_link` state is. Other bodies are the game's to save.
+  NPC names and gives every NPC a new body, so old handles are stale. Story links (`bind`) are not saved.
+  Other bodies are the game's to save.
+
+## Saves
+
+`NpcsSave` holds the step counter, point names, closed links and dialogue depth; per NPC its name,
+position, health, velocity, whether it is in the air, ground speed and state machine (state, return
+state, talk partner, heading, route progress and wait, path, given-up links, stuck, ghost, attack and
+look counters). A save is untrusted input: `load` checks every field first, and one that is out of
+range gives one `E1056` naming all of them (`guard.look_for, save.step`), changing nothing. Saves
+without the velocity, air, speed and dialogue fields still load.
 
 ## Cost
 
@@ -133,9 +182,9 @@ programs. 0 allocations. Not measured on an idle machine.
 | E1051 | RON syntax or unknown field |
 | E1052 | unknown point, character, action or noise (with the closest name) |
 | E1053 | value out of range or inconsistent |
-| E1054 | more than 16 NPCs or 128 points |
-| E1055 | `check`: no way between route stops |
-| E1056 | save does not match the data |
+| E1054 | more than 16 NPCs, 128 points or 256 route stops |
+| E1055 | `check`: no chain of links between route stops (a clear straight line does not count) |
+| E1056 | save does not match the data, or a value is out of range |
 | E1057 | `check`: start inside a solid |
 | E1060 | stuck (run time) |
 

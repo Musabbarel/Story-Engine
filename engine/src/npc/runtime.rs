@@ -30,6 +30,20 @@ const UNSEEN: f32 = 10.0;
 const SIGHT_EVERY: u64 = 12;
 const FLEE_SAFE: f32 = 20.0;
 const EYE: f32 = 1.6;
+/// Steps of one look-and-glance-away cycle, and the looking part of it.
+const LOOK_CYCLE: u32 = 300;
+const LOOK_FOR: u32 = 180;
+/// Steps an NPC waits after finding no way, and passes through the others when crowded.
+const RETRY_WAIT: u32 = 180;
+const GHOST: u32 = 120;
+/// Upper bounds a save is checked against.
+const MAX_STEP: u64 = 1 << 53;
+const MAX_DIALOGUE: u32 = 64;
+const MAX_COORDINATE: f32 = 1e7;
+const MAX_SPEED: f32 = 1e6;
+/// Seconds; the longest reaction, waypoint wait and attack pause the data allows.
+const MAX_REACT: f32 = 60.0;
+const MAX_WAIT: f32 = 3600.0;
 /// A ray that stops this close to the player, sideways, has reached the player's own body.
 const PLAYER_REACH: f32 = 0.5;
 
@@ -154,6 +168,8 @@ struct Npc {
     raised: Shape,
     anim: Anim,
     speed: f32,
+    /// Its body was despawned by someone else.
+    lost: bool,
 }
 
 #[derive(Default)]
@@ -172,6 +188,13 @@ struct SavedNpc {
     position: [f32; 3],
     mind: Mind,
     health: Option<f32>,
+    // Added later: the defaults keep older saves loading.
+    #[serde(default)]
+    velocity: [f32; 3],
+    #[serde(default)]
+    airborne: bool,
+    #[serde(default)]
+    speed: f32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -181,6 +204,9 @@ pub struct NpcsSave {
     /// One `u128` per point, as two halves: RON has no `u128`.
     blocked: Vec<[u64; 2]>,
     npcs: Vec<SavedNpc>,
+    /// Dialogues running, one inside the other.
+    #[serde(default)]
+    dialogue: u32,
 }
 
 pub struct Npcs {
@@ -257,6 +283,7 @@ impl Npcs {
                 raised: Shape::capsule(d.radius, (d.height - config.step_height).max(2.0 * d.radius))?,
                 anim: Anim { yaw: d.face, rate: 1.0, ..Anim::default() },
                 speed: 0.0,
+                lost: false,
                 body,
                 config,
             });
@@ -310,10 +337,18 @@ impl Npcs {
     pub fn health(&self, npc: usize) -> Option<Health> {
         self.npcs[npc].health
     }
-    /// The NPC's kinematic body on `NPC_LAYER`; `None` once it is dead.
+    /// The NPC's kinematic body on `NPC_LAYER`; `None` once it is dead, or once `step` or `damage`
+    /// has seen that someone else despawned it.
     pub fn body(&self, npc: usize) -> Option<Handle<Body>> {
         let n = &self.npcs[npc];
-        (!n.health.is_some_and(|h| h.is_dead())).then(|| n.body.body())
+        (!n.lost && !n.health.is_some_and(|h| h.is_dead())).then(|| n.body.body())
+    }
+    /// Disables an NPC whose body is gone: its slot may already hold something else.
+    fn notice_lost(&mut self, npc: usize, bodies: &Bodies) {
+        if self.body(npc).is_some_and(|h| bodies.get(h).is_none()) {
+            self.disable(npc);
+            self.npcs[npc].lost = true;
+        }
     }
     /// Whose body a query, a bullet or a blade hit.
     pub fn npc_of(&self, object: ObjectId) -> Option<usize> {
@@ -342,11 +377,8 @@ impl Npcs {
             }
             let mut out = Vec::with_capacity(MAX_POINTS + 1);
             for (a, b) in legs {
-                let (from, to) = (self.set.points[usize::from(a)].1, self.set.points[usize::from(b)].1);
-                if a != b
-                    && !nav::path(&self.set.points, &self.set.links, &[(a, 0.0)], b, |_, _| false, &mut out)
-                    && !clear(scene, &n.probe, from, to)
-                {
+                // The same rule `plan` follows from a point: links only.
+                if a != b && !nav::path(&self.set.points, &self.set.links, &[(a, 0.0)], b, |_, _| false, &mut out) {
                     let leg = format!("{} -> {}", self.set.points[usize::from(a)].0, self.set.points[usize::from(b)].0);
                     let at = format!("{}.ron route", d.name);
                     errors.push(AngineError::new(error::NPC_UNREACHABLE, at, leg, "a chain of links"));
@@ -359,10 +391,16 @@ impl Npcs {
     // ------------------------------------------------------------ commands
 
     fn set_state(&mut self, npc: usize, state: State) {
-        let m = &mut self.npcs[npc].mind;
-        if m.state == State::Disabled {
+        // As `go_to` ignores an unknown point: a state no save could hold is not taken.
+        let unknown = matches!(
+            state,
+            State::Talk(Target::Npc(n)) | State::Follow(Target::Npc(n)) | State::Flee(Target::Npc(n)) | State::Attack(Target::Npc(n))
+                if usize::from(n) >= self.npcs.len()
+        );
+        if unknown || self.npcs[npc].mind.state == State::Disabled {
             return;
         }
+        let m = &mut self.npcs[npc].mind;
         let interrupting = matches!(state, State::Talk(_) | State::React { .. });
         m.talked = match (m.state, state) {
             (State::Talk(with), State::React { .. }) => Some(with),
@@ -375,13 +413,21 @@ impl Npcs {
                 m.resume = m.state;
             }
         } else {
-            m.wait = 0;
+            (m.wait, m.face) = (0, None);
         }
         m.state = state;
         m.path.clear();
         m.next = 0;
-        m.face = None;
         (m.best, m.stale, m.stuck) = (f32::MAX, 0, 0);
+    }
+
+    /// Ends an interruption: unlike a command, the rest of a waypoint wait and its heading stay.
+    fn give_back(&mut self, npc: usize, state: State) {
+        let m = &self.npcs[npc].mind;
+        let (wait, face) = (m.wait, m.face);
+        self.set_state(npc, state);
+        let m = &mut self.npcs[npc].mind;
+        (m.wait, m.face) = (wait, face);
     }
 
     pub fn idle(&mut self, npc: usize) {
@@ -411,7 +457,7 @@ impl Npcs {
         self.npcs[npc].mind.talked = None;
         if matches!(self.npcs[npc].mind.state, State::Talk(_)) {
             let back = self.npcs[npc].mind.resume;
-            self.set_state(npc, back);
+            self.give_back(npc, back);
         }
     }
     /// Plays an action of the character, then returns.
@@ -422,7 +468,7 @@ impl Npcs {
     }
     fn react_index(&mut self, npc: usize, action: u16) {
         let seconds = self.set.defs[npc].actions[usize::from(action)].1;
-        let left = (seconds.clamp(0.0, 60.0) * 60.0).round().max(1.0) as u32;
+        let left = (seconds.clamp(0.0, MAX_REACT) * 60.0).round().max(1.0) as u32;
         self.set_state(npc, State::React { action, left });
     }
     pub fn follow(&mut self, npc: usize, target: Target) {
@@ -469,6 +515,9 @@ impl Npcs {
     /// Applies damage whose target is an NPC body. NPCs without `health` cannot be hurt. A death
     /// takes the body out of `bodies`.
     pub fn damage(&mut self, d: &Damage, bodies: &mut Bodies) -> Outcome {
+        if let Some(i) = self.npc_of(d.target) {
+            self.notice_lost(i, bodies);
+        }
         let Some(i) = self.npc_of(d.target) else { return Outcome::Ignored };
         let Some(health) = self.npcs[i].health.as_mut() else { return Outcome::Ignored };
         let outcome = health.apply(d, &mut self.deaths);
@@ -541,7 +590,7 @@ impl Npcs {
                     self.react_index(i, x as u16);
                 }
             }
-            StoryEvent::DialogueStart(_) => self.dialogue += 1,
+            StoryEvent::DialogueStart(_) => self.dialogue = (self.dialogue + 1).min(MAX_DIALOGUE),
             StoryEvent::DialogueEnd(_) => {
                 self.dialogue = self.dialogue.saturating_sub(1);
                 if self.dialogue == 0 {
@@ -587,39 +636,92 @@ impl Npcs {
                     position: n.body.position.to_array(),
                     mind: n.mind.clone(),
                     health: n.health.map(|h| h.current()),
+                    velocity: n.body.velocity.to_array(),
+                    airborne: n.body.ground().is_none(),
+                    speed: n.speed,
                 })
                 .collect(),
+            dialogue: self.dialogue,
         }
+    }
+
+    /// Every field of a save, checked against the loaded data. A save is untrusted input.
+    fn check_save(&self, save: &NpcsSave) -> Result<(), AngineError> {
+        let points = self.set.points.len();
+        let same = save.points.iter().eq(self.set.points.iter().map(|p| &p.0))
+            && save.npcs.iter().map(|n| n.name.as_str()).eq(self.set.names())
+            && save.blocked.len() == self.blocked.len();
+        if !same {
+            let measured = format!("{} npcs, {} points", save.npcs.len(), save.points.len());
+            let limit = format!("{} npcs, {points} points, same names", self.npcs.len());
+            return Err(AngineError::new(error::NPC_SAVE, "npc save", measured, limit));
+        }
+        let mut bad: Vec<String> = Vec::new();
+        let mut need = |ok: bool, who: &str, field: &str| {
+            if !ok {
+                bad.push(format!("{who}.{field}"));
+            }
+        };
+        need(save.step <= MAX_STEP, "save", "step");
+        need(save.dialogue <= MAX_DIALOGUE, "save", "dialogue");
+        let outside = if points < MAX_POINTS { u128::MAX << points } else { 0 };
+        let blocked = save.blocked.iter().all(|b| (u128::from(b[0]) | u128::from(b[1]) << 64) & outside == 0);
+        need(blocked, "save", "blocked");
+        let point = |p: u8| usize::from(p) < points;
+        let target = |t: Target| match t {
+            Target::Player => true,
+            Target::Npc(n) => usize::from(n) < self.npcs.len(),
+        };
+        let angle = |a: f32| (-7.0..=7.0).contains(&a);
+        for (n, d) in save.npcs.iter().zip(&self.set.defs) {
+            let (m, who) = (&n.mind, d.name.as_str());
+            let state = |s: State| match s {
+                State::Idle | State::Disabled => true,
+                State::Route => !d.stops.is_empty(),
+                State::GoTo(p) => point(p),
+                State::React { action, left } => {
+                    usize::from(action) < d.actions.len() && (1..=(MAX_REACT * 60.0) as u32).contains(&left)
+                }
+                State::Talk(t) | State::Follow(t) | State::Flee(t) | State::Attack(t) => target(t),
+            };
+            need(n.position.iter().all(|v| v.abs() <= MAX_COORDINATE), who, "position");
+            need(Vec3::from(n.velocity).length() <= MAX_SPEED, who, "velocity");
+            need((0.0..=MAX_SPEED).contains(&n.speed), who, "speed");
+            let health = match (n.health, d.health) {
+                (Some(h), Some(max)) => (0.0..=max).contains(&h) && (h > 0.0 || m.state == State::Disabled),
+                (h, max) => h.is_none() && max.is_none(),
+            };
+            need(health, who, "health");
+            need(state(m.state), who, "state");
+            let interruption = matches!(m.resume, State::Talk(_) | State::React { .. } | State::Disabled);
+            need(state(m.resume) && !interruption, who, "resume");
+            let talked = m.talked.is_none_or(|t| target(t) && matches!(m.state, State::React { .. }));
+            need(talked, who, "talked");
+            need(angle(m.yaw), who, "yaw");
+            need(m.face.is_none_or(angle), who, "face");
+            need(usize::from(m.route) <= d.stops.len().saturating_sub(1), who, "route");
+            need(m.wait <= (MAX_WAIT * 60.0) as u32, who, "wait");
+            need(m.path.len() <= MAX_POINTS && m.path.iter().all(|p| point(*p)), who, "path");
+            need(usize::from(m.next) <= m.path.len().saturating_sub(1), who, "next");
+            need(m.avoid.iter().all(|&(a, b)| point(a) && point(b)), who, "avoid");
+            need(usize::from(m.avoided) <= m.avoid.len(), who, "avoided");
+            need(m.best >= 0.0 && m.best.is_finite(), who, "best");
+            need(m.stale < STUCK_STEPS, who, "stale");
+            need(m.ghost <= GHOST, who, "ghost");
+            need(m.cooldown <= (MAX_REACT * 60.0) as u32, who, "cooldown");
+            need(m.look_for < LOOK_CYCLE, who, "look_for");
+        }
+        if bad.is_empty() {
+            return Ok(());
+        }
+        let limit = "values these npcs can have (docs/ai/npc.md)";
+        Err(AngineError::new(error::NPC_SAVE, "npc save", bad.join(", "), limit))
     }
 
     /// A save that does not match changes nothing. Every NPC gets a new body at its saved place, so
     /// handles from before are stale. Fails with E0502 if the game has filled `bodies` meanwhile.
     pub fn load(&mut self, save: &NpcsSave, world: &StaticWorld, bodies: &mut Bodies) -> Result<(), AngineError> {
-        let same = save.points.iter().eq(self.set.points.iter().map(|p| &p.0))
-            && save.npcs.iter().map(|n| n.name.as_str()).eq(self.set.names())
-            && save.blocked.len() == self.blocked.len()
-            && save.npcs.iter().zip(&self.set.defs).all(|(n, d)| {
-                let m = &n.mind;
-                let point = |p: u8| usize::from(p) < self.set.points.len();
-                let state = |s: State| match s {
-                    State::GoTo(p) => point(p),
-                    State::React { action, .. } => usize::from(action) < d.actions.len(),
-                    _ => true,
-                };
-                Vec3::from(n.position).is_finite()
-                    && m.path.len() <= MAX_POINTS
-                    && m.path.iter().all(|p| point(*p))
-                    && usize::from(m.next) <= m.path.len().saturating_sub(1)
-                    && usize::from(m.route) <= d.stops.len().saturating_sub(1)
-                    && state(m.state)
-                    && state(m.resume)
-                    && (m.talked.is_none() || matches!(m.state, State::React { .. }))
-            });
-        if !same {
-            let measured = format!("{} npcs, {} points", save.npcs.len(), save.points.len());
-            let limit = format!("{} npcs, {} points, same names", self.npcs.len(), self.set.points.len());
-            return Err(AngineError::new(error::NPC_SAVE, "npc save", measured, limit));
-        }
+        self.check_save(save)?;
         self.step = save.step;
         for (to, from) in self.blocked.iter_mut().zip(&save.blocked) {
             *to = u128::from(from[0]) | u128::from(from[1]) << 64;
@@ -633,10 +735,15 @@ impl Npcs {
             path.clear();
             path.extend_from_slice(&s.mind.path);
             n.mind = Mind { path, ..s.mind.clone() };
-            // A new character, so nothing of the old one's motion is left. The step finds the ground.
+            // A new character, so nothing of the old one's motion is left. The step finds the ground;
+            // one that was in the air must not get an extra step of falling.
             n.body = Character::new(n.config, s.position.into(), bodies)?;
-            n.body.step(world, bodies, CharacterInput::default());
+            if !s.airborne {
+                n.body.step(world, bodies, CharacterInput::default());
+            }
             n.body.position = s.position.into();
+            n.body.velocity = s.velocity.into();
+            (n.speed, n.lost) = (s.speed, false);
             bodies.teleport(n.body.body(), Pose::at(n.body.position));
             n.anim = Anim { yaw: n.mind.yaw, rate: 1.0, ..Anim::default() };
             n.health = self.set.defs[i].health.map(|max| {
@@ -661,6 +768,7 @@ impl Npcs {
         }
         self.deaths.drain().for_each(drop);
         self.arrived = 0;
+        self.dialogue = save.dialogue;
         Ok(())
     }
 
@@ -672,6 +780,7 @@ impl Npcs {
         self.arrived = 0;
         for i in 0..self.npcs.len() {
             self.npcs[i].anim.attack = false;
+            self.notice_lost(i, bodies);
             let state = self.npcs[i].mind.state;
             if state == State::Disabled {
                 continue;
@@ -764,7 +873,7 @@ impl Npcs {
     fn travel(&mut self, i: usize, scene: Scene, goal: u8, want: &mut Want) -> bool {
         if self.npcs[i].mind.path.last() != Some(&goal) && !self.plan(i, scene, goal) {
             let m = &mut self.npcs[i].mind;
-            (m.wait, m.avoided, m.stuck) = (180, 0, 0);
+            (m.wait, m.avoided, m.stuck) = (RETRY_WAIT, 0, 0);
             self.events.push(NpcEvent::Unreachable { npc: i as u8, point: goal });
             return false;
         }
@@ -824,7 +933,9 @@ impl Npcs {
         let m = &mut self.npcs[i].mind;
         m.cooldown = m.cooldown.saturating_sub(ticks);
         m.ghost = m.ghost.saturating_sub(ticks);
-        want.face = m.face;
+        if !matches!(m.state, State::React { .. }) {
+            want.face = m.face;
+        }
         if m.wait > 0 && matches!(m.state, State::Route | State::GoTo(_) | State::Flee(_)) {
             m.wait = m.wait.saturating_sub(ticks);
             return want;
@@ -876,7 +987,7 @@ impl Npcs {
                     m.state = State::React { action, left: left - ticks };
                 } else {
                     let back = m.talked.map_or(m.resume, State::Talk);
-                    self.set_state(i, back);
+                    self.give_back(i, back);
                 }
             }
             State::Follow(t) => {
@@ -1052,18 +1163,18 @@ impl Npcs {
         // while; the player is waited for.
         if crowded {
             if !player_close {
-                m.ghost = 120;
+                m.ghost = GHOST;
             }
             return;
         }
-        m.stuck += 1;
+        m.stuck = m.stuck.saturating_add(1);
         let next = usize::from(m.next);
         if m.stuck >= 2 && next > 0 && next < m.path.len() {
             m.avoid[usize::from(m.avoided % 4)] = (m.path[next - 1], m.path[next]);
             m.avoided = (m.avoided + 1).min(4);
         } else if m.stuck >= 4 {
             // Nothing left to try from here.
-            (m.wait, m.avoided, m.stuck) = (180, 0, 0);
+            (m.wait, m.avoided, m.stuck) = (RETRY_WAIT, 0, 0);
             if let Some(&point) = m.path.last() {
                 self.events.push(NpcEvent::Unreachable { npc: i as u8, point });
             }
@@ -1089,8 +1200,8 @@ impl Npcs {
         let to = target - head;
         let inside = to.length() <= cone.distance && forward(n.mind.yaw).angle_between(flat(to)) <= cone.angle;
         // Look for 3 s, away for 2 s, out of step with the others.
-        n.mind.look_for = if inside { (n.mind.look_for + ticks) % 300 } else { 0 };
-        let glancing = (n.mind.look_for + i as u32 * 17) % 300 < 180;
+        n.mind.look_for = if inside { (n.mind.look_for + ticks) % LOOK_CYCLE } else { 0 };
+        let glancing = (n.mind.look_for + i as u32 * 17) % LOOK_CYCLE < LOOK_FOR;
         (talking || (inside && glancing)).then(|| glam::Quat::from_rotation_y(-n.mind.yaw) * to.normalize_or_zero())
     }
 }

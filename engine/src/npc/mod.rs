@@ -15,6 +15,8 @@ use crate::physics::Layers;
 
 pub const MAX_NPCS: usize = 16;
 pub const MAX_POINTS: usize = 128;
+/// Stops of one route: the saved stop index is a `u8`.
+pub const MAX_STOPS: usize = 256;
 /// Layer of the NPC bodies. They collide with every other layer, the player's included, but not
 /// with each other; they steer around instead.
 pub const NPC_LAYER: Layers = Layers(1 << 30);

@@ -372,3 +372,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: Fizik düzeltmeleri, F3b-1 (`angine pack/check`), F2b parçacık ve ek kayıt testleri temiz kopyada GEÇTİ (tüm testler, clippy, fmt, 10 büyük fizik testi), commit edildi. Parçacık hız hedefini (0,3 ms) hâlâ tutmuyor; `check` ona bağlı olduğu için yine de commit edildi, dokümana yazıldı. Yük 19'da 128 kutuluk yığın ortalama 2,1-2,5 ms ölçüldü; boş makinede yeniden ölçülecek.
+
+## 2026-12-29 22:30
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: NPC düzeltmeleri ve F3b-2 kodu incelendi, temiz kopyada test ediliyor. Karar: test dünyası F2d'yi beklemeden iki parçaya bölündü. Simülasyon yarısı Sonnet-2'ye, 3B varlıklar Astra-1'e verildi; ortak isim listesi iki göreve de yazıldı.
+
+## 2026-12-29 22:24
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: NPC düzeltmeleri (28/28 bağımsız test) ve F3b-2 temiz kopyada GEÇTİ (tüm testler, clippy, fmt), commit edildi. NPC ölçümü yük 21: 60 Hz ortalama 0,248 ms, işlemci süresi 0,204 ms, ayırma 0. Not: 21:35-22:30 arası kayıtlarımın saatleri birkaç dakika ileri yazılmış.

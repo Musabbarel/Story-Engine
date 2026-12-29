@@ -313,6 +313,15 @@ catalog! {
     SCENE_OVER_BUDGET = "E0716", "scene_over_budget",
         "The whole scene has more triangles than may be visible at once. Warning only.",
         "Split it into zones or reduce detail.";
+    DISPLACE_INVALID = "E0717", "displace_invalid",
+        "Invalid height image, displacement setting or mesh combination.",
+        "Check height, UVs and displacement settings in docs/ai/assets.md.";
+    SCATTER_INVALID = "E0718", "scatter_invalid",
+        "Invalid surface, prototype or scatter setting.",
+        "Use a different named mesh and finite scatter settings in docs/ai/assets.md.";
+    DRESS_BUDGET = "E0719", "dress_budget",
+        "Generated geometry exceeds the object or scene triangle budget.",
+        "Reduce the indicated setting to the reported limit.";
     BAKE_INVALID = "E0720", "bake_invalid",
         "Invalid static lighting input or zone exceeds the bake budget.",
         "Check light and grid values, lower density, or split the zone.";
@@ -377,13 +386,13 @@ catalog! {
         "A value in an NPC file or points.ron is out of range or contradicts another field.",
         "Set the named field inside the printed range. Metres, seconds, radians.";
     NPC_LIMIT = "E1054", "npc_limit",
-        "Too many NPCs or points.",
-        "At most 16 NPC files and 128 points.";
+        "Too many NPCs, points or route stops.",
+        "At most 16 NPC files, 128 points and 256 stops per route.";
     NPC_UNREACHABLE = "E1055", "npc_route_unreachable",
-        "No chain of links and no clear straight line joins two consecutive route stops.",
+        "No chain of links joins two consecutive route stops.",
         "Add points and links around the wall, or move the stop.";
     NPC_SAVE = "E1056", "npc_save_mismatch",
-        "A saved NPC state does not match the loaded npcs folder.",
+        "A saved NPC state does not match the loaded npcs folder, or holds a value out of range.",
         "Load the save with the data it was made with; points and NPC names must be unchanged.";
     NPC_START = "E1057", "npc_start_blocked",
         "An NPC starts inside a wall or another solid.",

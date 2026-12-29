@@ -7,7 +7,7 @@ use ron::extensions::Extensions;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{MAX_NPCS, MAX_POINTS};
+use super::{MAX_NPCS, MAX_POINTS, MAX_STOPS};
 use crate::core::error::{self, AngineError, ErrorInfo};
 
 /// One animation character the game has loaded: its name and `(action, seconds)` for each action.
@@ -332,9 +332,12 @@ impl NpcSet {
         if files.len() > MAX_NPCS {
             c.push(error::NPC_LIMIT, "npcs", files.len().to_string(), format!("<= {MAX_NPCS}"));
         }
-        for &(name, text) in files {
+        for (i, &(name, text)) in files.iter().enumerate() {
             let file = format!("{name}.ron");
             let mut c = Check { file: &file, errors: &mut errors };
+            if files[..i].iter().any(|f| f.0 == name) {
+                c.push(error::NPC_VALUE, "name", name, "a unique npc name");
+            }
             if let Some(raw) = c.parse::<RawNpc>(text) {
                 let def = convert(name, raw, &set.points, names, &mut c);
                 set.defs.push(def);
@@ -403,6 +406,10 @@ fn convert(name: &str, raw: RawNpc, points: &[(String, Vec3)], names: &Names, c:
         mode = route.mode;
         if route.stops.is_empty() {
             c.push(error::NPC_VALUE, "route.stops", "0", "at least 1");
+        }
+        if route.stops.len() > MAX_STOPS {
+            let limit = format!("<= {MAX_STOPS}");
+            c.push(error::NPC_LIMIT, "route.stops", route.stops.len().to_string(), limit);
         }
         for s in route.stops {
             let point = c.name("route.stops", &s.point, point_names()) as u8;
