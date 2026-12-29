@@ -153,6 +153,13 @@ Başlangıç bütçeleri `[PLAN]`, motor ölçümüyle güncellenecek:
 5. Bütçe aşılırsa görüntüye en az katkı vereni kapat.
 6. Yapılamayanı veya karşılıkla yapılanı kullanıcıya açıkça yaz.
 
+### Hazır varlık kullanma
+
+- Önce CC0 kaynak ara: insan animasyonu için Quaternius, karakter için KayKit, doku için Poly Haven ve ambientCG.
+- Ses ararken her kaydın lisansına ayrı bak. "NC" yazan ticari oyunda kullanılamaz.
+- Kaynak, lisans ve tarihi `game/assets/LICENSES.md` dosyasına yaz. Lisansını bulamadığın varlığı kullanma.
+- Hazır model de bütçeye uymalı. İndirdikten sonra üçgen, doku ve kemik sayısını kontrol et.
+
 ### Uyarı işaretleri
 
 - Her kare nesne oluşturma, sahnede arama veya metin birleştirme.

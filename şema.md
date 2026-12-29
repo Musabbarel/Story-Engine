@@ -133,6 +133,7 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ F10 AI katmanı ve örnek oyun | 486-497 |
 | ↳ F11 Devir teslim | 499-503 |
 | 11. Riskler | 505-521 |
-| 12. Araştırma kaynakları | 523-554 |
+| 12. Araştırma kaynakları | 523-569 |
 | ↳ Benzer oyunların mağaza gereksinimleri | 541-547 |
-| ↳ Araştırmada bulunamayanlar | 549-554 |
+| ↳ Varlık kaynakları ve lisans (2026-12-29) | 549-562 |
+| ↳ Araştırmada bulunamayanlar | 564-569 |

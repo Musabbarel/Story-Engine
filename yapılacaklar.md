@@ -546,6 +546,21 @@ Araştırmayı Haiku yaptı. "Özet" = yalnızca arama sonucu özeti görüldü,
 | [Fears to Fathom: Ironbark Lookout](https://store.steampowered.com/app/2506160/Fears_to_Fathom__Ironbark_Lookout/) | i5-2300, 8 GB RAM, GTX 650 Ti | 5 GB |
 | [Iron Lung](https://store.steampowered.com/app/1846170/Iron_Lung/) | Son 10 yılın CPU ve GPU'su, süre 1 saatin altında | 200 MB |
 
+### Varlık kaynakları ve lisans (2026-12-29)
+
+| Kaynak | Ne için | Lisans | Not |
+|---|---|---|---|
+| [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) | İnsan animasyonu | CC0 (sayfa okundu) | `humanoid` iskelet adayı. GLB var. Kemik sayısı ve klip adları indirince doğrulanacak |
+| [KayKit Adventurers](https://kaylousberg.itch.io/kaykit-adventurers) | Karakter | CC0 (sayfa okundu) | glTF var. Animasyon paketi ayrı |
+| [Poly Haven](https://www.polyhaven.com/license), [ambientCG](https://ambientcg.com/) | Doku | Ticari kullanım ve dağıtım serbest | Küçültülüp BC'ye çevrilir |
+| [Kenney](https://kenney.nl/support) | Eşya, bina | CC0 (yalnızca özet) | Paketteki lisans dosyası okunmadan kullanılmaz |
+| [Freesound](https://freesound.org/help/faq/) | Ses | Kayıt başına değişir | Yalnızca CC0. BY-NC reddedilir |
+| Mixamo, CMU mocap türevleri | - | Şartlar resmi sayfadan doğrulanamadı | Kullanılmaz |
+
+- Her dış varlık `game/assets/LICENSES.md` içine kaynak, lisans ve tarihle yazılır.
+- Vulkan 1.3: Mesa RADV'de GCN 1'den itibaren var (sayfa okundu). NVIDIA Kepler kaynakları çelişiyor. Intel Gen9 ve Windows AMD doğrulanmadı. Karar: 1.3 kalır, desteklemeyen kartta kodlu hata.
+- Blender komutu: `blender -b dosya.blend --python export.py -- <argümanlar>`. Özel alan aktarımı F3'te örnek nesneyle denenecek.
+
 ### Araştırmada bulunamayanlar
 
 - Tekniklerin tek tek kaç ms kazandırdığına dair güvenilir ölçüm. Kendi `bench` sonucumuz esas alınır.

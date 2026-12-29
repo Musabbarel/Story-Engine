@@ -82,3 +82,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F1 GEÇTİ (temiz kopyada 48 birim, 17 zorlama, 10 doküman testi). Carbon-1 (F2a) ve Carbon-2 (F5a) Gemini kotasına takıldı, kota yaklaşık 4 saat sonra yenileniyor. Karar: iki yarım iş Opus 5.6 alt ajanlarına devredildi (zor kod, Carbon'a en yakın model). Neon da aynı kotada; bağımsız testler bu sürede Sol 6.3 veya Sonnet'e verilecek. `engine/examples/` içindeki başıboş kopyalar aslıyla karşılaştırılıp silindi.
+
+## 2026-12-29 15:54
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (Gemini kotası neden hızlı bitti)
+- Yapılan iş: Karar: kota yenilenince Carbon `high` yerine `medium` çalışacak, aynı anda en fazla 1 Gemini ajanı açılacak.
+
+## 2026-12-29 15:55
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (Gemini ayarı)
+- Yapılan iş: Önceki karar değişti: aynı anda en fazla 2 Gemini ajanı, hepsi `medium`.
+
+## 2026-12-29 15:57
+- Ajan: araştırma alt ajanı (Haiku)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: CC0 animasyon, model, doku ve ses kaynaklarını, Vulkan 1.3 GPU desteğini ve Blender komut satırını araştırdı.
+
+## 2026-12-29 15:57
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Araştırmayı plana ve `yapılacakskill.md` dosyasına işledi. Karar: ortak iskelet adayı Quaternius (CC0); Mixamo ve CMU türevleri kullanılmayacak; Vulkan 1.3 şartı kalıyor.

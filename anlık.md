@@ -2,12 +2,14 @@
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 8
-- Havuzdaki thread'ler (5/8):
+- Havuzdaki thread'ler (7/8):
   - Haiku: yerel ajan `a424fb4504b99ffac`, boşta
-  - Sonnet: yerel ajan `a137c10f409719c56`, F1 hata düzeltme
-  - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, F2a render temeli
-  - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, F5a fizik
-  - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, boşta
+  - Sonnet: yerel ajan `a137c10f409719c56`, F9 ses motoru
+  - Carbon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7ee6eb53-c913-449e-bedf-40f8791fa0e4`, KOTA DOLU (yenilenme yaklaşık 2026-12-29 19:45)
+  - Carbon-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A0b73d8b9-1504-40a8-9dd3-3067330f6a27`, KOTA DOLU
+  - Opus-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A82e85dcc-887a-4e60-8597-56d7bc858363`, F2a render temeli (devraldı)
+  - Opus-2: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A7b06608f-8077-456a-beeb-2529fc2236c6`, F5a fizik (devraldı)
+  - Neon-1: `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5-bbd3957e14ef%3Adelegate-task%3A307594b8-f043-4538-b577-12e90285769e`, KOTA DOLU (aynı Gemini kotası)
 
 ## Konu
 
@@ -18,7 +20,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - Planlama sürüyor. Asıl kullanıcı AI ajanları; motor dokümanı onlara göre. Skill bu projede YAZILMAYACAK. `yapılacakskill.md` devir dosyası her faz sonunda güncellenir, kullanıcı başka projeye verir.
 - Plan taslağı hazır: `yapılacaklar.md`, satır haritası `şema.md`.
 - Seçimler: Rust + Vulkan, 427x240 iç çözünürlük, lightmap, kendi fiziğimiz, önceden kırılmış Voronoi parçaları. Voxel önerisi düştü.
-- F0 GEÇTİ. F1 kodu GEÇTİ, Neon testi 3 hata buldu, Sonnet düzeltiyor. F2a (Carbon-1), F5a (Carbon-2) paralel.
+- F0 ve F1 GEÇTİ, yüklendi (4cb8d70). F2a (Opus-1), F5a (Opus-2), F9 ses (Sonnet) paralel.
 - Test dünyası plana eklendi: F5'te ilk oynanabilir sürüm, her faz köşe ekler.
 - Rust ve Blender bu makinede bulunamadı.
 
@@ -32,7 +34,7 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 
 ## Sonraki adım
 
-1. Sonnet düzeltmesini test et (`core_stress`), F1'i kapat.
+1. Gelen teslimi temiz kopyada test et, yalnızca biten dosyaları commit'le (diğer ajanların yarım işini katma).
 2. F2a sonrası: F2b efektler (Sonnet), F2c malzeme (Carbon). F5a sonrası: F5b cisimler (Carbon-2), mermi (Sonnet), test dünyası.
 
 ## Gece modu notları
@@ -43,3 +45,6 @@ Kısa, hikayeli, low-poly birinci şahıs oyunlar için sıfırdan optimize moto
 - İlk yedek: 24a6cef.
 - Vulkan doğrulama katmanı `.tools/vvl` içinde (git dışı, Arch imzası doğrulandı). Kullanım: `VK_ADD_LAYER_PATH=$PWD/.tools/vvl/usr/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib ./target/debug/angine bench --frames 120`
 - Cargo PATH'te değil: `export PATH=$HOME/.cargo/bin:$PATH`
+- Eski iş tarifleri: scratchpad `briefs/F2a.md`, `briefs/F5a.md`. Kota bitince Neon'a F2/F5 bağımsız testi verilecek; o zamana kadar Sol 6.3 veya Sonnet.
+- Gemini kuralı (kullanıcı kararı): aynı anda en fazla 2 Gemini ajanı (Carbon + Neon toplam), hepsi `medium`.
+- Bağımsız başlayabilecek işler: F6 hikaye verisi, F3 doku sıkıştırma + glTF okuma, F8 Voronoi kesici. 8. havuz yeri Astra'ya ayrıldı; kullanıcı `X`'i artırırsa ikinci Sonnet hikaye verisini hemen alır.
