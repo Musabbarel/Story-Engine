@@ -364,6 +364,16 @@ F1'den itibaren her fazın ortak teslimi:
 - [ ] `yapılacakskill.md` güncellemesi. (Ana ajan)
 - [ ] Ajan testi: motoru tanımayan temiz bağlamlı ajan, yalnızca dokümanla fazın özelliğini kullanır. Takıldığı yer API veya doküman hatası sayılır. (Neon)
 
+### Lisans (kullanıcı kararı, 2026-12-29)
+
+- Motorla yapılan oyun satılabilir ve kapalı kaynak kalabilir. Motor için ücret veya pay istenmez.
+- Oyunda motorun yapımcısı yazılır, açılışta motorun adı gösterilir.
+- Motoru değiştiren veya geliştiren, bununla oyun dağıtırsa motor kısmını aynı lisansla açık yayınlar. Örnek: ışın izleme ekleyen motor kodunu açar, oyununu açmaz.
+- [ ] Mevcut lisans metinlerini doğrula. (Haiku)
+- [ ] Lisans taslağı; kullanıcı onayı ve hukukçu kontrolü olmadan depo herkese açılmaz. (Ana ajan)
+- [ ] Hazır açılış ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
+- [ ] Bağımlılık lisans listesi oyun paketine otomatik eklenir. (Sonnet)
+
 ### Test dünyası (kullanıcı için)
 
 Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareketi ve etkileşimi burada elle dener. Biten her faz kendi köşesini ekler.
@@ -445,7 +455,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [x] Kapsül karakter: yürüme, basamak, eğim, duvarda kayma. (Carbon)
 - [ ] Rigid body: kutu, küre, kapsül, hull; temas, sürtünme, uyku. (Carbon)
 - [ ] Menteşe eklemi: kapı, bagaj. (Carbon)
-- [ ] Mermi havuzu: ışınla ilerleme, isabet olayı. (Sonnet)
+- [x] Mermi havuzu: ışınla ilerleme, isabet olayı. (Sonnet)
 - [ ] Rapier ile aynı sahnede doğruluk ve süre karşılaştırması. (Neon)
 - Kabul: 128 uyanık cisim ≤ 1 ms, 10'lu kutu yığını 60 s devrilmez, mermi ince duvardan geçmez.
 - F5a (2026-12-29): GEÇTİ. 110.000 ışın ve 22.000 süpürme kaba kuvvetle aynı. 100k üçgende ışın ortalama 4,8 µs, karakter adımı 27 µs (yük 4). F5b cisimler sürüyor.
@@ -455,7 +465,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [~] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
 - [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
 - [ ] `angine preview` komutu. (Sonnet)
-- [ ] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
+- [x] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
 - [ ] Tabanca, tüfek ve kılıcı yalnızca RON + varlıkla ekleme testi. (Neon)
 - [~] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
 - [~] Hikaye verisi: bayrak, tetikleyici, diyalog dallanması, zaman çizelgesi. (Sonnet)

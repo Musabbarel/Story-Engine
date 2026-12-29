@@ -3,7 +3,8 @@
 Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
-instancing, culling, low-res upscale, headless screenshots). Lighting and the windowed game loop are not built yet.
+instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
+probe sampling, fog, sky, custom shaders). The lightmap baker and the game loop are not built yet.
 
 ## Setup and build
 
@@ -16,25 +17,28 @@ Rust is installed per user via rustup (stable, minimal + clippy + rustfmt). If `
     cargo clippy --all-targets -- -D warnings
     cargo fmt --check
 
-Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). Only `bench` without `--headless`
-needs a graphical session: it opens a real window.
+Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). Only `run` and
+`bench` without `--headless` need a graphical session: they open a real window.
 
 ## Commands that exist now
 
-    angine run --headless --frames N [--screenshot out.png [--at FRAME]]
-    angine bench --frames N [--warmup W] [--headless] [--scene empty|stress [--triangles T] [--draws D]] [--json]
+    angine run [--scene sample|stress|night [--features LIST]]
+    angine run --headless --frames N [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
+    angine bench --frames N [--warmup W] [--headless] [--scene empty|stress|night] [--json]
+    angine shader FILE.glsl --out FILE.spv
     angine explain <code> [--json]
     angine help
 
-- `run --headless` renders the built-in sample scene without a window or display server, writes frame FRAME
+- `run` shows a scene in a window with a moving camera until it is closed or Escape is pressed. For people.
+- `run --headless` renders a built-in scene (default: sample) without a window or display server, writes frame FRAME
   (default: the last) as PNG and prints the state as JSON. This is how you look at your work.
 - `bench` skips W warm-up frames (default 60), measures N frames (N >= 1) at 60 FPS and prints frame, CPU and GPU
   mean/p99/max ms, GPU ms per pass, draw counts, GPU memory, allocations per frame, device, resolution, present mode,
-  monitor refresh (null when unknown). `--scene stress` draws T triangles in D draw calls. `--headless` uses no window.
+  monitor refresh (null when unknown). `--scene stress` takes `--triangles T` and `--draws D`; `--scene night` takes `--features LIST`. `--headless` uses no window.
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
-No other commands exist. `check`, `new`, `run` with a window and the like are planned, not built.
+No other commands exist. `check`, `new` and the like are planned, not built.
 
 ## Repo map
 
@@ -50,9 +54,10 @@ No other commands exist. `check`, `new`, `run` with a window and the like are pl
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         shapes, raycast, sweep, overlap, character  docs/ai/physics.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|physics)
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
+    engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/app.rs           what `bench` and `run` do, winit loop
     cli/src/main.rs             `angine` binary, argument parsing
@@ -105,6 +110,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/physics.md`: shapes, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. No rigid bodies yet.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
+- `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/assets.md`: glTF extras, budgets, package format; `angine_pack::check` and `pack`.

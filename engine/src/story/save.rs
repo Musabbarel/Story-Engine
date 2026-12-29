@@ -26,7 +26,7 @@ fn same_content(src: &str, saved: u64, renamed: &[(String, String)]) -> bool {
         })
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTrigger {
     id: String,
     enabled: bool,
@@ -36,7 +36,7 @@ pub struct SavedTrigger {
     timer: Option<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedLine {
     token: u32,
     actor: Option<String>,
@@ -46,7 +46,7 @@ pub struct SavedLine {
     steps: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedDialogue {
     dialogue: String,
     node: String,
@@ -55,7 +55,7 @@ pub struct SavedDialogue {
     phase: Phase,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedSequence {
     id: String,
     /// Content of the timeline; an edited sequence is refused.
@@ -65,7 +65,7 @@ pub struct SavedSequence {
 }
 
 /// Snapshot of one session. Serialize it with any serde format.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SaveState {
     pub version: u32,
     now: u64,
@@ -91,103 +91,140 @@ pub struct SaveState {
     locked: bool,
 }
 
-impl Story {
-    fn node_key(&self, node: u32) -> (String, String) {
-        let d = self.p.dialogues.iter().position(|d| d.nodes.contains(&node)).unwrap_or(0);
-        (self.name(Space::Dialogue, d as u16).into(), self.p.node_names[node as usize].clone())
-    }
+fn set(to: &mut String, v: &str) {
+    to.clear();
+    to.push_str(v);
+}
 
-    fn save_line(&self, e: Entry) -> SavedLine {
-        SavedLine {
-            token: e.token,
-            actor: e.actor.map(|a| self.name(Space::Actor, a).into()),
-            line: self.name(Space::Line, e.line).into(),
-            voice: e.voice.map(|v| self.name(Space::Sound, v).into()),
-            priority: e.priority,
-            steps: e.steps,
+fn set_some(to: &mut Option<String>, v: Option<&str>) {
+    match v {
+        Some(v) => set(to.get_or_insert_default(), v),
+        None => *to = None,
+    }
+}
+
+/// Overwrites `out` with one entry per item, keeping the entries (and their buffers) it already has.
+fn fill<T: Default, I>(out: &mut Vec<T>, items: impl Iterator<Item = I>, mut write: impl FnMut(&mut T, I)) {
+    let mut n = 0;
+    for item in items {
+        if n == out.len() {
+            out.push(T::default());
         }
+        write(&mut out[n], item);
+        n += 1;
+    }
+    out.truncate(n);
+}
+
+impl Story {
+    fn node_key(&self, node: u32) -> (&str, &str) {
+        let d = self.p.dialogues.iter().position(|d| d.nodes.contains(&node)).unwrap_or(0);
+        (self.name(Space::Dialogue, d as u16), &self.p.node_names[node as usize])
     }
 
-    /// Snapshot between two steps.
+    fn save_line(&self, to: &mut SavedLine, e: Entry) {
+        to.token = e.token;
+        set_some(&mut to.actor, e.actor.map(|a| self.name(Space::Actor, a)));
+        set(&mut to.line, self.name(Space::Line, e.line));
+        set_some(&mut to.voice, e.voice.map(|v| self.name(Space::Sound, v)));
+        to.priority = e.priority;
+        to.steps = e.steps;
+    }
+
+    /// Snapshot between two steps. Allocates; on the frame thread use `save_into`.
     pub fn save(&self) -> SaveState {
-        let own = |s: Space, i: usize| self.name(s, i as u16).to_owned();
-        let choice_key = |c: usize| {
+        let mut out = SaveState::default();
+        self.save_into(&mut out);
+        out
+    }
+
+    /// `save` into an existing snapshot. Allocates only for entries that are new or longer than
+    /// what `out` already holds, so a repeated checkpoint allocates nothing.
+    pub fn save_into(&self, out: &mut SaveState) {
+        let own = |to: &mut String, s: Space, i: usize| set(to, self.name(s, i as u16));
+        out.version = SAVE_VERSION;
+        out.now = self.now;
+        fill(&mut out.flags, self.flags.iter().enumerate(), |to, (i, v)| {
+            own(&mut to.0, Space::Flag, i);
+            to.1 = *v;
+        });
+        fill(&mut out.items, self.items.iter().enumerate(), |to, (i, v)| {
+            own(&mut to.0, Space::Item, i);
+            to.1 = *v;
+        });
+        fill(&mut out.texts, self.texts.iter().enumerate(), |to, (i, v)| {
+            own(&mut to.0, Space::Text, i);
+            set(&mut to.1, v);
+        });
+        let used = (0..self.used_nodes.len()).filter(|&i| self.used_nodes[i]);
+        fill(&mut out.used_nodes, used, |to, i| {
+            let (d, n) = self.node_key(i as u32);
+            set(&mut to.0, d);
+            set(&mut to.1, n);
+        });
+        let used = (0..self.used_choices.len()).filter(|&i| self.used_choices[i]);
+        fill(&mut out.used_choices, used, |to, c| {
             let node = self.p.nodes.iter().position(|n| n.choices.contains(&(c as u32))).unwrap_or(0);
             let (d, n) = self.node_key(node as u32);
-            (d, n, self.name(Space::Line, self.p.choices[c].line).to_owned())
-        };
-        SaveState {
-            version: SAVE_VERSION,
-            now: self.now,
-            flags: self.flags.iter().enumerate().map(|(i, v)| (own(Space::Flag, i), *v)).collect(),
-            items: self.items.iter().enumerate().map(|(i, v)| (own(Space::Item, i), *v)).collect(),
-            texts: self.texts.iter().enumerate().map(|(i, v)| (own(Space::Text, i), v.clone())).collect(),
-            used_nodes: (0..self.used_nodes.len())
-                .filter(|&i| self.used_nodes[i])
-                .map(|i| self.node_key(i as u32))
-                .collect(),
-            used_choices: (0..self.used_choices.len()).filter(|&i| self.used_choices[i]).map(choice_key).collect(),
-            triggers: self
-                .trig
-                .iter()
-                .enumerate()
-                .map(|(i, t)| SavedTrigger {
-                    id: own(Space::Trigger, i),
-                    enabled: t.enabled,
-                    used: t.used,
-                    inside: t.inside,
-                    cooldown: t.ready_at.saturating_sub(self.now),
-                    timer: (t.due != u64::MAX).then(|| t.due.saturating_sub(self.now)),
-                })
-                .collect(),
-            interactables: self
-                .inter
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (own(Space::Interactable, i), s.enabled, s.used))
-                .collect(),
-            dialogues: self
-                .dialogues
-                .iter()
-                .map(|r| {
-                    let (dialogue, node) = self.node_key(r.node);
-                    let content = fingerprint(&self.p.nodes[r.node as usize].src);
-                    SavedDialogue { dialogue, node, content, phase: r.phase }
-                })
-                .collect(),
-            sequence: self.sequence.map(|s| SavedSequence {
-                id: self.name(Space::Sequence, s).into(),
-                content: fingerprint(&self.p.sequences[usize::from(s)].src),
-                tracks: self.tracks.iter().map(|t| (t.pc, t.wait)).collect(),
-                skipping: self.skipping,
-            }),
-            pending: self.pending.iter().map(|&s| self.name(Space::Sequence, s).into()).collect(),
-            subtitle: self.subs.current.map(|e| self.save_line(e)),
-            queued: self.subs.waiting.iter().map(|&e| self.save_line(e)).collect(),
-            subtitle_clock: (self.subs.page, self.subs.left, self.subs.spent, self.gap, self.subs.next_token),
-            speaker: self.speaker.map(|a| self.name(Space::Actor, a).into()),
-            events_waited: self
-                .tracks
-                .iter()
-                .enumerate()
-                .filter_map(|(i, t)| match t.wait {
-                    Wait::Event(e) => Some((i as u32, self.name(Space::Event, e).into())),
-                    _ => None,
-                })
-                .collect(),
-            waited_dialogues: self
-                .tracks
-                .iter()
-                .enumerate()
-                .filter_map(|(i, t)| match t.wait {
-                    Wait::Dialogue(d) => Some((i as u32, self.name(Space::Dialogue, d).into())),
-                    _ => None,
-                })
-                .collect(),
-            camera: self.camera.map(|c| self.name(Space::Camera, c).into()),
-            faded: self.faded,
-            locked: self.locked,
+            set(&mut to.0, d);
+            set(&mut to.1, n);
+            set(&mut to.2, self.name(Space::Line, self.p.choices[c].line));
+        });
+        fill(&mut out.triggers, self.trig.iter().enumerate(), |to, (i, t)| {
+            own(&mut to.id, Space::Trigger, i);
+            (to.enabled, to.used, to.inside) = (t.enabled, t.used, t.inside);
+            to.cooldown = t.ready_at.saturating_sub(self.now);
+            to.timer = (t.due != u64::MAX).then(|| t.due.saturating_sub(self.now));
+        });
+        fill(&mut out.interactables, self.inter.iter().enumerate(), |to, (i, s)| {
+            own(&mut to.0, Space::Interactable, i);
+            (to.1, to.2) = (s.enabled, s.used);
+        });
+        fill(&mut out.dialogues, self.dialogues.iter(), |to, r| {
+            let (d, n) = self.node_key(r.node);
+            set(&mut to.dialogue, d);
+            set(&mut to.node, n);
+            to.content = fingerprint(&self.p.nodes[r.node as usize].src);
+            to.phase = r.phase;
+        });
+        match self.sequence {
+            Some(s) => {
+                let to = out.sequence.get_or_insert_default();
+                set(&mut to.id, self.name(Space::Sequence, s));
+                to.content = fingerprint(&self.p.sequences[usize::from(s)].src);
+                to.tracks.clear();
+                to.tracks.extend(self.tracks.iter().map(|t| (t.pc, t.wait)));
+                to.skipping = self.skipping;
+            }
+            None => out.sequence = None,
         }
+        fill(&mut out.pending, self.pending.iter(), |to, &s| set(to, self.name(Space::Sequence, s)));
+        match self.subs.current {
+            Some(e) => self.save_line(out.subtitle.get_or_insert_default(), e),
+            None => out.subtitle = None,
+        }
+        fill(&mut out.queued, self.subs.waiting.iter(), |to, &e| self.save_line(to, e));
+        out.subtitle_clock = (self.subs.page, self.subs.left, self.subs.spent, self.gap, self.subs.next_token);
+        set_some(&mut out.speaker, self.speaker.map(|a| self.name(Space::Actor, a)));
+        let waits = self.tracks.iter().enumerate().filter_map(|(i, t)| match t.wait {
+            Wait::Event(e) => Some((i, e)),
+            _ => None,
+        });
+        fill(&mut out.events_waited, waits, |to, (i, e)| {
+            to.0 = i as u32;
+            set(&mut to.1, self.name(Space::Event, e));
+        });
+        let waits = self.tracks.iter().enumerate().filter_map(|(i, t)| match t.wait {
+            Wait::Dialogue(d) => Some((i, d)),
+            _ => None,
+        });
+        fill(&mut out.waited_dialogues, waits, |to, (i, d)| {
+            to.0 = i as u32;
+            set(&mut to.1, self.name(Space::Dialogue, d));
+        });
+        set_some(&mut out.camera, self.camera.map(|c| self.name(Space::Camera, c)));
+        out.faded = self.faded;
+        out.locked = self.locked;
     }
 
     /// Restores a snapshot, then emits what the screen should show. Unknown names are errors and

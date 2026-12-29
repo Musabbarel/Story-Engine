@@ -166,7 +166,7 @@ the current one (dialogue 1, `Say` 2, `Bark` 0; a replaced bark is lost).
 
 ## Saves
 
-`save() -> SaveState` (serde; writing the file is yours), `load(&state)`. Stored by name. New names
+`save() -> SaveState` (serde; writing the file is yours), `save_into(&mut state)` reuses its buffers, `load(&state)`. Stored by name. New names
 get defaults. A missing or renamed one is E0615 and nothing changes, unless data says
 `renamed: [("old", "new")]` or `removed: ["old"]`. A save made during a sequence or dialogue is
 refused (E0615) if that timeline or the current node was edited; renames listed in `renamed` are

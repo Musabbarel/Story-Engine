@@ -98,8 +98,9 @@ pub struct ChoiceView {
     pub(crate) choice: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Phase {
+    #[default]
     Enter,
     /// Show the line again without running the node's actions.
     Replay,
@@ -115,8 +116,9 @@ pub(crate) struct Running {
     pub phase: Phase,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
 pub(crate) enum Wait {
+    #[default]
     None,
     Steps(u32),
     Line(u32),

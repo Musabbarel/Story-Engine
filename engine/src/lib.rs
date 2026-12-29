@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod app;
 pub mod audio;
+pub mod combat;
 pub mod core;
 pub mod physics;
 pub mod render;

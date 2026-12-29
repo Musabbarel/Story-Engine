@@ -150,6 +150,27 @@ catalog! {
     CHARACTER_CONFIG_INVALID = "E0502", "character_config_invalid",
         "A CharacterConfig value or the start position is out of range or not finite.",
         "Set the named field inside the printed range. Lengths in metres, speeds in metres per second, all positive.";
+    BODY_INVALID = "E0503", "body_invalid",
+        "A rigid body was described with an impossible density or more than 4 shapes.",
+        "Give a density of at least 1 kg per cubic metre (wood is about 650) and at most 4 shapes per body.";
+    JOINT_INVALID = "E0504", "joint_invalid",
+        "A joint has a zero axis, limits outside its range, or bodies that cannot be joined, or the joint pool is full.",
+        "Join two different live bodies, at least one of them dynamic. Hinge limits must contain 0 degrees and stay within 175.";
+    ITEM_FILE_UNREADABLE = "E0550", "item_file_unreadable",
+        "The items folder or an item file cannot be read.",
+        "Check the path and permissions of items/*.ron.";
+    ITEM_PARSE = "E0551", "item_parse",
+        "An item file is not valid RON for the item format (syntax, unknown field, missing field).",
+        "Fix the line and column shown. Format: docs/ai/items.md.";
+    ITEM_UNKNOWN_NAME = "E0552", "item_unknown_name",
+        "An item file uses a model, socket, clip, sound, damage kind, event or key that does not exist.",
+        "Use the closest registered name shown in sınır, or register the new one.";
+    ITEM_VALUE_INVALID = "E0553", "item_value_invalid",
+        "A number in an item file is out of range or not finite.",
+        "Set the named field inside the printed range. Metres, seconds, radians.";
+    ITEM_CLIP_MISSING = "E0554", "item_clip_missing",
+        "An item has no clip for an action it needs.",
+        "Add draw, idle, use and holster under `clips`; a Shoot item also needs reload.";
     AUDIO_FILE_UNREADABLE = "E0900", "audio_file_unreadable",
         "A sound file could not be opened or read.",
         "Check the path and permissions of the .wav or .ogg file.";
@@ -292,6 +313,9 @@ catalog! {
     SCENE_OVER_BUDGET = "E0716", "scene_over_budget",
         "The whole scene has more triangles than may be visible at once. Warning only.",
         "Split it into zones or reduce detail.";
+    BAKE_INVALID = "E0720", "bake_invalid",
+        "Invalid static lighting input or zone exceeds the bake budget.",
+        "Check light and grid values, lower density, or split the zone.";
     FRACTURE_INVALID = "E0800", "fracture_invalid",
         "A breakable is open, intersecting, degenerate or cannot be cut reliably.",
         "Export a closed outward-facing solid, apply scale and remove thin slivers.";
@@ -337,6 +361,12 @@ catalog! {
     SETTINGS_FILE = "E0959", "settings_file",
         "settings.ron cannot be read as a map. All defaults are used.",
         "Fix the syntax. The next settings save keeps the old file as settings.ron.damaged-N.";
+    PARTICLE_DATA = "E1000", "particle_data",
+        "An effect file cannot be read or parsed.",
+        "Check the path and RON syntax against docs/ai/particles.md.";
+    PARTICLE_VALUE = "E1001", "particle_value",
+        "A particle parameter or key curve is out of range.",
+        "Use the reported range and strictly increasing key times.";
     SAVE_READ_FAILED = "E0960", "save_read_failed",
         "A save file or directory exists but cannot be read.",
         "Check permissions and the disk.";

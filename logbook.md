@@ -192,3 +192,28 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F5a fizik, F8a kesici, F6c arayüz ve F9b kayıt temiz kopyada test edildi, GEÇTİ. Sürücü çökmelerinin nedeni bulundu: paylaşılan derleme klasörü. Yeni görevler: F5b (Opus-2), F4a (Astra-2), F6d (Sonnet-2), F2b parçacık (Astra-1).
+
+## 2026-12-29 18:16
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Astra-2 (F4a) Codex kotasına takıldı. Karar: iş başka modele devredilmedi; kota 18:54'te açılacağı için aynı ajan kaldığı yerden sürdürecek.
+
+## 2026-12-29 18:17
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Astra-1 (F2b parçacık) da Codex kotasına takıldı. Karar: 18:54'ten sonra Astra'lar sırayla çalışacak, önce parçacık, sonra ışık pişirici.
+
+## 2026-12-29 18:28
+- Ajan: F6d eşya ve silah alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `engine/src/combat/` yazıldı: `items/*.ron`, eşya durum makinesi, 256'lık mermi havuzu (hitscan dahil), kılıç taraması, `Damage`/`Health`, kovan ve iz havuzları, E0550-E0554, docs/ai/items.md, items ve items_bench örnekleri. `Story::save_into` ve `SaveStore::checkpoint` eklendi: tekrarlanan kayıt noktası 0 ayırma. Temiz kopyada (çalışma ağacı, `physics/` HEAD'den) testler geçti; canlı ağaç başka ajanın yarım `physics/bodies.rs` işi yüzünden derlenmiyordu. Release: 256 canlı mermi adımı ortalama 185 µs, p99 241 µs, 0 ayırma. Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 18:36
+- Ajan: F2c malzeme ve ışık alt ajanı (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Işık (16 nokta/spot, nesne başına 4, ay), tek canlı gölge haritası, blob gölge, 2 katmanlı lightmap + yön haritası, probe ızgarası, sis, gökyüzü, yansıma küpü; malzeme seçenekleri (alpha test, emissive, normal map, metal/roughness, akış, rüzgar, PS1 titreme/affine, çift yüz), özel malzeme shader'ı ve `angine shader`, BC1/BC3/BC5 doku, negatif ölçek desteği eklendi. `bench --scene night` ve pencereli `run` (kamera turu, tuşlarla özellik açma) yazıldı. Ölçümle seçildi: 6 ileri çizim pipeline'ı, alpha test önce derinlik, ton/dither ayrı 427x240 geçiş (720p'de 1,36 yerine 0,82 ms). Gece sahnesi hepsi açık, 100k üçgen, 500 nesne: GPU p99 4,88-4,90 ms (720p), 4,99-5,25 ms (1080p, bütçeyi az aşıyor), kare içi ayırma 0, validation 0 mesaj. lighting.md, materials.md, render.md, AGENTS.md yazıldı. Yakalanan hata: normal map tersti (test buldu). Plan dosyalarına dokunulmadı.
+
+## 2026-12-29 18:38
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; lisans kararı)
+- Yapılan iş: F6d silah ve hasar temiz kopyada GEÇTİ (176 motor testi). F6e NPC Sonnet-2'ye verildi. Kullanıcının lisans kuralları plana yazıldı, metin doğrulaması Haiku'ya verildi.

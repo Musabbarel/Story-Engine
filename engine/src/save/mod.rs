@@ -21,7 +21,7 @@ pub use settings::{Settings, SubtitleSize, Volumes};
 use writer::{Job, Writer};
 
 use crate::core::error::{self, AngineError, ErrorInfo};
-use crate::story::SaveState;
+use crate::story::{SaveState, Story};
 
 /// Version of the file layout, not of the game or the story.
 pub const FORMAT_VERSION: u32 = 1;
@@ -317,6 +317,21 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> SaveStore<G> {
         let slot = SlotName::new(slot)?;
         let saved_unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         self.writer.queue(Job::Slot { slot, checkpoint: checkpoint.into(), play_seconds, saved_unix, story, game })
+    }
+
+    /// `save` for the frame thread: snapshots `story` into a buffer the writer hands back, so a
+    /// repeated checkpoint allocates nothing once the buffers in flight have grown.
+    pub fn checkpoint(
+        &self,
+        slot: &str,
+        checkpoint: impl Into<Cow<'static, str>>,
+        play_seconds: u64,
+        story: &Story,
+        game: G,
+    ) -> Result<(), AngineError> {
+        let mut state = self.writer.take_spare();
+        story.save_into(&mut state);
+        self.save(slot, checkpoint, play_seconds, state, game)
     }
 
     /// The next finished write, oldest first. Only the latest 16 are kept.

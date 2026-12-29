@@ -18,6 +18,8 @@ use crate::story::SaveState;
 
 const QUEUE: usize = 8;
 const REPORTS: usize = 16;
+/// Every queued job, the one being written and the one being filled.
+const SPARE: usize = QUEUE + 2;
 
 // Boxing the story would allocate on the frame thread.
 #[allow(clippy::large_enum_variant)]
@@ -44,6 +46,8 @@ impl<G> Job<G> {
 
 struct State<G> {
     queue: Vec<Job<G>>,
+    /// Written story snapshots, reused by the next `checkpoint`.
+    spare: Vec<SaveState>,
     reports: VecDeque<SaveReport>,
     busy: bool,
     quit: bool,
@@ -70,6 +74,7 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> Writer<G> {
     pub fn spawn(root: PathBuf, game_version: String) -> Result<Self, AngineError> {
         let state = State {
             queue: Vec::with_capacity(QUEUE),
+            spare: Vec::with_capacity(SPARE),
             reports: VecDeque::with_capacity(REPORTS),
             busy: false,
             quit: false,
@@ -85,11 +90,17 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> Writer<G> {
 }
 
 impl<G> Writer<G> {
+    pub fn take_spare(&self) -> SaveState {
+        self.shared.lock().spare.pop().unwrap_or_default()
+    }
+
     pub fn queue(&self, job: Job<G>) -> Result<(), AngineError> {
         let target = job.target();
         let mut s = self.shared.lock();
         if let Some(i) = s.queue.iter().position(|j| j.target() == target) {
-            s.queue[i] = job;
+            if let Job::Slot { story, .. } = std::mem::replace(&mut s.queue[i], job) {
+                recycle(&mut s.spare, story);
+            }
         } else if s.queue.len() < QUEUE {
             s.queue.push(job);
         } else {
@@ -122,6 +133,12 @@ impl<G> Drop for Writer<G> {
     }
 }
 
+fn recycle(spare: &mut Vec<SaveState>, story: SaveState) {
+    if spare.len() < SPARE {
+        spare.push(story);
+    }
+}
+
 /// Reused between saves.
 struct Buffers {
     meta: Vec<u8>,
@@ -147,12 +164,17 @@ fn run<G: Serialize + DeserializeOwned>(shared: &Shared<G>, root: &Path, game_ve
         let result = catch_unwind(AssertUnwindSafe(|| match job {
             Job::Slot { slot, checkpoint, play_seconds, saved_unix, story, game } => {
                 (info.checkpoint, info.play_seconds, info.saved_unix) = (checkpoint, play_seconds, saved_unix);
-                write_slot(&slot_path(root, slot), &info, &story, &game, &mut buf)
+                let written = write_slot(&slot_path(root, slot), &info, &story, &game, &mut buf);
+                (written, Some(story))
             }
-            Job::Settings(text) => write_settings(&root.join(settings::FILE), &text),
+            Job::Settings(text) => (write_settings(&root.join(settings::FILE), &text), None),
         }))
-        .unwrap_or_else(|_| Err(fail(error::SAVE_WRITE_FAILED, "save", "the writer panicked", "no panic")));
+        .unwrap_or_else(|_| (Err(fail(error::SAVE_WRITE_FAILED, "save", "the writer panicked", "no panic")), None));
+        let (result, story) = result;
         let mut s = shared.lock();
+        if let Some(story) = story {
+            recycle(&mut s.spare, story);
+        }
         if s.reports.len() == REPORTS {
             s.reports.pop_front();
         }

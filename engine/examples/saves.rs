@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // At a checkpoint: returns at once, a background thread writes.
     let game = Game { position: [4.0, 0.0, -2.0], facing: 1.57, zone: 1, vehicle: None };
-    store.save("auto", "Border post", 754, story.save(), game)?;
+    store.checkpoint("auto", "Border post", 754, &story, game)?;
 
     // Once per frame.
     store.flush(); // only so that the example has a report to print

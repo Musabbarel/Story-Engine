@@ -8,7 +8,7 @@ facing, zone, vehicle, ...), any `Serialize + DeserializeOwned + Send` type.
 ```rust
 SaveStore::<G>::open(game_id, game_version)? // user data directory
 SaveStore::<G>::open_in(dir, game_version)?  // a directory you choose (tests)
-store.save(slot, checkpoint, play_seconds, story.save(), game)?  // queued, returns at once
+store.checkpoint(slot, checkpoint, play_seconds, &story, game)?   // queued, returns at once
 store.poll() -> Option<SaveReport { target: Target::{Slot, Settings}, result }>
 store.flush()                       // block until written
 store.load(slot)? -> Loaded { meta, story, game, damaged: Option<AngineError> }
@@ -51,8 +51,10 @@ A write goes: temporary file, `fsync`, old save renamed to `.bak`, temporary ren
 
 `save` moves the data to the writer thread: 0 allocations, median 2 us, max 163 us over 300 requests
 (release, `cargo test --release -p angine-engine --test save a_save_request -- --nocapture`).
-`Story::save()` builds the snapshot on your thread: median 5 us, max 62 us, 27 allocations for the passport
-story. So save at checkpoints, not every frame.
+`checkpoint` snapshots the story with `Story::save_into` into a buffer the writer hands back: 0 allocations for
+a repeated checkpoint (`repeated_checkpoint_allocates_nothing` in `engine/tests/save.rs`). The first one, and
+entries that are new or longer since the buffer was last used, allocate. `Story::save()` allocates a fresh
+snapshot every time (median 5 us, max 57 us, 27 allocations for the passport story): use it off the frame path.
 
 ## Settings
 
@@ -109,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // At a checkpoint: returns at once, a background thread writes.
     let game = Game { position: [4.0, 0.0, -2.0], facing: 1.57, zone: 1, vehicle: None };
-    store.save("auto", "Border post", 754, story.save(), game)?;
+    store.checkpoint("auto", "Border post", 754, &story, game)?;
 
     // Once per frame.
     store.flush(); // only so that the example has a report to print

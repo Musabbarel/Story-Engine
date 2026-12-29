@@ -1,0 +1,10 @@
+(
+    model: "rifle",
+    socket: "hand_r",
+    clips: { "draw": "rifle_draw", "idle": "rifle_idle", "use": "rifle_fire",
+             "reload": "rifle_reload", "holster": "rifle_holster" },
+    sounds: { "use": "shot", "reload": "magazine", "dry": "click" },
+    use: Shoot(damage: 34.0, kind: "bullet", impulse: 8.0, speed: 700.0, gravity: 9.81, drag: 0.1,
+               range: 400.0, penetration: 1, ricochet: 0.2, spread: 0.005, automatic: true,
+               interval: 0.1, magazine: 30, reserve: 90, recoil: (0.015, 0.008)),
+)

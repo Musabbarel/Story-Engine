@@ -201,6 +201,7 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F6d | Hızlı kılıç ince hedeflerin 100'de 36'sını kaçırdı | Düz süpürme, bıçağın dönüşünü görmüyor | Ara açılarda örtüşme testi | kaçan 36'dan 0'a | Dönen nesneyi düz çizgiyle süpürme |
 | F5a | Çarpışma kodu 5200 satıra çıkmıştı | Her şekil çifti için ayrı kod yazılmış | Tek genel dışbükey yöntem, yalnızca ışın-üçgen özel | 5200 satırdan 1676'ya; hız benzer veya daha iyi | Çok özel durum yerine tek genel yöntemi ölçerek dene |
 | F2-F5 | Testlerde sürücü çöktü, motor hatası sanıldı | Temiz kopya ve canlı klasör aynı `CARGO_TARGET_DIR`'i paylaştı, yarım shader karıştı | Her kopyaya ayrı derleme klasörü | ayrı klasörde 60 tekrar hatasız | Çökmede önce derlenen dosyaların aynı kaynaktan geldiğini doğrula |
 | F9 | Çökme testi hatayı yakalamıyordu | Süreç hep aynı anlarda öldürülüyordu | Geniş ve rastgele zaman aralığı | 300 öldürme, 300 açılan kayıt | Kayıt güvenliğini süreci öldürerek sına |
