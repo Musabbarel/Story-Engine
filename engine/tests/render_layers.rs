@@ -8,7 +8,7 @@ use angine_engine::particles::{Batches, Instance};
 use angine_engine::render::models::{Model, person, person_actions};
 use angine_engine::render::*;
 use angine_engine::ui::{self, Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, UVec3, Vec2, Vec3};
 
 const SIZE: (u32, u32) = (1280, 720);
 
@@ -311,7 +311,8 @@ fn particles_blend_add_and_fade_softly_at_surfaces() {
         t.draws.clear();
         t.draws.push(DrawItem::new(wall, gray, Mat4::from_translation(Vec3::Z * (wall_z - 0.5)))).unwrap();
         let batches = Batches { alpha, additive };
-        let layers = Layers { particles: Some(ParticleLayer { batches: &batches, sprites }), ..Layers::default() };
+        let particles = Some(ParticleLayer { batches: &batches, sprites });
+        let layers = Layers { particles, ..Layers::default() };
         let p = t.shoot(&camera, &black(), &layers);
         assert_eq!(t.r.stats().particles as usize, alpha.len() + additive.len());
         pixel(&p, 128, 128)
@@ -369,4 +370,121 @@ fn bloom_glows_around_bright_spots_only_and_color_tables_grade() {
     let ([r, g, b], got) = (pixel(&none, 5, 5), pixel(&swapped, 5, 5));
     let want = [b, 255 - g, r / 2];
     assert!(want.iter().zip(got).all(|(a, b)| a.abs_diff(b) <= 2), "{want:?} {got:?}");
+}
+
+#[test]
+fn glass_blends_far_to_near_with_fog_particles_and_held_items() {
+    let mut t = Rig::new();
+    let pane = t.boxed(Vec3::new(1.0, 1.0, 0.01));
+    let mut see = |base_color, opacity| {
+        let desc = MaterialDesc { base_color, unlit: true, opacity: Some(opacity), ..Default::default() };
+        t.r.create_material(&desc).unwrap()
+    };
+    let (red, blue) = (see([1.0, 0.0, 0.0], 0.5), see([0.0, 0.0, 1.0], 0.5));
+    let green = t.plain([0.0, 1.0, 0.0]);
+    let data = TextureData::Rgba8 { layers: 1, pixels: &[255; 4], generate_mips: false };
+    let sprites = t.r.create_texture_array(&TextureArrayDesc { width: 1, height: 1, data, srgb: true }).unwrap();
+    let camera = look(Vec3::ZERO, Vec3::NEG_Z);
+    let at = |material, z: f32| DrawItem::new(pane, material, Mat4::from_translation(Vec3::Z * z));
+    let env = Environment { ambient_sky: Vec3::ONE, ambient_ground: Vec3::ONE, sun: None, ..black() };
+    let mut shoot = |items: &[DrawItem], alpha: &[Instance], additive: &[Instance], env: &Environment| {
+        t.draws.clear();
+        items.iter().for_each(|&i| t.draws.push(i).unwrap());
+        let batches = Batches { alpha, additive };
+        let particles = Some(ParticleLayer { batches: &batches, sprites });
+        let p = t.shoot(&camera, env, &Layers { particles, ..Layers::default() });
+        (pixel(&p, 128, 128), t.r.stats())
+    };
+    let (near_red, _) = shoot(&[at(red, -2.0), at(blue, -3.0), at(green, -4.0)], &[], &[], &env);
+    let (same, stats) = shoot(&[at(green, -4.0), at(blue, -3.0), at(red, -2.0)], &[], &[], &env);
+    assert_eq!(near_red, same, "the order of submission does not matter");
+    assert_eq!((stats.glass, stats.instances, stats.draw_calls, stats.rejected), (2, 3, 3, 0));
+    // 0.5 red over 0.5 blue over green = (0.5, 0.25, 0.25).
+    assert!(near_red[0] > near_red[1] + 30 && near_red[1].abs_diff(near_red[2]) <= 1, "{near_red:?}");
+    let (near_blue, _) = shoot(&[at(red, -3.0), at(blue, -2.0), at(green, -4.0)], &[], &[], &env);
+    assert!(near_blue[2] > near_blue[0] + 30 && near_blue[0].abs_diff(near_blue[1]) <= 1, "{near_blue:?}");
+    let (hidden, _) = shoot(&[at(red, -5.0), at(green, -4.0)], &[], &[], &env);
+    assert_eq!((hidden[0], hidden[2]), (0, 0), "behind something solid");
+    assert_eq!(shoot(&[at(green, -4.0)], &[], &[], &env).1.glass, 0);
+
+    // Particles: before, between and behind two panes, in both lists.
+    let puff = |z: f32, colour| Instance { position: [0.0, 0.0, z], size: 0.6, rotation: 0.0, colour, layer: 0 };
+    let panes = [at(red, -2.0), at(blue, -4.0)];
+    let white = [255; 4];
+    let (before, _) = shoot(&panes, &[puff(-1.0, white)], &[], &env);
+    assert!(before[0] == before[1] && before[1] == before[2] && before[0] > 150, "{before:?}");
+    let (between, _) = shoot(&panes, &[puff(-3.0, white)], &[], &env);
+    // Half red over white = (1, 0.5, 0.5), which the tone curve maps to this.
+    assert!(between.iter().zip([231, 206, 206]).all(|(a, b)| a.abs_diff(b) <= 3), "{between:?}");
+    let (behind, _) = shoot(&panes, &[puff(-5.0, white)], &[], &env);
+    assert!(behind[2] > behind[1] + 20 && behind[1] > 60, "{behind:?}");
+    // Added light of the same puff: half of it gets through each pane.
+    let mut glow = |z| shoot(&panes, &[], &[puff(z, [0, 255, 0, 255])], &env).0[1];
+    let (before, between, behind) = (glow(-1.0), glow(-3.0), glow(-5.0));
+    assert!(before > between + 20 && between > behind + 20 && behind > 60, "{before} {between} {behind}");
+
+    // Held glass covers everything, near things too.
+    let held = DrawItem { held: true, ..at(red, -3.0) };
+    let (p, _) = shoot(&[held, at(green, -2.0)], &[puff(-0.8, white)], &[], &env);
+    assert!(p.iter().zip([231, 206, 206]).all(|(a, b)| a.abs_diff(b) <= 3), "{p:?}");
+
+    // In dense fog glass has the color of the fog, like anything else, and does not shine through it.
+    let fog = Environment {
+        background: Vec3::new(0.2, 0.3, 0.4),
+        fog: Some(Fog { density: 9.0, falloff: 0.0, height: 0.0 }),
+        ..env
+    };
+    let (clear, _) = shoot(&[], &[], &[], &fog);
+    let (p, _) = shoot(&[at(red, -3.0), at(green, -4.0)], &[], &[], &fog);
+    assert!(p.iter().zip(clear).all(|(a, b)| a.abs_diff(b) <= 1), "{p:?} {clear:?}");
+
+    // Opacity 0 with a mirror still shows the mirror image; opacity and a custom shader do not combine.
+    let cube = t.r.create_cubemap(1, &[rgb9e5(Vec3::splat(0.8)); 6]).unwrap();
+    let mirror = Some(Reflective { metallic: 0.0, roughness: 0.05 });
+    let desc = MaterialDesc { opacity: Some(0.0), reflective: mirror, ..Default::default() };
+    let clear = t.r.create_material(&desc).unwrap();
+    t.draws.clear();
+    t.draws.push(DrawItem { casts_shadow: true, ..at(clear, -2.0) }).unwrap();
+    let sun = Some(Sun { direction: Vec3::Y, color: Vec3::ZERO });
+    let shadow = Some(Shadow::Sun { radius: 5.0, strength: 1.0 });
+    let p = t.shoot(&camera, &Environment { reflection: Some(cube), sun, shadow, ..black() }, &Layers::default());
+    assert!((5..120).contains(&pixel(&p, 128, 128)[0]), "{:?}", pixel(&p, 128, 128));
+    assert_eq!(t.r.stats().shadow_casters, 0, "glass casts no shadow");
+}
+
+#[test]
+fn particles_take_the_light_around_them() {
+    let mut t = Rig::new();
+    let data = TextureData::Rgba8 { layers: 1, pixels: &[255; 4], generate_mips: false };
+    let sprites = t.r.create_texture_array(&TextureArrayDesc { width: 1, height: 1, data, srgb: true }).unwrap();
+    let puff = |x| Instance { position: [x, 0.0, -4.0], size: 1.0, rotation: 0.0, colour: [255; 4], layer: 0 };
+    // Dark on the left, warm on the right.
+    let probes = [[0; 6], [rgb9e5(Vec3::new(0.8, 0.4, 0.1)); 6]];
+    let grid = ProbeGrid {
+        origin: Vec3::new(-1.0, 0.0, -4.0),
+        spacing: Vec3::splat(2.0),
+        counts: UVec3::new(2, 1, 1),
+        probes: &probes,
+    };
+    let mut shoot = |env: &Environment, probes, glow: bool| {
+        t.r.set_particle_probes(probes);
+        t.draws.clear();
+        let both = [puff(-1.2), puff(1.2)];
+        let batches = Batches { alpha: if glow { &[] } else { &both }, additive: if glow { &both } else { &[] } };
+        let particles = Some(ParticleLayer { batches: &batches, sprites });
+        let p = t.shoot(&look(Vec3::ZERO, Vec3::NEG_Z), env, &Layers { particles, ..Layers::default() });
+        [pixel(&p, 58, 128), pixel(&p, 198, 128)]
+    };
+    let night = Environment { ambient_sky: Vec3::splat(0.02), ambient_ground: Vec3::ZERO, sun: None, ..black() };
+    let day = Environment { ambient_sky: Vec3::splat(0.8), ..night };
+    let [left, right] = shoot(&night, Some(grid), false);
+    assert!(left[0] < 40 && right[0] > 150 && right[0] > right[2] + 60, "{left:?} {right:?}");
+    let (dark, bright) = (shoot(&night, None, false), shoot(&day, None, false));
+    assert!(dark[0] == dark[1] && dark[0][0] < 40 && bright[0][0] > 120, "{dark:?} {bright:?}");
+    let mut lamp = night;
+    let color = Vec3::new(4.0, 0.0, 0.0);
+    lamp.lights[2] = Some(Light { position: Vec3::new(1.2, 1.0, -4.0), range: 2.0, color, spot: None });
+    let [left, right] = shoot(&lamp, None, false);
+    assert!(left == dark[0] && right[0] > 120 && right[1] < 40, "{left:?} {right:?}");
+    assert_eq!(shoot(&night, None, true), shoot(&day, None, true), "sparks glow by themselves");
 }

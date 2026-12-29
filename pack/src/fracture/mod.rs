@@ -255,7 +255,12 @@ fn bake(model: &Model, b: &mut BreakRec, out: &mut Package, report: &mut Report)
     ][kind];
     let name = out.intern(&format!("{}:inside", node.name));
     b.inside = out.materials.len() as u32;
-    out.materials.push(MaterialRec {
+    // Pieces of something see-through are see-through at the cut too, and look like the rest.
+    let glass = node.mesh.and_then(|m| {
+        let used = model.meshes[m].prims.iter().filter_map(|p| p.material);
+        used.map(|m| &model.materials[m]).find(|m| m.blend)
+    });
+    let solid = MaterialRec {
         name,
         base: NONE,
         normal: NONE,
@@ -263,7 +268,14 @@ fn bake(model: &Model, b: &mut BreakRec, out: &mut Package, report: &mut Report)
         base_color: [color[0], color[1], color[2], 1.],
         roughness: 0.8,
         ..Default::default()
-    });
+    };
+    out.materials.push(glass.map_or(solid, |m| MaterialRec {
+        base_color: m.base_color,
+        metallic: m.metallic,
+        roughness: m.roughness,
+        flags: 8,
+        ..solid
+    }));
     let grain = node
         .extras
         .get("break_grain")

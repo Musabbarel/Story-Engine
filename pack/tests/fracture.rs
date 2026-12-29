@@ -246,3 +246,19 @@ fn welded_box_preserves_uvs_mass_and_inertia() {
     let expected = Mat3::from_diagonal(Vec3::new(25., 20., 13.) * (24. * 2400. / 12.));
     assert!(inertia.abs_diff_eq(expected, 0.1));
 }
+
+#[test]
+fn see_through_objects_break_into_see_through_pieces() {
+    let (p, idx) = prism(&[[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], 0.03);
+    let mut g = scene("pane", "glass", &p, &idx, Some(6));
+    let pane = g.material("pane", None);
+    g.materials[pane]["alphaMode"] = json!("BLEND");
+    g.materials[pane]["pbrMetallicRoughness"] = json!({"baseColorFactor": [0.3, 0.7, 0.8, 0.25]});
+    g.meshes[0]["primitives"][0]["material"] = json!(pane);
+    let pkg = run(&g).unwrap();
+    for m in &pkg.meshes {
+        let material = pkg.materials[m.material as usize];
+        assert_eq!((material.flags & 8, material.base_color[3], material.alpha_cutoff), (8, 0.25, 0.));
+    }
+    assert_eq!(pkg.materials.len(), g.materials.len() + 1, "one for the cuts");
+}

@@ -224,7 +224,7 @@ pub fn bake(mut m: Model, s: Settings, cache: Option<&Package>, mut r: Report) -
         let ids: std::collections::BTreeSet<_> = z.faces.iter().filter_map(|f| f.material).collect();
         for i in ids {
             let a = &m.materials[i];
-            format!("{:?}{:?}{}", a.base_color, a.emissive, a.alpha_cutoff).hash(&mut hash);
+            format!("{:?}{:?}{}{}", a.base_color, a.emissive, a.alpha_cutoff, a.blend).hash(&mut hash);
             for id in [a.base_image, a.emissive_image] {
                 id.is_some().hash(&mut hash);
                 if let Some(id) = id {
@@ -360,6 +360,7 @@ mod tests {
             metallic: 0.,
             roughness: 1.,
             alpha_cutoff: 0.5,
+            blend: false,
             double_sided: true,
             unlit: false,
             extras: Default::default(),
@@ -379,6 +380,9 @@ mod tests {
             assert_eq!(w.shade(-Vec3::X, Vec3::X, 3)[0].color.x > 0., alpha == 0);
             assert_eq!(w.shade(-Vec3::X + Vec3::Y, Vec3::X, 3)[0].color, Vec3::ZERO);
         }
+        (model.materials[0].alpha_cutoff, model.materials[0].blend) = (0., true);
+        let w = World::new(&z, &model, &[None], s);
+        assert!(w.shade(-Vec3::X, Vec3::X, 3)[0].color.x > 0., "glass lets light through");
     }
     #[test]
     fn white_furnace_with_one_diffuse_bounce() {
@@ -402,6 +406,7 @@ mod tests {
                 metallic: 0.,
                 roughness: 1.,
                 alpha_cutoff: 0.,
+                blend: false,
                 double_sided: false,
                 unlit: false,
                 extras: Default::default(),

@@ -272,6 +272,8 @@ pub struct FrameStats {
     pub low_detail: u32,
     pub poses: u32,
     pub particles: u32,
+    /// Instances with an opacity, contained in `instances`.
+    pub glass: u32,
 }
 
 /// `Instance` in shaders/common.glsl, std430.
@@ -315,6 +317,9 @@ pub(crate) struct Batch {
     pub vertex_offset: i32,
     pub first_instance: u32,
     pub instance_count: u32,
+    /// For glass: meters along the view direction, and how many particles are farther away.
+    pub depth: f32,
+    pub particles_before: u32,
 }
 
 /// Entries, their sort keys, and the batches made from them.
@@ -366,25 +371,14 @@ impl Pass {
                 k >> 48 == key >> 48 && e.mesh == head.mesh && e.material == head.material
             };
             let count = self.keys[start..].iter().take_while(|k| same(k)).count();
-            let (mesh, _) = resources.lookup(head.mesh, head.material).expect("looked up when added");
-            let state = (key >> 48) as u8;
-            // The coarse indices follow the full ones.
-            let low = state & 4 != 0;
-            let index_count = if low { mesh.low_count } else { mesh.index_count };
-            self.batches.push(Batch {
+            let batch = Batch {
                 order: (key >> 48) << 48 | (key & 0xFFFF) << 32 | (key >> 16) & 0xFFFF_FFFF,
                 start: start as u32,
-                pipeline: state >> 3 & 15,
-                held: state & 0x80 == 0,
-                double_sided: state & 2 != 0,
-                mirrored: state & 1 != 0,
-                index_count,
-                first_index: mesh.first_index + if low { mesh.index_count } else { 0 },
-                vertex_offset: mesh.first_vertex as i32,
-                first_instance: 0,
                 instance_count: count as u32,
-            });
-            triangles += u64::from(index_count / 3) * count as u64;
+                ..Batch::new((key >> 48) as u8, &head, resources)
+            };
+            self.batches.push(batch);
+            triangles += u64::from(batch.index_count / 3) * count as u64;
             start += count;
         }
         self.batches.sort_unstable_by_key(|b| b.order);
@@ -400,9 +394,41 @@ impl Pass {
     }
 }
 
+impl Batch {
+    /// One instance.
+    fn new(state: u8, entry: &Entry, resources: &ResourceStore) -> Self {
+        let (mesh, _) = resources.lookup(entry.mesh, entry.material).expect("looked up when added");
+        // The coarse indices follow the full ones.
+        let low = state & 4 != 0;
+        Self {
+            order: 0,
+            start: 0,
+            pipeline: state >> 3 & 15,
+            held: state & 0x80 == 0,
+            double_sided: state & 2 != 0,
+            mirrored: state & 1 != 0,
+            index_count: if low { mesh.low_count } else { mesh.index_count },
+            first_index: mesh.first_index + if low { mesh.index_count } else { 0 },
+            vertex_offset: mesh.first_vertex as i32,
+            first_instance: 0,
+            instance_count: 1,
+            depth: 0.0,
+            particles_before: 0,
+        }
+    }
+}
+
+/// Orders by view depth, far to near; for non-negative `depth`.
+pub(crate) fn far_first(depth: f32) -> u32 {
+    !depth.max(0.0).to_bits()
+}
+
 pub(crate) struct Batcher {
     max_instances: usize,
     forward: Pass,
+    /// One batch per visible glass item, far to near, held ones last.
+    pub glass: Vec<Batch>,
+    glass_entries: Vec<Entry>,
     shadow: Pass,
     /// First instance and number of blob shadows.
     pub blobs: (u32, u32),
@@ -430,6 +456,8 @@ impl Batcher {
         Ok(Self {
             max_instances,
             forward: Pass::new(max_instances),
+            glass: Vec::with_capacity(max_instances),
+            glass_entries: Vec::with_capacity(max_instances),
             shadow: Pass::new(max_instances),
             blobs: (0, 0),
             ring: allocator.create_buffer(device, bytes, usage, MemoryKind::Upload, "instance ring")?,
@@ -466,6 +494,8 @@ impl Batcher {
     ) -> FrameStats {
         self.forward.clear();
         self.shadow.clear();
+        self.glass.clear();
+        self.glass_entries.clear();
         let mut stats =
             FrameStats { submitted: list.len() as u32, poses: list.pose_count as u32, ..FrameStats::default() };
         // SAFETY: the buffer is mapped, holds `MAX_POSES * MAX_BONES` matrices per slot, which is what fits into
@@ -504,7 +534,9 @@ impl Batcher {
             let radius = sphere_radius * scale * material.grow;
             let planes = if item.held { &camera.held_planes } else { &camera.planes };
             let visible = sphere_inside(planes, center, radius);
-            let casts = item.casts_shadow && !item.held && shadow.is_some_and(|s| s.sees(center, radius));
+            // Glass lets the light through.
+            let casts =
+                item.casts_shadow && !item.held && !material.glass && shadow.is_some_and(|s| s.sees(center, radius));
             if !visible {
                 stats.culled += 1;
             }
@@ -563,8 +595,15 @@ impl Batcher {
                     | u8::from(mirrored)
             };
             let depth = camera.depth_key(center);
-            if visible {
-                if self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
+            let full = self.forward.entries.len() + self.glass.len() == self.max_instances;
+            if visible && material.glass && !full {
+                let depth = (center - camera.eye).dot(camera.forward);
+                let order = u64::from(item.held) << 32 | u64::from(far_first(depth));
+                let start = self.glass_entries.len() as u32;
+                self.glass.push(Batch { order, start, depth, ..Batch::new(state(0), &entry, resources) });
+                self.glass_entries.push(entry);
+            } else if visible {
+                if !full && self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
                     stats.low_detail += u32::from(low);
                 } else {
                     stats.rejected += 1;
@@ -583,6 +622,12 @@ impl Batcher {
             std::slice::from_raw_parts_mut(first, 3 * self.max_instances)
         };
         stats.triangles = self.forward.finish(resources, out, 0);
+        self.glass.sort_unstable_by_key(|b| (b.order, b.start));
+        for (i, b) in self.glass.iter_mut().enumerate() {
+            b.first_instance = (self.forward.entries.len() + i) as u32;
+            out[b.first_instance as usize] = self.glass_entries[b.start as usize].instance;
+            stats.triangles += u64::from(b.index_count / 3);
+        }
         self.shadow.finish(resources, out, self.max_instances);
 
         let first_blob = 2 * self.max_instances;
@@ -609,8 +654,9 @@ impl Batcher {
         }
         self.blobs = (first_blob as u32, blobs as u32);
 
-        stats.instances = self.forward.entries.len() as u32;
-        stats.draw_calls = self.forward.batches.len() as u32;
+        stats.glass = self.glass.len() as u32;
+        stats.instances = self.forward.entries.len() as u32 + stats.glass;
+        stats.draw_calls = self.forward.batches.len() as u32 + stats.glass;
         stats.shadow_casters = self.shadow.entries.len() as u32;
         stats.shadow_draw_calls = self.shadow.batches.len() as u32;
         stats.blobs = blobs as u32;

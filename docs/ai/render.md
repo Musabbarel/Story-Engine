@@ -8,10 +8,9 @@ first when it is needed.
 Lights, shadows, fog, sky, lightmaps: `docs/ai/lighting.md`. Material options and custom shaders:
 `docs/ai/materials.md`.
 
-Not built yet: transparent surfaces such as window glass; only particles and the UI blend.
-
 Compiled examples: `render` for the basics, `layers` for characters, held items, UI, bloom and color table
-(`cargo run -p angine-engine --example layers`).
+(`cargo run -p angine-engine --example layers`), `glass` for see-through surfaces and loaded models
+(`cargo run --release -p angine-pack --example glass`).
 
 ## See a frame
 
@@ -121,6 +120,18 @@ After a frame:
 | `late_pipelines()` | must be 0 |
 | `read_pixels()`, `save_png(path)` | last frame, headless only |
 
+## See-through surfaces
+
+Glass, water, plastic: a material with `opacity`, or glTF alpha mode BLEND in a package.
+
+- Drawn after everything solid, together with the particles, far to near by the center of each item. Push them in any
+  order. Held glass comes last.
+- One draw call per item: they are never instanced. `FrameStats::glass` counts them. Without any, nothing runs.
+- Two that cut through each other, or a small one inside a large one, can come out in the wrong order: split large
+  panes. The faces of one mesh are not sorted either: single sided glass avoids that.
+- They cast no shadow, and the baker lets light through without color.
+- A breakable object with a BLEND material breaks into see-through pieces.
+
 ## Characters
 
 ```rust
@@ -157,7 +168,11 @@ renderer.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes)?;   // i
 
 - UI: `docs/ai/ui.md`. Build it for the output size. Same picture as `Ui::raster`, within 1/255.
 - Particles: `docs/ai/particles.md`. `sprites` is a texture array; `Instance::layer` picks the layer. They fade where they cut into a surface and
-  close to the eye. Nothing lights them, so choose dark colors at night. Fog applies. Held items cover them.
+  close to the eye. Fog applies. Held items cover them.
+- Alpha particles are lit: give them the color of the stuff, not of the night. They take ambient light, sun and lamps,
+  per half meter and without shadows. With `renderer.set_particle_probes(Some(grid))` baked light replaces the ambient
+  light. It copies the grid and allocates: call it after loading and when a switch changed. Additive ones glow by
+  themselves.
 
 ## Bloom and color table
 
@@ -189,12 +204,23 @@ renderer.unload_level(street);                       // the memory is free some 
 - Meshes from 64 triangles on get a coarse level by themselves.
 - Textures of equal size and format share an array: use few sizes. Materials become `reflective` with roughness
   below 0.5, or with any metal and roughness below 1.
-- Not loaded: the lighting section. Use `angine_pack::bake::lighting` and `create_lightmap`, which waits.
+- Baked light comes along when the package has it (`docs/ai/baking.md`): lightmap, sky, one cubemap per zone, probes.
+  All zones share one lightmap; `items` that are in it have `baked` set already. Everything takes one place each of
+  `max_lightmaps`, cubemaps one per zone. At most 8 zones.
+
+```rust
+let light = level.light.as_mut().expect("baked");
+light.set_switch("lamp", 0.0);                       // on a change: 0 = off, 1 = as baked
+renderer.set_particle_probes(Some(light.probes(eye)));   // after loading and after a switch
+light.apply(&mut env, eye);                          // every frame: lightmap, sky, reflection
+let baked = light.sample(center);                    // for what moves
+```
+
 - Measured by `cargo run --release -p angine-pack --example stream` (100k triangles, 50 textures, 4.7 MB, into the
   running night street, i7-1165G7):
-  150 ms from request to `Level`; CPU work of a frame at most 4.8 ms while loading against 2.5 ms without; longest
-  frame 17.05 ms, one of 513, all others below 16.73. Under heavy load of other programs frames are late with and
-  without loading.
+  150 to 217 ms from request to `Level` (median of 20, load 10 to 12); CPU work of a frame at most 6.2 ms while loading
+  against 3.5 ms without. Under load of other programs some frames are late, with and without loading alike. Slices of
+  256 KiB did not change that: CPU work at most 4.5 ms, but 400 to 433 ms per level.
 
 ## Upscale
 
@@ -230,10 +256,12 @@ the p99 is the cost at the lowest clock, which not every run reaches. Load of th
 | `table` | +0.06 | +0.01 |
 | `ui` (key list, subtitle, prompt) | +0.14 | +0.24 |
 | all of it | 4.87 | 5.56 |
+| all of it, with the present shaders | 4.39 | 5.01 |
 
-The upscale alone takes 0.6 ms more at 1080p. It is bound by memory, not by its shader, and gets slower when
-other programs use the memory. With everything on at 1080p the 5 ms budget is not always kept: turn off
-bloom or particles there, or keep UI panels small.
+The last row is the highest of 5 runs, alternating with the version before (4.86 and 5.58 in the same minutes, load 13 to
+20); the other rows were not measured again. The gain comes from the forward pass: the vertex shader reads instance and
+material and hands them on, instead of every pixel reading them. The upscale to 1080p takes about 0.5 ms more than to
+720p; it is bound by memory, not by its shader. 1080p with everything on is at the 5 ms budget, without reserve.
 
 ## Errors
 
@@ -266,6 +294,8 @@ bloom or particles there, or keep UI panels small.
     grade.rs      bloom images, color table, inputs of the tone pass
     overlay.rs    UI pass
     level.rs      loader thread, upload per frame, `Level`
+    baked.rs      baked light of a level: unpacking, switches, probes
+    smoke.rs      light of particles, their order among the glass
     lod.rs        `coarse_indices`
     models.rs     person, hands and car built in code
     swapchain.rs  window output

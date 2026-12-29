@@ -74,6 +74,8 @@ The same binary on the same CPU uses fixed texel seeds and path order.
 
 ## Runtime
 
+`Renderer::load_level` does all of this without waiting (`Level::light`, `docs/ai/render.md`). By hand:
+
 `p.lighting[i]` is a ZoneRec. Resolve zone and switch name indices with
 `p.name`. NONE marks an unused switch. Match static instances by zone.
 `bake::lighting(&p, i, 0)` borrows the fixed layer. Layers 1 and 2 borrow

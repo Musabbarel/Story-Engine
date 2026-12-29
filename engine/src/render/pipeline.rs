@@ -9,7 +9,7 @@ use ash::{Device, vk};
 use crate::core::error::{self, AngineError, VkCtx};
 use crate::render::RenderConfig;
 use crate::render::context::VkContext;
-use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, FORWARD_VARIANTS};
+use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, F_BLEND, FORWARD_VARIANTS};
 use crate::render::overlay::UI_ATTRIBUTES;
 use crate::render::resource::Vertex;
 
@@ -98,6 +98,8 @@ pub(crate) struct Pipelines {
     pub alpha_depth: vk::Pipeline,
     /// One per `FORWARD_VARIANTS`, then one per custom shader; `Material::pipeline` is the position.
     pub forward: Vec<vk::Pipeline>,
+    /// All materials with an opacity.
+    pub glass: vk::Pipeline,
     /// Without and with alpha test.
     pub shadow: [vk::Pipeline; 2],
     pub sky: vk::Pipeline,
@@ -153,6 +155,7 @@ impl Pipelines {
             ui_layout,
             forward: Vec::with_capacity(FORWARD_VARIANTS.len() + config.custom_shaders.len()),
             alpha_depth: null,
+            glass: null,
             shadow: [null; 2],
             sky: null,
             blob: null,
@@ -173,7 +176,7 @@ impl Pipelines {
             frag: Some(spv!("forward.frag")),
             layout: scene_layout,
             vertices: Vertices::Mesh(&[0, 1, 2, 3]),
-            constants: [features, texture_slots],
+            constants: [features & !F_BLEND, texture_slots],
             color: Color::Replace(formats.internal_color),
             depth: Some(formats.internal_depth),
             depth_write: true,
@@ -198,6 +201,16 @@ impl Pipelines {
                 color: Color::Keep(formats.internal_color),
                 // The same as in the shading pipeline, or the positions could differ in the last bit.
                 ..scene(ALPHA_DEPTH_FEATURES & !F_ALPHA_TEST)
+            },
+        )?;
+        this.glass = this.create(
+            device,
+            &PipelineDesc {
+                name: "glass",
+                constants: [!0, texture_slots],
+                color: Color::Add(formats.internal_color),
+                depth_write: false,
+                ..scene(!0)
             },
         )?;
         for shader in &config.custom_shaders {
@@ -442,6 +455,7 @@ impl Pipelines {
             let many = self.forward.iter().chain(&self.shadow).chain(&self.tone).chain(&self.bloom_down);
             for &p in many.chain([
                 &self.alpha_depth,
+                &self.glass,
                 &self.sky,
                 &self.blob,
                 &self.particles,

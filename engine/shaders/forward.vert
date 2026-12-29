@@ -9,9 +9,14 @@ layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec3 v_uv;     // xy / z; z = clip w turns perspective correction off
 layout(location = 3) out vec2 v_uv2;
-layout(location = 4) flat out uint v_instance;
 layout(location = 5) out vec3 v_haze;
 layout(location = 6) flat out uvec4 v_ids;   // material, baked, light index, light weight
+layout(location = 9) flat out vec3 v_base;
+layout(location = 10) flat out uvec4 v_material;   // flags, normal map, emissive map, normal scale
+layout(location = 11) flat out vec3 v_emissive;
+layout(location = 12) flat out uvec4 v_probe;   // probe +x -x +y -y, or lightmap scale and offset
+layout(location = 13) flat out uvec2 v_probe_z;
+layout(location = 7) flat out uvec2 v_texture;   // base color, alpha cutoff
 
 void main() {
     uint flags = materials[instances[gl_InstanceIndex].material].flags;
@@ -41,7 +46,15 @@ void main() {
     float w = feature(flags, F_AFFINE) ? max(clip.w, 0.01) : 1.0;
     v_uv = vec3(in_uv * w, w);
     v_uv2 = in_uv2;
-    v_instance = gl_InstanceIndex;
+    v_probe = uvec4(instances[gl_InstanceIndex].probe[0], instances[gl_InstanceIndex].probe[1],
+                    instances[gl_InstanceIndex].probe[2], instances[gl_InstanceIndex].probe[3]);
+    v_probe_z = uvec2(instances[gl_InstanceIndex].probe[4], instances[gl_InstanceIndex].probe[5]);
+    uint m = instances[gl_InstanceIndex].material;
+    v_base = materials[m].base_color;
+    v_emissive = materials[m].emissive;
+    v_material = uvec4(flags, materials[m].tex[2], materials[m].tex[1], floatBitsToUint(materials[m].normal_scale));
+    v_texture = uvec2(materials[instances[gl_InstanceIndex].material].tex[0],
+                      floatBitsToUint(materials[instances[gl_InstanceIndex].material].alpha_cutoff));
     v_ids = uvec4(instances[gl_InstanceIndex].material, instances[gl_InstanceIndex].baked,
                   instances[gl_InstanceIndex].light_index, instances[gl_InstanceIndex].light_weight);
     // Per vertex, because the direction lookup is dear and haze has no detail. A blurred mip for the same reason.

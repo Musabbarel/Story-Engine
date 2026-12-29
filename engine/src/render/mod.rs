@@ -4,6 +4,7 @@
 //! Guide with examples: `docs/ai/render.md`.
 
 mod alloc;
+mod baked;
 mod bindings;
 mod context;
 mod custom;
@@ -19,6 +20,7 @@ mod pass;
 mod pipeline;
 mod resource;
 pub mod scene;
+mod smoke;
 mod submit;
 mod swapchain;
 
@@ -31,15 +33,16 @@ use winit::window::Window;
 
 use crate::core::error::{self, AngineError, VkCtx};
 use crate::core::measure::{Scope, Scopes};
-use crate::particles::{self, Batches, Instance};
+use crate::particles::{self, Batches};
 use crate::ui;
 
+pub use baked::LevelLight;
 pub use context::validation_messages;
 pub use custom::{CustomShader, MAX_CUSTOM_SHADERS, MAX_TEXTURE_READS};
 pub use level::Level;
 pub use light::{
-    Environment, Fog, LIGHTS_PER_OBJECT, Light, MAX_LIGHTS, Moon, Probe, ProbeGrid, Shadow, Sky, Spot, Sun,
-    light_direction, rgb9e5,
+    Environment, Fog, LIGHTS_PER_OBJECT, Light, MAX_LIGHTMAP_LAYERS, MAX_LIGHTMAP_PAGES, MAX_LIGHTS, Moon, Probe,
+    ProbeGrid, Shadow, Sky, Spot, Sun, light_direction, rgb9e5,
 };
 pub use lod::coarse_indices;
 pub use material::{Custom, CustomShaderId, Flow, Material, MaterialDesc, NormalMap, Reflective, Texture, Wind};
@@ -62,13 +65,14 @@ use overlay::UiPass;
 use pass::{FrameRecord, InternalTargets, queries_per_frame, shadow_map};
 use pipeline::{Formats, Pipelines};
 use resource::ResourceStore;
+use smoke::{GpuParticle, ParticleProbes};
 use submit::{Batcher, Lod};
 use swapchain::WindowSwapchain;
 
 const FRAMES_IN_FLIGHT: usize = 2;
-const PARTICLE_BYTES: usize = particles::CAPACITY * size_of::<Instance>();
-// What shaders/particle.vert reads, and a size that keeps the second slot aligned.
-const _: () = assert!(size_of::<Instance>() == 28 && PARTICLE_BYTES.is_multiple_of(256));
+const PARTICLE_BYTES: usize = particles::CAPACITY * size_of::<GpuParticle>();
+// Keeps the second slot aligned.
+const _: () = assert!(PARTICLE_BYTES.is_multiple_of(256));
 const HEADLESS_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,7 +91,8 @@ pub struct Layers<'a> {
     pub particles: Option<ParticleLayer<'a>>,
 }
 
-/// Particles over the 3D scene, under the UI. They glow by themselves: lamps do not light them.
+/// Particles in the 3D scene. Alpha ones take the light of their surroundings: `Renderer::set_particle_probes` or
+/// the ambient colors, the sun and the lamps, without shadows. Additive ones glow by themselves.
 #[derive(Clone, Copy)]
 pub struct ParticleLayer<'a> {
     pub batches: &'a Batches<'a>,
@@ -243,6 +248,9 @@ pub struct Renderer {
     frame_stride: u64,
     /// `particles::CAPACITY` instances per slot, always mapped.
     particle_buf: GpuBuffer,
+    particle_probes: Option<ParticleProbes>,
+    /// Reused, so that sorting does not allocate.
+    particle_keys: Vec<(u32, u32)>,
     custom_names: Vec<String>,
     resources: ResourceStore,
     grade: Grade,
@@ -376,6 +384,8 @@ impl Renderer {
             frame_buf,
             frame_stride,
             particle_buf,
+            particle_probes: None,
+            particle_keys: Vec::with_capacity(particles::CAPACITY),
             custom_names: names,
             resources,
             grade,
@@ -459,6 +469,12 @@ impl Renderer {
 
     pub fn destroy_color_table(&mut self, table: ColorTableHandle) -> Result<bool, AngineError> {
         self.resources.destroy_color_table(&self.ctx, &mut self.allocator, table)
+    }
+
+    /// Baked light for alpha particles; without it they take the ambient colors. The grid is copied, so call again
+    /// when a switch changes it (`LevelLight::probes`). Allocates.
+    pub fn set_particle_probes(&mut self, grid: Option<ProbeGrid<'_>>) {
+        self.particle_probes = grid.map(|g| ParticleProbes::new(&g));
     }
 
     /// Font atlas and images of the UI; replaces the ones before. Image 0 of the slice is texture 1 of `Ui`.
@@ -648,13 +664,21 @@ impl Renderer {
         let t = scopes.begin();
         self.batcher.lod = Lod { pixels: self.lod_pixels, internal_height: self.internal.color.extent.height };
         self.stats = self.batcher.prepare(slot, camera, env, shadow.as_ref(), draws, &self.resources);
-        let (alpha, additive) = layers.particles.map_or((&[][..], &[][..]), |p| (p.batches.alpha, p.batches.additive));
-        self.stats.particles = self.write_particles(slot, alpha, additive);
-        let particles = (u32::from(sprites), alpha.len() as u32);
+        if let Some(layer) = &layers.particles {
+            // SAFETY: the buffer is mapped, holds `CAPACITY` particles per slot, and the GPU is done with `slot`.
+            // `GpuParticle` is plain numbers; the slab offset is aligned beyond its 4 bytes.
+            let out = unsafe {
+                let first = self.particle_buf.memory.mapped.cast::<GpuParticle>().add(slot * particles::CAPACITY);
+                std::slice::from_raw_parts_mut(first, particles::CAPACITY)
+            };
+            let glass = &mut self.batcher.glass;
+            self.stats.particles =
+                smoke::write(layer, self.particle_probes.as_ref(), env, camera, glass, &mut self.particle_keys, out);
+        }
         let textures = self.bindings.update(&self.ctx.device, slot, env, &self.resources);
         // Without casters the map is not drawn, so it must not be read either.
         let shadow = shadow.filter(|_| self.stats.shadow_casters > 0);
-        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size(), particles);
+        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size(), sprites.into());
         // SAFETY: the buffer is mapped, holds one uniform per slot, and the GPU is done with `slot`.
         unsafe {
             self.frame_buf.memory.mapped.add(slot * self.frame_stride as usize).cast::<FrameUniform>().write(uniform);
@@ -724,21 +748,6 @@ impl Renderer {
         scopes.end(Scope::SubmitPresent, t);
         self.slot = (slot + 1) % FRAMES_IN_FLIGHT;
         Ok(Outcome::Presented)
-    }
-
-    /// Copies the particles of a frame, alpha first, and returns how many fit. The GPU must be done with `slot`.
-    fn write_particles(&self, slot: usize, alpha: &[Instance], additive: &[Instance]) -> u32 {
-        let mut count = 0;
-        for list in [alpha, additive] {
-            let fit = list.len().min(particles::CAPACITY - count);
-            // SAFETY: the buffer is mapped, holds `CAPACITY` instances per slot, and `count + fit` stays within.
-            unsafe {
-                let first = self.particle_buf.memory.mapped.cast::<Instance>().add(slot * particles::CAPACITY + count);
-                std::ptr::copy_nonoverlapping(list.as_ptr(), first, fit);
-            }
-            count += fit;
-        }
-        count as u32
     }
 
     /// The fence of `slot` must have been waited on.

@@ -75,6 +75,8 @@ pub struct Material {
     pub roughness: f32,
     /// 0 when not alpha tested.
     pub alpha_cutoff: f32,
+    /// See-through; the opacity is the alpha of `base_color` and its image.
+    pub blend: bool,
     pub double_sided: bool,
     pub unlit: bool,
     pub extras: Map<String, Value>,
@@ -302,10 +304,7 @@ pub fn read(path: &Path, report: &mut Report) -> Option<Model> {
         let alpha_cutoff = match m.alpha_mode() {
             gltf::material::AlphaMode::Opaque => 0.0,
             gltf::material::AlphaMode::Mask => m.alpha_cutoff().unwrap_or(0.5),
-            gltf::material::AlphaMode::Blend => {
-                report.warn(error::PACK_UNSUPPORTED, &name, "alpha blend used as alpha test 0.5", "opaque or mask");
-                0.5
-            }
+            gltf::material::AlphaMode::Blend => 0.0,
         };
         let extras = extras(m.extras(), report, &name);
         model.materials.push(Material {
@@ -317,6 +316,7 @@ pub fn read(path: &Path, report: &mut Report) -> Option<Model> {
             metallic: pbr.metallic_factor(),
             roughness: pbr.roughness_factor(),
             alpha_cutoff,
+            blend: m.alpha_mode() == gltf::material::AlphaMode::Blend,
             double_sided: m.double_sided(),
             unlit: m.unlit(),
             extras,

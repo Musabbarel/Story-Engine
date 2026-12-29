@@ -143,8 +143,10 @@ impl<'a> World<'a> {
             let f = &self.z.faces[i as usize];
             if let Some(k) = f.material {
                 let a = &self.model.materials[k];
-                if a.alpha_cutoff > 0.
-                    && a.base_color[3] * self.texture(f, f.weights(h.point), a.base_image).w < a.alpha_cutoff
+                // Light goes through glass without loss or color.
+                if a.blend
+                    || a.alpha_cutoff > 0.
+                        && a.base_color[3] * self.texture(f, f.weights(h.point), a.base_image).w < a.alpha_cutoff
                 {
                     p = h.point + d * EPS;
                     max -= h.distance + EPS;

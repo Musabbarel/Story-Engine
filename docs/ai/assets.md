@@ -135,6 +135,7 @@ Displacement and scatter exceeding that budget fail with E0719.
 ## Textures
 
 PNG or JPEG. Base colour: BC1, or BC3 when it has alpha or the material is alpha tested.
+Alpha mode BLEND makes see-through surfaces, opacity = alpha of factor times image.
 Emissive: BC1. Normal: BC5 (X and Y; rebuild Z). Mips are averaged in linear light; alpha-tested
 textures keep their coverage. Metal/roughness and occlusion textures are ignored (factors are
 kept). `tex::decode_bc(data, format, w, h)` gives RGBA8 back, for checking.

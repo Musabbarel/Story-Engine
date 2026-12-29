@@ -18,7 +18,8 @@ Not built yet: more than one live shadow.
 | `sun` | one directional light, moon or sun |
 | `lights` | 16 places for point and spot lights |
 | `shadow` | which one light casts a live shadow |
-| `lightmap`, `lightmap_intensity` | baked light, brightness of its two layers |
+| `lightmap`, `lightmap_intensity` | baked light, brightness of its first two layers |
+| `lightmap_zones` | brightness by page and layer instead, at most 8 pages with 3 layers |
 | `reflection` | cubemap that `reflective` materials mirror |
 | `sky`, `fog` | |
 
@@ -74,7 +75,8 @@ env.lightmap_intensity = [1.0, if lamp_on { 1.0 } else { 0.0 }];
 draws.push(DrawItem { baked: Baked::Lightmap { page: 0, scale, offset }, ..item })?;
 ```
 
-One lightmap set is active per frame; use pages for the parts of a zone.
+One lightmap set is active per frame; use pages for the parts of a zone. Packages with baked light need none of this:
+`Level::light` in `render.md`.
 
 Data layout, the contract for the baker:
 

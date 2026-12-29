@@ -419,7 +419,10 @@ pub(crate) fn materials(model: &Model, out: &mut Package, ids: &[((usize, Role),
             metallic: m.metallic,
             roughness: m.roughness,
             alpha_cutoff: m.alpha_cutoff,
-            flags: u32::from(m.double_sided) | u32::from(m.alpha_cutoff > 0.0) << 1 | u32::from(m.unlit) << 2,
+            flags: u32::from(m.double_sided)
+                | u32::from(m.alpha_cutoff > 0.0) << 1
+                | u32::from(m.unlit) << 2
+                | u32::from(m.blend) << 3,
         });
     }
 }

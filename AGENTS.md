@@ -122,7 +122,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
 - `docs/ai/materials.md`: material options, custom material shaders.
 - `docs/ai/render.md`: loading meshes, textures, materials, whole levels; drawing, characters, held items, UI, particles,
-  bloom, detail levels; headless screenshots; changing the renderer. Run `--example render` and `--example layers`.
+  bloom, detail levels; headless screenshots; changing the renderer. Run `--example render`, `--example layers`, and `--example glass` in angine-pack.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.

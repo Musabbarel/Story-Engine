@@ -4,10 +4,11 @@
 #include "textures.glsl"
 
 layout(location = 0) in vec2 v_uv;
-layout(location = 1) flat in uint v_material;
+layout(location = 1) flat in uint v_texture;
+layout(location = 2) flat in float v_cutoff;
 
 void main() {
-    if (sample_layer(materials[v_material].tex[0], v_uv).a < materials[v_material].alpha_cutoff) {
+    if (sample_layer(v_texture, v_uv).a < v_cutoff) {
         discard;
     }
 }

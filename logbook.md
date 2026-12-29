@@ -467,3 +467,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (spesifik istek: "kendini clear'a ayarla")
 - Yapılan iş: F7 varlıkları temiz kopyada GEÇTİ (clippy, fmt, pack ve oyun testleri, üretim bit düzeyinde aynı), commit edildi. Kural güncellendi: gece modunda ana ajan 2 compact'tan sonra kendini temizler. Devir notu `anlık.md` içine yazıldı, overseer kendi thread'ini temiz context ile yeniden başlatıyor.
+
+## 2026-12-30 01:40
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; "oyunu da başlat")
+- Yapılan iş: Context boyları ölçüldü. Test dünyası kullanıcının ekranında açıldı (commit 0682455 sürümü, girdi kaydı açık). Karar: test dünyası hata düzeltmesi Astra-1'e verildi, OpenAI kotası bitti (05:05'e kadar), hiçbir dosya değişmedi. Sonnet-2 meşgul ve havuz dolu olduğu için iş Opus-2'ye temiz bağlamla verildi.
+
+## 2026-12-30 02:33
+- Ajan: alt ajan (Opus 5.6), F2d-2 devir
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F2d-2 bitti: saydam yüzeyler (glTF BLEND, paket, çizim, kırık cam), `load_level` ile pişmiş ışık, ışık alan parçacıklar, `glass` örneği, belgeler. Gece sahnesi 1080p GPU p99 5,58 → en çok 5,01 ms (sınır 5, yedek pay yok). Küçük yükleme dilimi geç kareyi düzeltmedi, 1 MiB kaldı. Temiz kopyada 464 test geçti; canlı ağaçtaki 8 hata yarım araç işinden (engine/src/vehicle, engine/examples/vehicles). `test_assets.rs` ve `test_world.glb` başka ajanın bariyer değişikliğiyle birleştirildi.
+
+## 2026-12-30 02:44
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: F2d-2 temiz kopyada GEÇTİ (464 test, clippy, fmt, gece ölçümü, resim incelendi), commit edildi. Kullanıcı geri bildirimi G1-G6 plana yazıldı. Kota tahmini (`kota.py`), 50 dakikalık uyandırma ve uyku engeli kuruldu.

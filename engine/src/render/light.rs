@@ -9,6 +9,9 @@ use crate::render::resource::{CubemapHandle, LightmapHandle, SkyTextureHandle};
 use crate::render::submit::{Camera, frustum_planes, sphere_inside};
 
 pub const MAX_LIGHTS: usize = 16;
+/// Pages and separately dimmable parts of a lightmap.
+pub const MAX_LIGHTMAP_PAGES: usize = 8;
+pub const MAX_LIGHTMAP_LAYERS: usize = 3;
 /// Lights that can reach one object at the same time.
 pub const LIGHTS_PER_OBJECT: usize = 4;
 
@@ -32,6 +35,8 @@ pub struct Environment {
     pub lightmap: Option<LightmapHandle>,
     /// Brightness of the two lightmap layers. 0 = off, costs nothing.
     pub lightmap_intensity: [f32; 2],
+    /// Brightness by page and light layer, instead of `lightmap_intensity`. `LevelLight::apply` sets it.
+    pub lightmap_zones: Option<[[f32; MAX_LIGHTMAP_LAYERS]; MAX_LIGHTMAP_PAGES]>,
     /// What `Reflective` materials mirror.
     pub reflection: Option<CubemapHandle>,
     pub sky: Option<Sky>,
@@ -51,6 +56,7 @@ impl Default for Environment {
             shadow: None,
             lightmap: None,
             lightmap_intensity: [1.0, 1.0],
+            lightmap_zones: None,
             reflection: None,
             sky: None,
             fog: None,
@@ -142,27 +148,49 @@ pub struct ProbeGrid<'a> {
 impl ProbeGrid<'_> {
     /// Blends the 8 probes around `position`. Outside the grid the nearest border is used.
     pub fn sample(&self, position: Vec3) -> Probe {
-        let last = (self.counts - 1).as_vec3();
-        let at = ((position - self.origin) / self.spacing).max(Vec3::ZERO).min(last);
-        let (lo, f) = (at.floor(), at.fract());
-        let hi = (lo + 1.0).min(last).as_uvec3();
-        let lo = lo.as_uvec3();
-        let mut sides = [Vec3::ZERO; 6];
-        for corner in 0..8 {
-            let bit = |i: u32| corner >> i & 1 == 1;
-            let pick = |i: u32, a: u32, b: u32, f: f32| if bit(i) { (b, f) } else { (a, 1.0 - f) };
-            let ((x, wx), (y, wy), (z, wz)) =
-                (pick(0, lo.x, hi.x, f.x), pick(1, lo.y, hi.y, f.y), pick(2, lo.z, hi.z, f.z));
-            let weight = wx * wy * wz;
-            if weight > 0.0 {
-                let probe = &self.probes[(x + self.counts.x * (y + self.counts.y * z)) as usize];
-                for (sum, &side) in sides.iter_mut().zip(probe) {
-                    *sum += weight * from_rgb9e5(side);
-                }
-            }
-        }
-        sides.map(rgb9e5)
+        let sides = |i: usize| Sides(self.probes[i].map(from_rgb9e5));
+        blend(position, self.origin, self.spacing, self.counts, sides).0.map(rgb9e5)
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Sides([Vec3; 6]);
+
+impl std::ops::Mul<f32> for Sides {
+    type Output = Self;
+    fn mul(self, k: f32) -> Self {
+        Self(self.0.map(|v| v * k))
+    }
+}
+
+impl std::ops::Add for Sides {
+    type Output = Self;
+    fn add(self, o: Self) -> Self {
+        Self(std::array::from_fn(|i| self.0[i] + o.0[i]))
+    }
+}
+
+/// Weighted sum of the 8 grid values around a position; `value` gets the position in the list, x fastest.
+pub(crate) fn blend<T>(at: Vec3, origin: Vec3, spacing: Vec3, counts: UVec3, value: impl Fn(usize) -> T) -> T
+where
+    T: Default + std::ops::Mul<f32, Output = T> + std::ops::Add<Output = T>,
+{
+    let last = (counts - 1).as_vec3();
+    let at = ((at - origin) / spacing).max(Vec3::ZERO).min(last);
+    let (lo, f) = (at.floor(), at.fract());
+    let hi = (lo + 1.0).min(last).as_uvec3();
+    let lo = lo.as_uvec3();
+    let mut sum = T::default();
+    for corner in 0..8 {
+        let pick = |i: u32, a: u32, b: u32, f: f32| if corner >> i & 1 == 1 { (b, f) } else { (a, 1.0 - f) };
+        let ((x, wx), (y, wy), (z, wz)) =
+            (pick(0, lo.x, hi.x, f.x), pick(1, lo.y, hi.y, f.y), pick(2, lo.z, hi.z, f.z));
+        let weight = wx * wy * wz;
+        if weight > 0.0 {
+            sum = sum + value((x + counts.x * (y + counts.y * z)) as usize) * weight;
+        }
+    }
+    sum
 }
 
 /// Packs a linear HDR color into 32 bits (`VK_FORMAT_E5B9G9R9_UFLOAT_PACK32`): the texel format of
@@ -384,15 +412,16 @@ pub(crate) struct FrameUniform {
     reflection_max_lod: f32,
     fog: [f32; 3],
     shadow_light: i32,
-    lightmap_intensity: [f32; 2],
+    pad2: [u32; 2],
     lightmap_pages: u32,
     flags: u32,
     half_size: [f32; 2],
     particle_texture: u32,
-    particle_alpha_count: u32,
+    pad: u32,
     lights: [GpuLight; MAX_LIGHTS],
+    lightmap_intensity: [[f32; 4]; MAX_LIGHTMAP_PAGES],
 }
-const _: () = assert!(size_of::<FrameUniform>() == 448 + 48 * MAX_LIGHTS);
+const _: () = assert!(size_of::<FrameUniform>() == 448 + 48 * MAX_LIGHTS + 16 * MAX_LIGHTMAP_PAGES);
 
 /// What `FrameUniform` needs to know about the textures of the frame.
 #[derive(Clone, Copy, Default)]
@@ -412,7 +441,7 @@ impl FrameUniform {
         shadow: Option<&ShadowView>,
         textures: EnvTextures,
         internal: (u32, u32),
-        (particle_texture, particle_alpha_count): (u32, u32),
+        particle_texture: u32,
     ) -> Self {
         let off = GpuLight {
             position: Vec3::ZERO,
@@ -447,12 +476,12 @@ impl FrameUniform {
         let moon = sky.moon.and_then(|m| Some((m.direction.try_normalize()?, m.radius.cos(), m.color)));
         let (moon_direction, moon_cos, moon_color) = moon.unwrap_or((Vec3::Y, 2.0, Vec3::ZERO));
         let (lightmap_pages, has_direction) = textures.lightmap.unwrap_or((0, false));
-        let mut lightmap_intensity = env.lightmap_intensity;
-        for (i, v) in lightmap_intensity.iter_mut().enumerate() {
-            if i as u32 >= textures.lightmap_layers {
-                *v = 0.0;
-            }
-        }
+        // Layers that the lightmap does not have must not be read.
+        let [first, second] = env.lightmap_intensity;
+        let lightmap_intensity = env
+            .lightmap_zones
+            .unwrap_or([[first, second, 1.0]; MAX_LIGHTMAP_PAGES])
+            .map(|page| std::array::from_fn(|i| if i < textures.lightmap_layers as usize { page[i] } else { 0.0 }));
         let flag = |on: bool, bit: u32| if on { bit } else { 0 };
         let wide = |v: Vec3| v.extend(0.0).to_array();
         Self {
@@ -484,7 +513,7 @@ impl FrameUniform {
                 .map_or([0.0; 3], |f| [f.density * (-f.falloff * (camera.eye.y - f.height)).exp(), f.falloff, 0.0]),
             // -2 matches neither the sun nor a light.
             shadow_light: shadow.map_or(-2, |s| s.light),
-            lightmap_intensity,
+            pad2: [0; 2],
             lightmap_pages,
             flags: flag(env.fog.is_some(), S_FOG)
                 | flag(has_direction, S_LIGHTMAP_DIRECTION)
@@ -493,8 +522,9 @@ impl FrameUniform {
                 | flag(textures.sky_max_lod.is_some(), S_SKY_TEXTURE),
             half_size: [internal.0 as f32 / 2.0, internal.1 as f32 / 2.0],
             particle_texture,
-            particle_alpha_count,
+            pad: 0,
             lights,
+            lightmap_intensity,
         }
     }
 }

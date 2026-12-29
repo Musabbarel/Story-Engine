@@ -70,6 +70,7 @@ fn street() -> Model {
             metallic: 0.,
             roughness: 1.,
             alpha_cutoff: 0.,
+            blend: false,
             double_sided: false,
             unlit: false,
             extras: Default::default(),

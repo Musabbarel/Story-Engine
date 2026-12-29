@@ -13,7 +13,7 @@ use crate::render::alloc::{
     GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, RangeAllocator, Staging, as_bytes,
 };
 use crate::render::context::VkContext;
-use crate::render::light::{from_rgb9e5, rgb9e5};
+use crate::render::light::{MAX_LIGHTMAP_LAYERS, MAX_LIGHTMAP_PAGES, from_rgb9e5, rgb9e5};
 use crate::render::material::{GpuMaterial, Material, MaterialDesc, Texture};
 
 /// Compact 24-byte vertex layout:
@@ -269,11 +269,11 @@ pub type MaterialHandle = Handle<Material>;
 pub struct LightmapDesc<'a> {
     pub width: u32,
     pub height: u32,
-    /// Images per light layer. A `Baked::Lightmap` item picks one.
+    /// 1 to 8 images per light layer. A `Baked::Lightmap` item picks one.
     pub pages: u32,
-    /// 1 or 2: separately dimmable parts of the light (`Environment::lightmap_intensity`).
+    /// 1 to 3: separately dimmable parts of the light (`Environment::lightmap_intensity`).
     pub layers: u32,
-    /// All pages of layer 0, then all pages of layer 1, rows top to bottom.
+    /// All pages of layer 0, then all pages of layer 1 and so on, rows top to bottom.
     pub color: &'a [u32],
     /// Same order as `color`, texels from `light_direction`. Lets normal maps react to baked light.
     pub direction: Option<&'a [u32]>,
@@ -434,6 +434,32 @@ impl ResourceStore {
             self.texture_views[tex.slot as usize] = self.white.view;
             self.textures_version += 1;
         }
+    }
+
+    /// Whether the baked light of a level with so many cubemaps fits.
+    pub fn check_light_room(&self, cubemaps: usize) -> Result<(), AngineError> {
+        let free = |used: usize, capacity: usize| capacity - used;
+        for (what, more, free, capacity) in [
+            (
+                "lightmaps",
+                1,
+                free(self.lightmaps.len(), self.lightmaps.stats().capacity),
+                self.lightmaps.stats().capacity,
+            ),
+            ("sky textures", 1, free(self.skies.len(), self.skies.stats().capacity), self.skies.stats().capacity),
+            (
+                "cubemaps",
+                cubemaps,
+                free(self.cubemaps.len(), self.cubemaps.stats().capacity),
+                self.cubemaps.stats().capacity,
+            ),
+        ] {
+            if more > free {
+                let measured = format!("{} + {more}", capacity - free);
+                return Err(AngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
+            }
+        }
+        Ok(())
     }
 
     // The three below need a GPU that is done with the resource.
@@ -636,14 +662,11 @@ impl ResourceStore {
         staging: &mut Staging,
         d: &LightmapDesc<'_>,
     ) -> Result<LightmapHandle, AngineError> {
-        if !(1..=2).contains(&d.layers) {
-            let limit = "1 or 2";
-            return Err(AngineError::new(
-                error::INVALID_TEXTURE_DATA,
-                "create_lightmap layers",
-                d.layers.to_string(),
-                limit,
-            ));
+        if !(1..=MAX_LIGHTMAP_LAYERS as u32).contains(&d.layers) || !(1..=MAX_LIGHTMAP_PAGES as u32).contains(&d.pages)
+        {
+            let measured = format!("{} layers, {} pages", d.layers, d.pages);
+            let limit = format!("1 to {MAX_LIGHTMAP_LAYERS} layers, 1 to {MAX_LIGHTMAP_PAGES} pages");
+            return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "create_lightmap", measured, limit));
         }
         let images = d.pages.saturating_mul(d.layers);
         check_size(ctx, "create_lightmap", (d.width, d.height, images), d.color.len())?;
@@ -813,7 +836,7 @@ impl ResourceStore {
 }
 
 /// 4 bytes per texel, linear filtering guaranteed.
-const HDR_FORMAT: vk::Format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
+pub(crate) const HDR_FORMAT: vk::Format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
 
 fn pool_full(what: &str, capacity: usize) -> AngineError {
     AngineError::new(error::RESOURCE_POOL_FULL, what, format!("{capacity} + 1"), capacity.to_string())
@@ -1008,12 +1031,12 @@ fn average_unorm(t: [u32; 4]) -> u32 {
     average_channels(t, f32::from, |x| x.round() as u8)
 }
 
-fn average_hdr(t: [u32; 4]) -> u32 {
+pub(crate) fn average_hdr(t: [u32; 4]) -> u32 {
     rgb9e5(t.map(from_rgb9e5).into_iter().sum::<Vec3>() / 4.0)
 }
 
 /// Texels of all mips, level by level with all layers of a level together, and their copy regions.
-fn build_mips(
+pub(crate) fn build_mips(
     width: u32,
     height: u32,
     layers: u32,

@@ -1,27 +1,27 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 01:35. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 01:42. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
-- Aktif modlar: gece modu + geniş mod. Kullanıcı 30 Aralık 00:23'te "biraz daha gece modundan devam et, ben geleceğim, o zaman testi yaparız" dedi. Dönünce: `cargo run --release -p angine-game` ekranında açılacak ve mod sorulacak. Kendiliğinden pencere açma.
+- Aktif modlar: gece modu + geniş mod. **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
-- Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 5 çalışır.
+- Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 3 çalışır (kullanıcı kararı).
 
 ## İlk yapılacaklar (/clear sonrası)
 
 Overseer 30 Aralık 01:40 civarı kendini temizledi (context 608k idi). Kullanıcı gece modunun sürmesini istedi; dönünce test dünyası ekranında açılacak.
 
-1. `python3 .tools/overseer/context.py` çalıştır. Kendi context'in 380k ayarıyla mı başladı, bak; ilk gerçek compact'ta `~/.agents/context-guard/` sayacını kontrol et.
-2. Çalışanlar: Opus-1 (F2d-2: saydam cam, paket ışığı, parçacık ışığı) ve Sonnet-2 (F10: `bench --baseline`, `errors.md`, `costs.md`, `angine new`). Bitince bildirim gelir, yoklama.
-3. **Test dünyası hataları (Astra-2 buldu, düzeltilmedi).** Kullanıcı oynamadan önce düzelt. Yeni iş olarak Sonnet-2'ye (boşalınca) veya Astra-1'e ver, `freshContext: true`. Testler: `game/tests/play_stress.rs` (8 `#[ignore]`), `engine/tests/render_stress.rs`; ikisi de commit edilmedi, düzeltmeyle birlikte edilecek.
-   - Kritik: oyuncu (3,17) yönünden koşup zıplayınca 1,1 m avlu duvarını aşıp boşluğa düşüyor (`pack/examples/test_assets.rs:160`): sınır çarpışmasını yükselt.
-   - Yüksek: sınırda bırakılan eşya dünyadan düşüyor (`game/src/systems.rs:265`).
-   - Yüksek: savurup bırakılan kılıç sonradan duvar kırıyor (`systems.rs:191`).
-   - Yüksek: duvara dayalı bırakılan kılıç duvarın öbür yüzünden çıkıyor (`systems.rs:265`).
-   - Orta: şarjör değiştirirken bırakılan tabanca hem elde hem havada (`game/src/lib.rs:216`).
-   - Orta: ekransız oynatıcı duraklatılınca girdiyi tüketmiyor (`game/src/main.rs:453`).
-   - Oynanış: sandıkla kapı zorlanabiliyor; konuşmadan uzaklaşınca seçenekler kalıyor.
-4. 05:47 için alarm kur (`CronCreate`, tek sefer): Gemini kotası açılır. Önce Carbon-1 (F7), o bitince Carbon-2 (F2b hız); teker teker, `freshContext: true`. İlk koşuda `context-guard` kancasının Gemini'de çalıştığını doğrula.
-5. Ajanlar durunca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
+1. Context ölçüldü (01:37): overseer 67k, Opus-1 75k, Sonnet-2 182k; Opus-2 637k ve Carbon-1/2 yalnızca temiz bağlamla başlar. 380k ayarı yerinde, ama gerçek compact henüz olmadı: ilkinde `~/.agents/context-guard/` sayacına bak.
+2. Kullanıcı 01:39-01:46 oynadı, beğendi; istekleri `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). Gece modunu kapatmadı, sürüyor. Dağıtım (biri boşalınca, hepsi `freshContext: true`): Opus-2 hata düzeltmesi commit edilince Sonnet-2 G1 + G2 kare sınırı; Opus-2 G3 patlayıcı çekirdeği; 05:05 sonrası Astra-1 G4 kollar; sonra G5. G1 ve G3 ikisi de `game/` ister: G3 önce yalnızca `engine/` tarafı, oyuna bağlama G1'den sonra. Kayıt: `target/oynanis/kullanici-0139.rec` (12.974 adım); ekransız oynatma başlangıç noktasında kalıyor, sebep 6. hata olabilir, düzeltmeden sonra yeniden dene.
+3. Çalışanlar: Opus-1 (F2d-2), Sonnet-2 (F10 parçaları), Opus-2 (temiz bağlamla, test dünyasının 6 hatası + 2 oynanış sorunu; `game/`, `pack/examples/test_assets.rs`; `game/tests/play_stress.rs` bug testleri açılacak). Bitince bildirim gelir, yoklama. Teslimde temiz kopyada test et, `engine/tests/render_stress.rs` ile birlikte commit et, düzeltilmiş oyunu kullanıcıya aç.
+4. 05:47 zamanlanmış görev kuruldu (`scheduled-task:050e6734-ad0d-4206-941a-36ca59ed0b08`): Carbon-1 F7, sonra Carbon-2 F2b hız. İlk koşuda Gemini `context-guard` kancasını doğrula.
+5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
+
+## Kota planı (gece)
+
+- `python3 .tools/overseer/kota.py`: Claude 5 saatlik pencere tahmini. Son pencere 127 birimde doldu. 01:58'de 107 birim, pencere 02:32'de sıfırlanır. Durmadan çalışmak için hız en çok 25 birim/saat olmalı (üç Claude ajanı + overseer 32 idi).
+- Kural: 02:32'den sonra aynı anda en fazla 2 Claude ajanı (Opus + Sonnet). Üçüncü yer Astra (05:05) veya Gemini (05:45) içindir. Her teslimde ve yeni görevden önce `kota.py`: pencere kullanımı 100'ü geçtiyse sıfırlanmaya kadar yeni Claude işi başlatma.
+- Kota keserse: T3 zamanlayıcısı overseer'ı uyandırır (02:37 tek sefer, sonra 50 dakikada bir: `scheduled-task:863fcf12-3b93-4277-aa85-c35c908ce26c`). Gece modu kapanınca bu görevi sil.
+- Overseer kısa çalışır: bildirim gelmeden yoklama yok, çıktı kısa, raporlar kısa istenir.
 
 ## Ajan havuzu
 
@@ -30,10 +30,10 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (01:31, temiz bağlamla): F2d-2 saydam yüzey, `load_level` ışık bölümü, parçacık ışığı. Önceki koşu 879k context\'te durduruldu; işi `target/f2d-src` commit 927ac8d\'de |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (temiz bağlamla): test dünyası hata düzeltmeleri (Astra-1 kotada kaldı, dosya değiştirmedi) |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (00:25): F10 parçaları (`errors.md`/`costs.md` üretimi, `bench` gerileme kapısı, `angine new`). `test-dunyasi` teslim edildi, overseer test ediyor |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Test dünyası bağımsız testini teslim etti: 1 kritik, 3 yüksek, 2 orta hata (`game/tests/play_stress.rs`, 8 `#[ignore]`; `engine/tests/render_stress.rs`). Düzeltme Sonnet\'e verilecek |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F7 3B varlıkları commit edildi |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. OpenAI kotası bitti, 05:05'te açılır (Astra-2 de) |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (yaklaşık 05:45): F7 yarım. 12 testten 3 geçti, 7 kaldı, 2 uzun test atlandı (`cargo test -p angine-engine --lib vehicle`). Dosyalar canlıda; temiz bağlamla sürdür |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (yaklaşık 05:45): F2b hız işi, canlıda değişiklik yok; temiz bağlamla yeniden başlat |

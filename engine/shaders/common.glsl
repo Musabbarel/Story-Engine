@@ -12,6 +12,7 @@ const uint F_FLOW = 32u;
 const uint F_WIND = 64u;
 const uint F_SNAP = 128u;
 const uint F_AFFINE = 256u;
+const uint F_BLEND = 512u;
 
 const uint S_FOG = 1u;
 const uint S_LIGHTMAP_DIRECTION = 2u;
@@ -58,13 +59,14 @@ layout(set = 0, binding = 0, std140) uniform Frame {
     float fog_falloff;
     float pad0;
     int shadow_light;         // index into lights, or -1 = sun
-    vec2 lightmap_intensity;
+    uvec2 pad2;
     uint lightmap_pages;
     uint flags;
     vec2 half_size;           // internal resolution / 2
     uint particle_texture;
-    int particle_alpha_count; // particles from here on add light
+    uint pad1;
     Light lights[16];
+    vec4 lightmap_intensity[8];   // by page, then light layer
 } frame;
 
 struct Instance {
@@ -93,7 +95,7 @@ struct Material {
     float wind_strength;
     float wind_speed;
     uint flags;
-    uint pad;
+    float opacity;            // for F_BLEND
 };
 layout(set = 0, binding = 2, std430) readonly buffer Materials { Material materials[]; };
 

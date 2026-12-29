@@ -22,6 +22,8 @@ pub struct MaterialDesc {
     pub alpha_cutoff: Option<f32>,
     /// Also draw back faces: leaves, cloth, fences.
     pub double_sided: bool,
+    /// See-through: 0 = clear, 1 = solid; times the alpha of the texture. Drawn after everything solid, far to near.
+    pub opacity: Option<f32>,
     /// Skips all lighting: signs, screens.
     pub unlit: bool,
     /// Linear light the surface gives off, added after lighting. It does not light other objects.
@@ -47,6 +49,7 @@ impl Default for MaterialDesc {
             base_color: [1.0; 3],
             alpha_cutoff: None,
             double_sided: false,
+            opacity: None,
             unlit: false,
             emissive: [0.0; 3],
             emissive_texture: None,
@@ -119,6 +122,7 @@ pub(crate) const F_FLOW: u32 = 32;
 pub(crate) const F_WIND: u32 = 64;
 pub(crate) const F_SNAP: u32 = 128;
 pub(crate) const F_AFFINE: u32 = 256;
+pub(crate) const F_BLEND: u32 = 512;
 
 /// What a forward pipeline can do. A material uses the first one that has all it needs.
 pub(crate) struct ForwardVariant {
@@ -159,7 +163,7 @@ pub(crate) struct GpuMaterial {
     wind_strength: f32,
     wind_speed: f32,
     flags: u32,
-    pad: u32,
+    opacity: f32,
 }
 const _: () = assert!(size_of::<GpuMaterial>() == 112);
 
@@ -170,6 +174,8 @@ pub struct Material {
     pub(crate) pipeline: u8,
     pub(crate) double_sided: bool,
     pub(crate) unlit: bool,
+    /// Has an opacity.
+    pub(crate) glass: bool,
     /// The shadow pass needs the texture.
     pub(crate) alpha_shadow: bool,
     /// Factor on the bounding sphere for vertex movement.
@@ -189,6 +195,9 @@ impl MaterialDesc {
         let textures = if let Some(c) = &self.custom {
             if c.shader.0 as usize >= custom_shaders {
                 return Err(bad(&format!("custom shader {}", c.shader.0), &format!("below {custom_shaders}")));
+            }
+            if self.opacity.is_some() {
+                return Err(bad("custom together with opacity", "a solid custom shader, or opacity without one"));
             }
             let taken = self.texture.is_some()
                 || self.emissive_texture.is_some()
@@ -223,7 +232,8 @@ impl MaterialDesc {
             | flag(self.flow.is_some(), F_FLOW)
             | flag(self.wind.is_some(), F_WIND)
             | flag(self.snap, F_SNAP)
-            | flag(self.affine, F_AFFINE);
+            | flag(self.affine, F_AFFINE)
+            | flag(self.opacity.is_some(), F_BLEND);
         let pipeline = match &self.custom {
             Some(c) => FORWARD_VARIANTS.len() + c.shader.0 as usize,
             None => FORWARD_VARIANTS.iter().position(|v| flags & !v.features == 0).expect("the last one has all"),
@@ -236,6 +246,7 @@ impl MaterialDesc {
             pipeline: pipeline as u8,
             double_sided: self.double_sided,
             unlit: self.unlit,
+            glass: self.opacity.is_some(),
             alpha_shadow: self.alpha_cutoff.is_some() && self.custom.is_none(),
             // The sway is at most strength * height, and the height at most the diameter.
             grow: 1.0 + 2.0 * wind.strength.abs(),
@@ -255,7 +266,7 @@ impl MaterialDesc {
             wind_strength: wind.strength,
             wind_speed: wind.speed,
             flags,
-            pad: 0,
+            opacity: self.opacity.unwrap_or(1.0).clamp(0.0, 1.0),
         };
         Ok((material, gpu))
     }

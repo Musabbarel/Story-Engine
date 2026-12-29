@@ -85,6 +85,11 @@ fn palette(actor: bool) -> Glb {
     ] {
         let id = g.material(name, None);
         g.materials[id]["pbrMetallicRoughness"]["baseColorFactor"] = json!([rgb[0], rgb[1], rgb[2], 1]);
+        if name == "pane" {
+            g.materials[id]["alphaMode"] = json!("BLEND");
+            g.materials[id]["pbrMetallicRoughness"] =
+                json!({"baseColorFactor": [0.45, 0.78, 0.85, 0.22], "metallicFactor": 0.0, "roughnessFactor": 0.1});
+        }
     }
     g
 }

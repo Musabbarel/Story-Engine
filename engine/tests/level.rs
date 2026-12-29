@@ -278,3 +278,104 @@ fn bad_files_and_full_pools_are_reported_and_the_next_level_still_loads() {
     let refused = results.into_iter().filter_map(Result::err).next().expect("a full queue");
     assert_eq!(refused.info.code, "E0404");
 }
+
+/// `sample` with two lit zones: "zone" (8 texels wide, switches "lamp" and "sign") holds the first box, "yard"
+/// (32 texels) the second. The third box breaks and the person moves.
+fn lit_sample() -> Package {
+    let mut p = sample();
+    let first = p.names.len() as u32;
+    p.names.extend(["lamp", "sign", "yard"].map(String::from));
+    let zones = [(1, 8u32, [first, first + 1], -1.0), (first + 2, 32, [first + 1, NONE], 20.0)];
+    // Light of the layers of each zone.
+    let light = [[Vec3::X * 0.5, Vec3::Y * 0.5, Vec3::Z * 0.5], [Vec3::splat(0.1), Vec3::splat(0.6), Vec3::ZERO]];
+    for ((zone, side, switches, x), light) in zones.into_iter().zip(light) {
+        let offset = p.light_data.len() as u32;
+        let (origin, counts) = ([x, 0.0, 0.0], [2, 1, 1]);
+        p.lighting.push(ZoneRec { zone, switches, side, origin, spacing: 1.0, counts, offset, key: [0; 2] });
+        let layers = if switches[1] == NONE { 2 } else { 3 };
+        let mut fill = |count: usize, value: u32| p.light_data.extend(std::iter::repeat_n(value, count));
+        fill(lighting::SKY, rgb9e5(Vec3::new(0.0, 0.3, 0.6)));
+        fill(6 * lighting::CUBE * lighting::CUBE, rgb9e5(Vec3::splat(0.2)));
+        let texels = (side * side) as usize;
+        light[..layers].iter().for_each(|&c| fill(texels, rgb9e5(c)));
+        fill(texels * layers, light_direction(Vec3::Y, 0.5));
+        light[..layers].iter().for_each(|&c| fill(2 * 6, rgb9e5(c)));
+    }
+    p.instances[1].zone = first + 2;
+    p.instances.iter_mut().for_each(|i| i.flags = 1);
+    // Its own node, so that only this box is loose.
+    p.nodes.push(NodeRec { parent: NONE, r: [0., 0., 0., 1.], s: [1.; 3], ..NodeRec::default() });
+    p.instances[2].node = p.nodes.len() as u32 - 1;
+    let last = p.instances[2].node;
+    p.channels.push(ChannelRec { clip_name: 2, node: last, path: 0, count: 0, ..ChannelRec::default() });
+    p
+}
+
+#[test]
+fn baked_light_loads_with_the_level_and_switches_dim_their_zone() {
+    let mut t = Rig::new("light", RenderConfig { max_lightmaps: 2, ..RenderConfig::default() });
+    let path = t.save("lit.pak", &lit_sample());
+    let used = t.r.gpu_memory().used_bytes;
+    for _ in 0..6 {
+        t.r.load_level(&path).unwrap();
+        let (level, allocs) = t.wait();
+        let mut level = level.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(allocs, 0);
+        assert!(level.package.light_data.is_empty());
+        let lit = |i: usize| matches!(level.items[i].baked, Baked::Lightmap { page, .. } if page == i as u32);
+        assert!(lit(0) && lit(1) && level.items[2].baked == Baked::None && level.items[3].baked == Baked::None);
+
+        let light = level.light.as_mut().unwrap();
+        assert_eq!(light.switches().collect::<Vec<_>>(), ["lamp", "sign", "sign"]);
+        let camera =
+            Camera::perspective(Vec3::new(-1.0, 0.7, 2.5), Vec3::new(-1.0, 0.7, 0.0), Vec3::Y, 0.9, 1.0, 0.1, 50.0);
+        let white = t.r.create_material(&MaterialDesc::default()).unwrap();
+        let items = [0, 1].map(|i| DrawItem { material: white, ..level.items[i] });
+        let mut shoot = |light: &LevelLight| {
+            t.draws.clear();
+            items.iter().for_each(|&i| t.draws.push(i).unwrap());
+            let mut env = Environment { sun: None, ..Environment::default() };
+            light.apply(&mut env, Vec3::new(-1.0, 0.0, 0.0));
+            t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+            assert_eq!(validation_messages(), 0);
+            let p = t.r.read_pixels().unwrap();
+            // Lower box, upper box, sky.
+            [172, 88, 4].map(|y| {
+                let i = (y * SIZE.0 as usize + 128) * 4;
+                [p[i], p[i + 1], p[i + 2]].map(i32::from)
+            })
+        };
+        let [low, high, sky] = shoot(light);
+        assert!(low[0] > 120 && low[1] > 120 && low[2] > 120, "all layers of the first zone: {low:?}");
+        assert!(sky[2] > sky[1] + 20 && sky[0] < 10, "{sky:?}");
+        assert!(light.set_switch("lamp", 0.0) && !light.set_switch("nothing", 1.0));
+        let [off, same, _] = shoot(light);
+        assert!(off[0] == low[0] && off[1] < 10 && off[2] == low[2] && same == high, "{off:?} {same:?}");
+        // One name in both zones.
+        assert!(light.set_switch("sign", 0.0));
+        let [off, dark, _] = shoot(light);
+        assert!(off[2] < 10 && dark[0] < high[0] - 60 && dark[0] > 40, "{off:?} {dark:?}");
+
+        // Probes follow the switches, and the nearest zone answers.
+        let color = |light: &LevelLight, x| {
+            let Baked::Probe(p) = light.sample(Vec3::new(x, 0.0, 0.0)) else { panic!("a probe") };
+            p[2]
+        };
+        assert_eq!(color(light, -0.5), rgb9e5(Vec3::X * 0.5));
+        assert_eq!(color(light, 20.5), rgb9e5(Vec3::splat(0.1)));
+        light.set_switch("sign", 1.0);
+        assert_eq!(color(light, 20.5), rgb9e5(Vec3::splat(0.7)));
+
+        // Given back while the last frames still use it, and a stale environment stays harmless.
+        let mut env = Environment::default();
+        light.apply(&mut env, Vec3::ZERO);
+        t.r.unload_level(level);
+        t.draws.clear();
+        t.r.destroy_material(white).unwrap();
+        for _ in 0..5 {
+            t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+            assert_eq!(validation_messages(), 0);
+        }
+        assert_eq!(t.r.gpu_memory().used_bytes, used);
+    }
+}

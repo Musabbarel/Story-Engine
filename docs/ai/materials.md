@@ -16,6 +16,7 @@ Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 | `texture` | base color; `None` = white |
 | `base_color` | linear tint. For variants, make one material per tint |
 | `alpha_cutoff` | texels with less alpha are holes. Thin shapes need about 0.3, because mips blur them |
+| `opacity` | see-through: 0 = clear, 1 = solid, times the alpha of `texture`. Highlights and reflections stay bright (`render.md`) |
 | `double_sided` | also draws back faces: leaves, fences, cloth |
 | `unlit` | no lighting: signs, screens |
 | `emissive`, `emissive_texture` | light the surface gives off, times a mask texture: windows. Does not light others |
@@ -26,7 +27,7 @@ Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 | `snap`, `affine` | PS1 look: jumping vertices, warping textures |
 | `custom` | your own shader, below |
 
-- All options combine, except `custom` with the texture options. Skinned and held items take every material.
+- All options combine, except `custom` with the texture options or `opacity`. Skinned and held items take every material.
 - Vertices carry no tangents and no color. Tangents come from the uv, so a normal map needs a uv without
   zero-size areas.
 - Trunk and crown of a tree sway together when both have their origin at the root.

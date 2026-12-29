@@ -495,6 +495,9 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
         // SAFETY: as above, and the batcher wrote these instances for this slot.
         unsafe { device.cmd_draw(cmd, 6, count, 0, first) };
     }
+    if r.particles == 0 {
+        record_glass(device, r);
+    }
     // SAFETY: the render pass opened above is still open.
     unsafe { device.cmd_end_rendering(cmd) };
     if r.particles > 0 {
@@ -530,14 +533,40 @@ fn record_particles(device: &Device, r: &FrameRecord<'_>) {
         .layer_count(1)
         .color_attachments(&color)
         .depth_attachment(&depth);
-    // SAFETY: `cmd` is recording outside a render pass, the images outlive the frame, the pipeline matches, and
-    // `draw_layers` wrote the particles of this slot. The viewport of the 3D pass still holds.
+    // SAFETY: `cmd` is recording outside a render pass, and the images outlive the frame. The viewport of the 3D pass still holds.
     unsafe {
         device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
         device.cmd_begin_rendering(cmd, &rendering);
-        bind(device, cmd, r.pipelines.particles);
-        device.cmd_draw(cmd, 6, r.particles, 0, 0);
-        device.cmd_end_rendering(cmd);
+    }
+    record_glass(device, r);
+    // SAFETY: the render pass opened above is still open.
+    unsafe { device.cmd_end_rendering(cmd) };
+}
+
+/// Glass and particles, far to near, into the open render pass; held glass last.
+fn record_glass(device: &Device, r: &FrameRecord<'_>) {
+    let (cmd, extent) = (r.cmd, r.internal.color.extent);
+    let mut done = 0;
+    let mut particles_up_to = |end: u32| {
+        if end > done {
+            bind(device, cmd, r.pipelines.particles);
+            // SAFETY: a render pass with a matching pipeline is open, and `draw_layers` wrote these particles.
+            unsafe { device.cmd_draw(cmd, 6, end - done, 0, done) };
+            done = end;
+        }
+    };
+    let glass = &r.batcher.glass;
+    let (scene, held) = glass.split_at(glass.partition_point(|b| !b.held));
+    for b in scene {
+        particles_up_to(b.particles_before);
+        bind(device, cmd, r.pipelines.glass);
+        draw_batches(device, cmd, std::slice::from_ref(b), true);
+    }
+    particles_up_to(r.particles);
+    if !held.is_empty() {
+        set_area(device, cmd, extent, (0.0, HELD_DEPTH));
+        bind(device, cmd, r.pipelines.glass);
+        draw_batches(device, cmd, held, true);
     }
 }
 
@@ -557,19 +586,26 @@ impl Fullscreen {
     /// `after` records into the same render pass.
     pub fn record(&self, device: &Device, r: &FrameRecord<'_>, after: impl FnOnce()) {
         let (cmd, out) = (r.cmd, self.extent);
-        // Every pixel is written once: clearing the image first would double the writes.
-        let load = if self.keep { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::DONT_CARE };
+        let whole = UpscaleRect { x: 0, y: 0, width: out.width, height: out.height, integer_scale: None };
+        let rect = self.rect.unwrap_or(whole);
+        let covered = rect.width >= out.width && rect.height >= out.height;
+        // Black bars where the picture does not reach. A clear at load is cheaper than drawing them, and none at all
+        // is cheaper still.
+        let load = match () {
+            () if self.keep => vk::AttachmentLoadOp::LOAD,
+            () if covered => vk::AttachmentLoadOp::DONT_CARE,
+            () => vk::AttachmentLoadOp::CLEAR,
+        };
         let color = [vk::RenderingAttachmentInfo::default()
             .image_view(self.view)
             .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
             .load_op(load)
-            .store_op(vk::AttachmentStoreOp::STORE)];
+            .store_op(vk::AttachmentStoreOp::STORE)
+            .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] } })];
         let rendering = vk::RenderingInfo::default()
             .render_area(vk::Rect2D { offset: vk::Offset2D::default(), extent: out })
             .layer_count(1)
             .color_attachments(&color);
-        let whole = UpscaleRect { x: 0, y: 0, width: out.width, height: out.height, integer_scale: None };
-        let rect = self.rect.unwrap_or(whole);
         let viewport = [vk::Viewport {
             x: rect.x as f32,
             y: rect.y as f32,
@@ -603,34 +639,9 @@ impl Fullscreen {
             device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::FRAGMENT, 0, as_bytes(&[push]));
             device.cmd_draw(cmd, 3, 1, 0, 0);
         }
-        clear_bars(device, cmd, out, rect);
         after();
         // SAFETY: the render pass opened above is still open.
         unsafe { device.cmd_end_rendering(cmd) };
-    }
-}
-
-/// Blackens what `rect` leaves free: bars above and below over the whole width, bars at the sides between them.
-fn clear_bars(device: &Device, cmd: vk::CommandBuffer, out: vk::Extent2D, rect: UpscaleRect) {
-    let (right, bottom) = ((rect.x + rect.width).min(out.width), (rect.y + rect.height).min(out.height));
-    let height = bottom - rect.y;
-    let bars = [
-        (0, 0, out.width, rect.y),
-        (0, bottom, out.width, out.height - bottom),
-        (0, rect.y, rect.x, height),
-        (right, rect.y, out.width - right, height),
-    ];
-    let black = vk::ClearColorValue { float32: [0.0, 0.0, 0.0, 1.0] };
-    let clear = [vk::ClearAttachment {
-        aspect_mask: vk::ImageAspectFlags::COLOR,
-        color_attachment: 0,
-        clear_value: vk::ClearValue { color: black },
-    }];
-    for (x, y, width, height) in bars.into_iter().filter(|b| b.2 > 0 && b.3 > 0) {
-        let (offset, extent) = (vk::Offset2D { x: x as i32, y: y as i32 }, vk::Extent2D { width, height });
-        let area = [vk::ClearRect { rect: vk::Rect2D { offset, extent }, base_array_layer: 0, layer_count: 1 }];
-        // SAFETY: a render pass is open and the area lies inside its color attachment.
-        unsafe { device.cmd_clear_attachments(cmd, &clear, &area) };
     }
 }
 

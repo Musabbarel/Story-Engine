@@ -130,7 +130,7 @@ records! {
         material: u32, skin: u32, first_skin: u32, min: [f32; 3], max: [f32; 3] }
     /// `format`: 1 BC1, 3 BC3, 5 BC5. Mips follow each other in `texture_data` from `offset`.
     TextureRec { name: u32, format: u32, width: u32, height: u32, mips: u32, offset: u32, len: u32, srgb: u32 }
-    /// `flags`: 1 double sided, 2 alpha test, 4 unlit.
+    /// `flags`: 1 double sided, 2 alpha test, 4 unlit, 8 see-through (opacity = alpha of `base_color`).
     MaterialRec { name: u32, base: u32, normal: u32, emissive_map: u32, base_color: [f32; 4],
         emissive: [f32; 3], metallic: f32, roughness: f32, alpha_cutoff: f32, flags: u32 }
     /// Parents come before children. Local transform: translation, rotation (xyzw), scale.

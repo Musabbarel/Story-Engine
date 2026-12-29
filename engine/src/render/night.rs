@@ -717,6 +717,10 @@ impl NightScene {
         let Builder { r, bake, probes, items, .. } = b;
         let env = environment(r, f, &bake)?;
         let to_view = view_of(&camera);
+        if f.has(PROBES) {
+            let (origin, spacing, probes) = (PROBE_ORIGIN, PROBE_SPACING, &probes);
+            r.set_particle_probes(Some(ProbeGrid { origin, spacing, counts: PROBE_COUNTS, probes }));
+        }
         let pixels = texture_bytes(4, sprite_texel);
         let sprites = r.create_texture_array(&TextureArrayDesc {
             width: TEX,
@@ -1252,7 +1256,7 @@ fn build_moving(b: &mut Builder<'_>) -> Result<Moving, AngineError> {
     Ok((people, car, hands))
 }
 
-/// Snowfall, chimney smoke, cigarette smoke. Dim, because nothing lights particles.
+/// Snowfall, chimney smoke, cigarette smoke.
 fn effects() -> [&'static Effect; 3] {
     static EFFECTS: std::sync::OnceLock<[Effect; 3]> = std::sync::OnceLock::new();
     let load = |name: &str, text: &str| Effect::parse(name, text).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -1262,21 +1266,21 @@ fn effects() -> [&'static Effect; 3] {
                 "snow",
                 "(emission: Burst(900), shape: Weather((8.,5.,8.)), direction: (0.,-1.,0.), life: (6.,10.),
                   speed: (0.6,1.4), curl: 0.45, wind: (0.07,0.,0.), layer: 1, priority: 0, fade: (6.,11.),
-                  size: [(0.,0.035)], colour: [(0.,(0.42,0.40,0.42,0.8))])",
+                  size: [(0.,0.035)], colour: [(0.,(0.9,0.92,0.95,0.8))])",
             ),
             load(
                 "chimney",
                 "(emission: Rate(22), shape: Box((0.2,0.04,0.2)), life: (3.,5.), speed: (0.6,1.1), gravity: 0.2,
                   drag: 0.45, wind: (0.65,0.,0.), curl: 0.65, radius: 8., rotation: (0.,6.28), spin: (-1.,1.),
                   size: [(0.,0.5),(0.3,1.2),(1.,3.0)],
-                  colour: [(0.,(0.05,0.05,0.07,0.45)),(0.5,(0.05,0.055,0.08,0.22)),(1.,(0.05,0.055,0.08,0.))])",
+                  colour: [(0.,(0.6,0.6,0.65,0.45)),(0.5,(0.6,0.62,0.7,0.22)),(1.,(0.6,0.62,0.7,0.))])",
             ),
             load(
                 "cigarette",
                 "(emission: Rate(40), shape: Cone(0.09), life: (1.6,2.6), speed: (0.22,0.29), gravity: 0.11,
                   drag: 0.48, wind: (0.055,0.,0.), curl: 0.48, rotation: (0.,6.28), spin: (-1.4,1.4),
                   size: [(0.,0.02),(0.24,0.07),(0.64,0.18),(1.,0.32)],
-                  colour: [(0.,(0.30,0.25,0.22,0.5)),(0.3,(0.25,0.22,0.20,0.2)),(1.,(0.2,0.2,0.2,0.))])",
+                  colour: [(0.,(0.85,0.85,0.9,0.5)),(0.3,(0.75,0.75,0.8,0.2)),(1.,(0.6,0.6,0.65,0.))])",
             ),
         ]
     });
