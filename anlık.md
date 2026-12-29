@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-29 19:46. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-29 20:21. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 5 çalışır.
@@ -20,11 +20,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR: F2d (arayüz, skinned karakter, el katmanı, paket yükleme, bloom + LUT, 2 LOD, parçacık çizimi) |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F5b kabul edildi, commit edildi |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: Talk/React hatası düzeltildi; şimdi F6e F5b uyarlaması (`Bodies`) ve `lib.rs` satırı. Bitince F5b üstünde temiz kopyada test et, commit et |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: F3b-1 `angine pack` ve `angine check`. (F6e NPC teslim edildi, overseer temiz kopyada test ediyor; geçerse f6 testleriyle birlikte commit et) |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR: F8b çalışırken kırılma. |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F2b parçacık teslim etti |
-| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | ÇALIŞIYOR: bağımsız test (hikaye, silah, kayıt, animasyon, ses, arayüz) |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Sıradaki: F7 araba ve tekne (Gemini en fazla 2; Neon veya Carbon-2 bitince) |
+| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | ÇALIŞIYOR: F7 araba, tekne, dönen yol |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | ÇALIŞIYOR: F2b parçacık hızlandırma |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
@@ -79,7 +79,7 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 
 0. Test dünyasında F5b test sahnelerini de (10 kutuluk kule, 128 cisimlik yığın, menteşeli kapı, iten karakter) pencerede göster.
 1. **Test dünyası, ilk oynanabilir sürüm:** F5b + F2d bitince. `game/` içinde ana döngü (girdi, 60 Hz adım, fizik, hikaye, ses, çizim, arayüz) + düz alan: yürüme, basamak, rampa, kutular, kapı, atış hedefi, FPS paneli, tuş listesi, sıfırlama. Bitince kullanıcının ekranında aç.
-2. Neon-1 bağımsız test: hikaye, arayüz, kayıt, silah, animasyon, ses; önce yalnızca dokümanla temiz ajan testi, sonra zorlama.
-3. Carbon: F8b çalışırken kırılma (F5b sonrası). F7 araba ve tekne (F5b sonrası).
+2. Neon-1 bağımsız test: F6 grubu bitti. Sıradaki: fizik (F5b), NPC, ışık pişirici, kırılma.
+3. F8b Astra-2'de, F7 Carbon-1'de sürüyor.
 4. F3b: `angine pack/check/new`, yükleyici thread, serpiştirme, displacement.
 5. F10 örnek oyun, API sürüm 1, `techniques.md`, bench kapısı, Linux + Windows paketi. F11 devir.

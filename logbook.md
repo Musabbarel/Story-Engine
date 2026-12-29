@@ -297,3 +297,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu)
 - Yapılan iş: F4a ışık pişirici düzeltmesini F5b üstünde temiz kopyada test etti, GEÇTİ (24 test, clippy, fmt, örnek sokak final 45,3 s, yük 31). F8b çalışırken kırılma Astra-2'ye verildi.
+
+## 2026-12-29 20:12
+- Ajan: alt ajan (Neon)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F6 bağımsız test (hikaye, silah/hasar, kayıt, animasyon, ses, arayüz) temiz HEAD arşivinde (`target/neon1`) yapıldı. Bölüm A dokümandan `engine/examples/agent_test_f6.rs` (3 denemede derlendi, 2 animasyon doküman eksiği saptandı), Bölüm B zorlama `engine/tests/f6_stress.rs` (17 geçti, 2 `#[ignore = "BUG: ..."]` hata tekrarı: `Player::layer` NaN ağırlık ve `Audio::offline` `output().sample_rate` uyumsuzluğu; 600 adımlık sabit tohum belirlenimcilik ve 0 ayırma doğrulandı). İki dosya ve HUD PNG (`target/shots/agent_test_f6_hud.png`) canlı klasöre kopyalandı.
+
+## 2026-12-29 20:20
+- Ajan: F6e NPC alt ajanı (Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: NPC, F5b `Bodies`/`Character` API'sine uyarlandı (kinematik cisim, `colliders` dizisi kalktı, ölüde cisim silinir), 4 yeni test, `lib.rs`'e `pub mod npc;` geri eklendi. Temiz kopyada (HEAD + fizik + F6e) `cargo test`, clippy, fmt geçti; 229 lib testi, 10 atlandı. `npc_bench` 16 NPC 100k üçgen: CPU ortalama 0,15-0,20 ms, p99 0,23-0,28 ms (önce 0,20 / 0,28-0,30), 0 ayırma, yük 20-25.
+
+## 2026-12-29 20:21
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Neon'un bağımsız testinde bulunan 2 hata düzeltildi (NaN katman ağırlığı, `Audio::offline` hızı), animasyon ve hikaye dokümanları tamamlandı. F6e NPC'nin F5b uyarlaması incelendi, test sırada. F7 Carbon-1'e, F3b-1 komutları Sonnet-2'ye verildi.
+
+## 2026-12-29 20:23
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu)
+- Yapılan iş: Neon'un F6 test dosyaları ve 2 hata düzeltmesi temiz kopyada GEÇTİ (tüm testler, clippy, fmt, örnek program), commit edildi.

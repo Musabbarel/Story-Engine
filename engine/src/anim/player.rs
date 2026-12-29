@@ -155,7 +155,8 @@ impl<'a> Player<'a> {
     pub fn layer(&mut self, action: Option<&'a Action<'a>>, mask: u64, weight: f32) {
         self.layer = action.map(|a| {
             assert!(std::ptr::eq(a.clip.rig, self.current.action.clip.rig));
-            (Playback::new(a), mask, weight.clamp(0.0, 1.0))
+            // `max` turns NaN into 0; `clamp` alone keeps it and spoils every bone.
+            (Playback::new(a), mask, weight.clamp(0.0, 1.0).max(0.0))
         });
     }
     pub fn seek(&mut self, seconds: f64) {

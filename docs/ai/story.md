@@ -32,6 +32,17 @@ code: `raise` an event that a trigger listens to.
 
 As a system: call `step` from a `System` whose `SPEC` is `Story::SPEC`.
 
+Types:
+
+- `Space`: `Flag`, `Text`, `Item`, `Actor`, `Sound`, `Camera`, `Anim`, `Point`, `Event`, `Dialogue`, `Trigger`,
+  `Interactable`, `Sequence`, `Line`, `Checkpoint`. `story.id(space, name)` gives `Option<u16>`.
+- `Input { player: [f32; 3], look: Option<(u16, f32)>, use_held: bool, choose: Option<usize>, skip: bool }`.
+  `choose` indexes `choices()`. The list is empty until the node's line has finished; wait for
+  `StoryEvent::ChoicesOpen`.
+- `flag(id)` returns `i32`; a `Bool` flag is 0 or 1.
+- Ids inside a `StoryEvent` are `u16`; turn them into names with `story.name(space, id)`. The variants are in
+  `engine/src/story/run.rs`; a `match` needs a `_ => {}` arm for those you do not use.
+
 ## Data format
 
 `Some(..)` is never needed: write `next: "b"`. Ids are strings. Positions are `(x, y, z)` metres,

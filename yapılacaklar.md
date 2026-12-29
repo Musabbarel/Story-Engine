@@ -484,6 +484,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - Kabul: "pasaport ver, nöbetçi incele, bariyer aç" sahnesi yalnızca veri dosyası + dar API ile çalışır.
 - F6a (2026-12-29): hikaye mantığı bitti ([~] işaretliler). Kalan F6b: ekrana yazı çizme, bakış ışınını fiziğe, sesi ve animasyonu motora bağlama.
 - F6b animasyon (2026-12-29): GEÇTİ, işlemci tarafı bitti: 12 karakter x 48 kemik, olay, bağlama noktası, bakış. Ajanın ölçümü ortalama 0,095 ms. Kalan: GPU'da çizme ve glTF'ten doldurma.
+- Bağımsız F6 testi (2026-12-29, Neon): yalnızca dokümanla yazılan program 3. denemede derlendi. 19 zorlama testi; 2 küçük hata bulundu ve düzeltildi. Denenmedi: gerçek ses cihazı, ses akışı, yakın dövüş taraması.
 
 ### F7 Araç ve uzun yol
 

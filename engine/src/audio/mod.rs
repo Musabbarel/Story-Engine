@@ -264,7 +264,8 @@ impl Audio {
 
     /// No device, no clock: call `render_into` to produce audio. Deterministic for the same commands.
     pub fn offline(sample_rate: u32) -> Self {
-        Self::build(sample_rate.clamp(8_000, 192_000), |_| {
+        let sample_rate = sample_rate.clamp(8_000, 192_000);
+        Self::build(sample_rate, |_| {
             let info = OutputInfo { kind: OutputKind::Offline, device: "offline".into(), sample_rate, note: None };
             (Backend::Offline(Vec::new()), info)
         })

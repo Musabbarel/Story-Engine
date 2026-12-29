@@ -217,6 +217,8 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 | F2a | CPU süresi bazı koşularda sıçradı | Aynı anda derleme yapan süreçler; kesin kanıt yok | Yükü raporla, boş makinede tekrar ölç | %1 kare 1,2-27 ms arası oynadı | Ölçümle birlikte makine yükünü yaz |
 | F6a | Ara sahne başlarken basılan tuş yanlışlıkla etkileşim başlattı | Kontrol kilidi aynı adımda henüz çalışmamıştı | Sahnenin ilk adımına kadar etkileşimi kapat | - | Kontrol kilidini sahneyi başlatan kod koysun |
 | F6a | Kayıttan dönünce sonuç kesintisiz oynanıştan farklı çıktı | Altyazı saati yalnızca yazı görünürken kaydediliyordu | Zaman durumunu her zaman kaydet | - | Kayıt testini "ortada kaydet, sonuç aynı mı" diye yap |
+| F6 | Yalnızca dokümanla çalışan ajan 3 denemede derledi | Modül adı, alan adları ve dönüş tipi dokümanda yoktu | Tip ve alanları doküman sayfasına yaz | 3 deneme | Her doküman sayfası modül yolunu, tip alanlarını ve hata tipini içersin |
+| F6 | Geçersiz ağırlık bütün iskeleti bozdu | `clamp` NaN'ı olduğu gibi bırakır | Sınırlamadan sonra `max(0.0)` | - | Ondalık girdide `clamp`'e güvenme, NaN'ı ayrıca sına |
 | F5 | Uzun kutu kuleleri sallanıp kaydı | Sürtünme, iç içe geçme düzeltmesine de tepki verdi | Sürtünmeyi yalnızca ikinci çözücü geçişinde uygula | 60 s'de 0,4 mm | Kule, yığın ve uyku sahnesini her çözücü değişikliğinde koş |
 | F5 | Duran cisim grupları hiç uyumadı | Birbirlerini uyandırıyorlardı | Yalnızca gerçekten hareket eden cisim uyandırır | uyuyan 128 cisim ~17 µs | Uyku testini tek cisimle değil grupla yap |
 | F5 | Karakter 1 tonluk sandığı itti | Cismine hız verilince kuvveti sınırsız oldu | Karakter cismini yerine koy, itmeyi sınırlı darbeyle yap | - | Kinematik cismin kuvvetini açıkça sınırla |

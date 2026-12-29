@@ -1,5 +1,7 @@
 # CPU animation
 
+Module: `angine_engine::anim`.
+
 Run the compiled example in `engine/examples/animation.rs` with
 
     cargo run --release -p angine-engine --example animation
@@ -14,6 +16,8 @@ It checks allocations with `core::measure`. The first 120 steps warm up the benc
    parent-relative TRS and model-space inverse bind matrices. Roots have no parent.
    Each parent index must be smaller than its child's index. This also excludes cycles.
    Each socket has a unique name, bone index and bone-local matrix.
+   Fields: `Bone { name, parent, rest: Transform, inverse_bind: Mat4 }`,
+   `Transform { translation, rotation, scale }`, `Socket { name, bone, offset: Mat4 }`.
 2. Call `Clip::new(&rig, duration_seconds, &tracks)`. Supply one `Tracks` per bone,
    in rig order. Each channel contains strictly increasing (seconds, value) pairs.
    Missing channels use the rest value. Endpoints hold. Translation and scale use
@@ -22,6 +26,7 @@ It checks allocations with `core::measure`. The first 120 steps warm up the benc
    `Character::parse(label, text, &clips, &events)`. Pass unique clip names paired with
    references, e.g. `[("stride", &walk), ("reach", &reach)]`. Pass event names
    in stable ID order, e.g. `["foot", "hit_start"]`. Use one skeleton per character.
+   Both return `Err(Vec<AngineError>)`, so `?` into a `Box<dyn Error>` does not compile.
 4. Resolve `character.action("walk")`, `rig.socket("hand_r")` and `rig.bone("head")`
    once. Keep the rig, clips and character alive while players borrow them.
 
@@ -52,7 +57,7 @@ with the fixed-step clock's alpha in [0, 1]. Drawing never advances playback.
 - `play(action)` restarts the incoming action on the same rig. Its fade controls
   the transition. Interrupting a fade freezes the current blend as the new source.
 - `layer(Some(action), mask, weight)` starts a separate track. Bit i selects bone i.
-  Include descendants explicitly. Weight ranges from 0 to 1. Pass None to clear.
+  Include descendants explicitly. Weight ranges from 0 to 1, NaN counts as 0. Pass None to clear.
 - `set_speed(speed)` changes base playback. Zero pauses. `seek(seconds)` moves
   the base playhead silently, ends a fade and resets interpolation history.
 - Set `look` to a `LookAt` with neck and descendant head indices, a character-space
