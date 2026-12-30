@@ -1,10 +1,10 @@
 //! Complete example referenced by `docs/ai/systems.md`.
-//! Run: `cargo run -p angine-engine --example systems`
+//! Run: `cargo run -p story-engine --example systems`
 
-use angine_engine::core::event::{EventQueue, Subscriber};
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_engine::core::pool::{Pool, WhenFull};
-use angine_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
+use story_engine::core::event::{EventQueue, Subscriber};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::core::pool::{Pool, WhenFull};
+use story_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

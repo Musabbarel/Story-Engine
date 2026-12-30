@@ -11,7 +11,7 @@ use super::road::MAX_ACTIVE_TILES;
 use super::water::MAX_WAVES;
 use super::wheeled::WHEEL_COUNT;
 use crate::core::error::{
-    AngineError, ErrorInfo, VEHICLE_FILE, VEHICLE_LIMIT, VEHICLE_PARSE, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE,
+    EngineError, ErrorInfo, VEHICLE_FILE, VEHICLE_LIMIT, VEHICLE_PARSE, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE,
 };
 use crate::physics::{BodyDesc, Pose, Shape};
 
@@ -365,7 +365,7 @@ impl VehicleDef {
     }
 
     /// Chassis or hull: a box with slanted ends below, so that kerbs lift it instead of stopping it.
-    pub(super) fn body_desc(&self, pose: Pose) -> Result<BodyDesc, AngineError> {
+    pub(super) fn body_desc(&self, pose: Pose) -> Result<BodyDesc, EngineError> {
         let h = self.half_extents;
         let mut corners = [Vec3::ZERO; 12];
         for (i, corner) in corners.iter_mut().enumerate() {
@@ -379,7 +379,7 @@ impl VehicleDef {
     }
 
     /// Reads one file. `name` is its name without `.ron`.
-    pub fn parse(name: &str, text: &str, names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(name: &str, text: &str, names: &Names) -> Result<Self, Vec<EngineError>> {
         let mut c = Check::new(name);
         let Some(file) = c.parse::<File>(text) else { return Err(c.errors) };
         let (s, p) = (&file.sounds, &file.parts);
@@ -410,7 +410,7 @@ impl VehicleDef {
     }
 
     /// Every value that is out of range.
-    pub fn check(&self) -> Vec<AngineError> {
+    pub fn check(&self) -> Vec<EngineError> {
         let mut c = Check::new(&self.name);
         c.range("mass", self.mass, 10.0, 100_000.0);
         c.size("half_extents", self.half_extents, 0.1, 30.0);
@@ -542,7 +542,7 @@ pub struct WaterDef {
 }
 
 impl WaterDef {
-    pub fn parse(text: &str) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(text: &str) -> Result<Self, Vec<EngineError>> {
         let mut c = Check::new("water");
         let Some(def) = c.parse::<Self>(text) else { return Err(c.errors) };
         c.range("base_height", def.base_height, -10_000.0, 10_000.0);
@@ -593,7 +593,7 @@ pub struct RoadDef {
 }
 
 impl RoadDef {
-    pub fn parse(text: &str) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(text: &str) -> Result<Self, Vec<EngineError>> {
         let mut c = Check::new("road");
         let Some(def) = c.parse::<Self>(text) else { return Err(c.errors) };
         c.errors = def.check();
@@ -601,7 +601,7 @@ impl RoadDef {
     }
 
     /// Every value that is out of range.
-    pub fn check(&self) -> Vec<AngineError> {
+    pub fn check(&self) -> Vec<EngineError> {
         let mut c = Check::new("road");
         c.count("active_tiles", self.active_tiles, 2, MAX_ACTIVE_TILES);
         c.count("behind_tiles", self.behind_tiles, 0, self.active_tiles.clamp(2, MAX_ACTIVE_TILES) - 2);
@@ -633,10 +633,10 @@ pub struct VehicleSet {
 }
 
 impl VehicleSet {
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
         let dir = dir.as_ref();
         let fail = |path: &Path, e: std::io::Error| {
-            vec![AngineError::new(VEHICLE_FILE, path.display().to_string(), e.to_string(), "readable file")]
+            vec![EngineError::new(VEHICLE_FILE, path.display().to_string(), e.to_string(), "readable file")]
         };
         let mut files = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e))? {
@@ -652,7 +652,7 @@ impl VehicleSet {
     }
 
     /// `files` holds names without `.ron` and contents.
-    pub fn parse_files(files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn parse_files(files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
         let (mut set, mut errors) = (Self::default(), Vec::new());
         for &(name, text) in files {
             let result = match name {
@@ -699,7 +699,7 @@ pub(super) fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> S
 
 struct Check {
     file: String,
-    errors: Vec<AngineError>,
+    errors: Vec<EngineError>,
 }
 
 impl Check {
@@ -707,12 +707,12 @@ impl Check {
         Self { file: format!("{name}.ron"), errors: Vec::new() }
     }
 
-    fn done<T>(self, def: T) -> Result<T, Vec<AngineError>> {
+    fn done<T>(self, def: T) -> Result<T, Vec<EngineError>> {
         if self.errors.is_empty() { Ok(def) } else { Err(self.errors) }
     }
 
     fn push(&mut self, info: &'static ErrorInfo, field: &str, measured: impl Into<String>, limit: impl Into<String>) {
-        self.errors.push(AngineError::new(info, format!("{} {field}", self.file), measured, limit));
+        self.errors.push(EngineError::new(info, format!("{} {field}", self.file), measured, limit));
     }
 
     fn parse<T: DeserializeOwned>(&mut self, text: &str) -> Option<T> {

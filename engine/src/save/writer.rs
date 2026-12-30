@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::{Body, MAX_META, SaveMeta, SaveReport, SlotName, Target, fail, header, parse, settings, slot_path, split};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::story::SaveState;
 
 const QUEUE: usize = 8;
@@ -71,7 +71,7 @@ pub(super) struct Writer<G> {
 }
 
 impl<G: Serialize + DeserializeOwned + Send + 'static> Writer<G> {
-    pub fn spawn(root: PathBuf, game_version: String) -> Result<Self, AngineError> {
+    pub fn spawn(root: PathBuf, game_version: String) -> Result<Self, EngineError> {
         let state = State {
             queue: Vec::with_capacity(QUEUE),
             spare: Vec::with_capacity(SPARE),
@@ -82,7 +82,7 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> Writer<G> {
         let shared = Arc::new(Shared { state: Mutex::new(state), wake: Condvar::new(), idle: Condvar::new() });
         let inner = shared.clone();
         let thread = std::thread::Builder::new()
-            .name("angine-save".into())
+            .name("story-engine-save".into())
             .spawn(move || run(&inner, &root, game_version))
             .map_err(|e| fail(error::SAVE_WRITE_FAILED, "writer thread", e.to_string(), "a new thread"))?;
         Ok(Self { shared, thread: Some(thread) })
@@ -94,7 +94,7 @@ impl<G> Writer<G> {
         self.shared.lock().spare.pop().unwrap_or_default()
     }
 
-    pub fn queue(&self, job: Job<G>) -> Result<(), AngineError> {
+    pub fn queue(&self, job: Job<G>) -> Result<(), EngineError> {
         let target = job.target();
         let mut s = self.shared.lock();
         if let Some(i) = s.queue.iter().position(|j| j.target() == target) {
@@ -191,7 +191,7 @@ fn write_slot<G: Serialize + DeserializeOwned>(
     story: &SaveState,
     game: &G,
     buf: &mut Buffers,
-) -> Result<(), AngineError> {
+) -> Result<(), EngineError> {
     buf.meta.clear();
     buf.body.clear();
     let bad = |e: serde_json::Error| {
@@ -239,7 +239,7 @@ fn set_aside(path: &Path) -> io::Result<()> {
     fs::rename(path, free.ok_or(io::ErrorKind::AlreadyExists)?)
 }
 
-fn write_settings(path: &Path, text: &str) -> Result<(), AngineError> {
+fn write_settings(path: &Path, text: &str) -> Result<(), EngineError> {
     replace(path, &[text.as_bytes()], || match fs::read_to_string(path) {
         // A file the player broke by hand is worth keeping.
         Ok(old) if !settings::is_map(&old) => set_aside(path),
@@ -249,7 +249,7 @@ fn write_settings(path: &Path, text: &str) -> Result<(), AngineError> {
 }
 
 /// Temporary file in the same directory, flush to disk, `before_rename`, rename over `path`.
-fn replace(path: &Path, parts: &[&[u8]], before_rename: impl FnOnce() -> io::Result<()>) -> Result<(), AngineError> {
+fn replace(path: &Path, parts: &[&[u8]], before_rename: impl FnOnce() -> io::Result<()>) -> Result<(), EngineError> {
     let tmp = path.with_extension("tmp");
     let attempt = || -> io::Result<()> {
         let dir = path.parent().ok_or(io::ErrorKind::NotFound)?;

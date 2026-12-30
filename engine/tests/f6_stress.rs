@@ -5,22 +5,22 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use angine_engine::anim::{
-    AnimEvent, Bone, Character, Clip, Palette, Player, Skeleton, Socket, Tracks, Transform, Update,
-};
-use angine_engine::audio::{Audio, Bus, PlayOptions};
-use angine_engine::combat::{
-    Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Markers, NOBODY, Names, Weapon, WeaponInput,
-};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
-use angine_engine::save::SaveStore;
-use angine_engine::story::{Input as StoryInput, Space, Story, wrap_subtitle};
-use angine_engine::ui::{Choice as UiChoice, DEFAULT_FONT, Font, Size, Ui};
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
+use story_engine::anim::{
+    AnimEvent, Bone, Character, Clip, Palette, Player, Skeleton, Socket, Tracks, Transform, Update,
+};
+use story_engine::audio::{Audio, Bus, PlayOptions};
+use story_engine::combat::{
+    Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Markers, NOBODY, Names, Weapon, WeaponInput,
+};
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
+use story_engine::save::SaveStore;
+use story_engine::story::{Input as StoryInput, Space, Story, wrap_subtitle};
+use story_engine::ui::{Choice as UiChoice, DEFAULT_FONT, Font, Size, Ui};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -31,7 +31,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(tag: &str) -> Self {
         let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!("angine-f6-stress-{}-{}-{id}", tag, std::process::id()));
+        let p = std::env::temp_dir().join(format!("story-engine-f6-stress-{}-{}-{id}", tag, std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).expect("create temp dir");
         Self(p)
@@ -404,7 +404,7 @@ fn saves_corrupted_truncated_and_nan_and_settings() {
     // Corrupt settings.ron -> load_settings never fails, reports problems
     fs::write(d_save.path().join("settings.ron"), "{ \"volume_master\": -9.0, \"unknown_k\": 42, \"frame_cap\": 5 }")
         .unwrap();
-    let defaults = angine_engine::core::input::InputConfig::default();
+    let defaults = story_engine::core::input::InputConfig::default();
     let (_settings, problems) = store.load_settings(&defaults);
     assert!(!problems.is_empty(), "out-of-range settings should produce problems");
 
@@ -660,26 +660,26 @@ fn probe_story_zero_config_and_save_queue_and_ui_edge_cases() {
     let font = Font::load(DEFAULT_FONT, 360, false).unwrap();
     let mut ui = Ui::new(font, 640, 256);
     ui.clear();
-    let mut state = angine_engine::ui::MenuState::default();
+    let mut state = story_engine::ui::MenuState::default();
     let map =
-        angine_engine::core::input::ActionMap::from_ron_str(include_str!("../src/ui/menu.ron"), "menu.ron").unwrap();
-    let actions = angine_engine::ui::MenuActions::bind(&map).unwrap();
-    let mut empty_items: [(&str, angine_engine::ui::Item<'_>); 0] = [];
+        story_engine::core::input::ActionMap::from_ron_str(include_str!("../src/ui/menu.ron"), "menu.ron").unwrap();
+    let actions = story_engine::ui::MenuActions::bind(&map).unwrap();
+    let mut empty_items: [(&str, story_engine::ui::Item<'_>); 0] = [];
     let activated = ui.menu(
         "Boş Menü",
         &mut empty_items,
         &mut state,
         &actions,
-        angine_engine::ui::MenuInput {
-            step: angine_engine::core::input::StepInput::default(),
+        story_engine::ui::MenuInput {
+            step: story_engine::core::input::StepInput::default(),
             cursor: [f32::NAN, f32::NAN],
         },
     );
     assert!(activated.is_none());
 
     // Malformed external image in raster (1 byte for 4x4 RGBA8)
-    ui.nine_slice(1, angine_engine::ui::Rect(0.0, 0.0, 64.0, 64.0), 4.0, 0.2, [255, 255, 255, 255]);
-    let bad_img = angine_engine::ui::Image { width: 4, height: 4, rgba: &[0u8] };
+    ui.nine_slice(1, story_engine::ui::Rect(0.0, 0.0, 64.0, 64.0), 4.0, 0.2, [255, 255, 255, 255]);
+    let bad_img = story_engine::ui::Image { width: 4, height: 4, rgba: &[0u8] };
     let pixels = ui.raster([0, 0, 0, 255], &[bad_img]);
     assert_eq!(pixels.len(), 640 * 360 * 4);
 }

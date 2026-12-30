@@ -1,10 +1,10 @@
-//! Run with cargo run --release -p angine-engine --example animation
-use angine_engine::{
+//! Run with cargo run --release -p story-engine --example animation
+use glam::{Mat4, Quat, Vec3};
+use std::{hint::black_box, time::Instant};
+use story_engine::{
     anim::*,
     core::{event::EventQueue, measure, pool::WhenFull},
 };
-use glam::{Mat4, Quat, Vec3};
-use std::{hint::black_box, time::Instant};
 
 #[global_allocator]
 static ALLOC: measure::CountingAlloc = measure::CountingAlloc;

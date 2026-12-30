@@ -1,4 +1,4 @@
-//! `angine bench --baseline FILE` and `--save-baseline FILE`: compare a run with a stored one.
+//! `story-engine bench --baseline FILE` and `--save-baseline FILE`: compare a run with a stored one.
 //!
 //! Counts, allocations and GPU memory repeat exactly on one build, so any growth fails. Times do not, so
 //! they are the best (lowest) of [`RUNS`] runs and may grow by a margin. Both the margins and the choice of
@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
-use angine_engine::app::{self, BenchOptions, SceneKind};
-use angine_engine::core::error::{self, AngineError};
 use serde_json::{Map, Value, json};
+use story_engine::app::{self, BenchOptions, SceneKind};
+use story_engine::core::error::{self, EngineError};
 
 /// Runs per check.
 const RUNS: usize = 5;
@@ -54,8 +54,8 @@ pub struct Gate {
     pub json: bool,
 }
 
-fn file_err(path: &std::path::Path, what: impl Into<String>) -> AngineError {
-    AngineError::new(error::BASELINE_FILE, path.display().to_string(), what, "a baseline saved by this version")
+fn file_err(path: &std::path::Path, what: impl Into<String>) -> EngineError {
+    EngineError::new(error::BASELINE_FILE, path.display().to_string(), what, "a baseline saved by this version")
 }
 
 fn number(report: &Value, name: &str) -> Option<f64> {
@@ -63,7 +63,7 @@ fn number(report: &Value, name: &str) -> Option<f64> {
 }
 
 /// One run, with the scene settings that its name leaves out.
-fn measure(gate: &Gate) -> Result<Value, AngineError> {
+fn measure(gate: &Gate) -> Result<Value, EngineError> {
     let report = app::run_bench(BenchOptions {
         frames: gate.frames,
         warmup: gate.warmup,
@@ -91,16 +91,16 @@ fn summary(runs: &[Value]) -> Value {
         let best = runs.iter().filter_map(|r| number(r, name)).reduce(f64::min);
         values.extend(best.map(|v| (name.into(), json!(v))));
     }
-    json!({ "angine_baseline": VERSION, "runs": runs.len(), "id": id, "values": values })
+    json!({ "story_engine_baseline": VERSION, "runs": runs.len(), "id": id, "values": values })
 }
 
-fn check_id(base: &Value, now: &Value) -> Result<(), AngineError> {
+fn check_id(base: &Value, now: &Value) -> Result<(), EngineError> {
     let differs: Vec<&str> = ID.iter().copied().filter(|&k| base["id"][k] != now["id"][k]).collect();
     if differs.is_empty() {
         return Ok(());
     }
     let list = |v: &Value| differs.iter().map(|&k| format!("{k}={}", v["id"][k])).collect::<Vec<_>>().join(", ");
-    Err(AngineError::new(error::BASELINE_MISMATCH, differs.join(", "), list(now), list(base)))
+    Err(EngineError::new(error::BASELINE_MISMATCH, differs.join(", "), list(now), list(base)))
 }
 
 struct Row {
@@ -141,7 +141,7 @@ fn shown(name: &str, v: f64) -> String {
 }
 
 /// The whole table goes to `say`; all worse values are in the one error.
-fn verdict(rows: &[Row], now: &Value, json: bool, say: &mut impl FnMut(&str)) -> Result<(), AngineError> {
+fn verdict(rows: &[Row], now: &Value, json: bool, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
     if json {
         let rows: Vec<Value> = rows
             .iter()
@@ -171,19 +171,19 @@ fn verdict(rows: &[Row], now: &Value, json: bool, say: &mut impl FnMut(&str)) ->
         worse.iter().map(|r| format!("{}{sep}{}", r.name, shown(r.name, v(r)))).collect::<Vec<_>>().join(", ")
     };
     let subject = format!("{} of {} values", worse.len(), rows.len());
-    Err(AngineError::new(error::BENCH_REGRESSION, subject, list("=", |r| r.measured), list("<=", |r| r.allowed)))
+    Err(EngineError::new(error::BENCH_REGRESSION, subject, list("=", |r| r.measured), list("<=", |r| r.allowed)))
 }
 
-fn load(gate: &Gate) -> Result<Value, AngineError> {
+fn load(gate: &Gate) -> Result<Value, EngineError> {
     let text = std::fs::read_to_string(&gate.path).map_err(|e| file_err(&gate.path, e.to_string()))?;
     let base: Value = serde_json::from_str(&text).map_err(|e| file_err(&gate.path, e.to_string()))?;
-    let complete = base["angine_baseline"] == json!(VERSION)
+    let complete = base["story_engine_baseline"] == json!(VERSION)
         && EXACT.iter().all(|&name| base["values"][name].is_number())
         && ID.iter().all(|&k| !base["id"][k].is_null());
     if complete { Ok(base) } else { Err(file_err(&gate.path, "not a complete baseline")) }
 }
 
-pub fn run(gate: &Gate, say: &mut impl FnMut(&str)) -> Result<(), AngineError> {
+pub fn run(gate: &Gate, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
     // Read first: a bad file must not cost a minute of benching.
     let base = if gate.save { None } else { Some(load(gate)?) };
     let mut runs = vec![measure(gate)?];
@@ -221,7 +221,7 @@ mod tests {
         })
     }
 
-    fn check(base: &Value, now: &Value) -> Result<String, AngineError> {
+    fn check(base: &Value, now: &Value) -> Result<String, EngineError> {
         let mut out = String::new();
         verdict(&compare(base, now), now, false, &mut |s| out += s).map(|()| out)
     }
@@ -261,7 +261,7 @@ mod tests {
             json: false,
         };
         assert_eq!(load(&gate("/nonexistent/base.json".into())).unwrap_err().info.code, "E0008");
-        let path = std::env::temp_dir().join(format!("angine-baseline-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("story-engine-baseline-{}.json", std::process::id()));
         std::fs::write(&path, "{}").unwrap();
         assert_eq!(load(&gate(path.clone())).unwrap_err().info.code, "E0008");
         std::fs::write(&path, base.to_string()).unwrap();

@@ -2,13 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use angine_engine::anim::{Palette, Player};
-use angine_engine::core::error::AngineError;
-use angine_engine::core::measure::{CountingAlloc, Scopes, section_begin, section_end};
-use angine_engine::package::*;
-use angine_engine::render::models::{person, person_skeleton};
-use angine_engine::render::*;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use story_engine::anim::{Palette, Player};
+use story_engine::core::error::EngineError;
+use story_engine::core::measure::{CountingAlloc, Scopes, section_begin, section_end};
+use story_engine::package::*;
+use story_engine::render::models::{person, person_skeleton};
+use story_engine::render::*;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -108,7 +108,7 @@ struct Rig {
 
 impl Rig {
     fn new(name: &str, config: RenderConfig) -> Self {
-        let dir = std::env::temp_dir().join(format!("angine-level-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story-engine-level-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let config = RenderConfig { pipeline_cache: None, internal_size: SIZE, ..config };
         let mut r = Renderer::headless(SIZE, &config).unwrap();
@@ -133,7 +133,7 @@ impl Rig {
     }
 
     /// Frames until the next result arrives, and the most allocations in one of them.
-    fn wait(&mut self) -> (Result<Level, AngineError>, u64) {
+    fn wait(&mut self) -> (Result<Level, EngineError>, u64) {
         let mut most = 0;
         for _ in 0..20_000 {
             most = most.max(self.frame());
@@ -145,7 +145,7 @@ impl Rig {
         panic!("no level after 20000 frames");
     }
 
-    fn load(&mut self, path: &Path) -> Result<Level, AngineError> {
+    fn load(&mut self, path: &Path) -> Result<Level, EngineError> {
         self.r.load_level(path).unwrap();
         self.wait().0
     }
@@ -182,7 +182,7 @@ fn a_package_loads_while_frames_run_and_looks_like_meshes_made_by_hand() {
     assert_eq!((skin.skeleton.bones()[grip.bone].name.as_str(), grip.offset.w_axis.y), ("hand_r", -0.1));
     let clip = level.package.clip(0, skin).unwrap();
     let text = r#"(actions: [(name: "raise", clip: "raise")])"#;
-    let character = angine_engine::anim::Character::parse("t", text, &[("raise", &clip)], &[]).unwrap();
+    let character = story_engine::anim::Character::parse("t", text, &[("raise", &clip)], &[]).unwrap();
     let mut player = Player::new(0, character.action("raise").unwrap());
     let (mut palette, mut pictures) = (Palette::default(), Vec::new());
     for seconds in [0.5, 1.0] {
@@ -243,7 +243,7 @@ fn levels_come_and_go_without_leaking_or_waiting() {
 fn bad_files_and_full_pools_are_reported_and_the_next_level_still_loads() {
     let mut t = Rig::new("bad", RenderConfig { max_texture_arrays: 1, max_materials: 6, ..RenderConfig::default() });
     let good = t.save("good.pak", &sample());
-    let code = |r: Result<Level, AngineError>| r.err().expect("must fail").info.code;
+    let code = |r: Result<Level, EngineError>| r.err().expect("must fail").info.code;
     assert_eq!(code(t.load(Path::new("/nowhere/x.pak"))), "E0700");
     let mut file = std::fs::read(&good).unwrap();
     let middle = file.len() / 2;

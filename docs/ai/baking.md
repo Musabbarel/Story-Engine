@@ -1,8 +1,8 @@
-# Static lighting (angine-pack)
+# Static lighting (story-engine-pack)
 
 Run the procedural street from the repository root.
 
-    cargo run --release -p angine-pack --example baking
+    cargo run --release -p story-engine-pack --example baking
 
 The example builds a 46 m street, runs preview and final, prints bake time, load
 average, package size and in-memory load time, then writes a 427×240 CPU view to
@@ -12,7 +12,7 @@ back from the package. The view also applies distance fog and tone mapping.
 ## Build
 
 ```rust
-use angine_pack::{Package, bake::{self, Settings}};
+use story_engine_pack::{Package, bake::{self, Settings}};
 let old = Package::load(output).ok();
 let (package, report) = bake::build(input, Settings::preview(), old.as_ref());
 if let Some(p) = package {

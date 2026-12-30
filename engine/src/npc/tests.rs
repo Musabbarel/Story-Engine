@@ -2,7 +2,7 @@ use glam::Vec3;
 
 use super::*;
 use crate::combat::{Damage, NOBODY, Outcome};
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::event::EventQueue;
 use crate::core::measure;
 use crate::core::pool::WhenFull;
@@ -654,11 +654,11 @@ fn turns_on_the_spot_and_matches_foot_speed() {
     assert!((n.anim(0).rate - 2.0).abs() < 0.05, "{}", n.anim(0).rate);
 }
 
-fn codes(errors: Vec<AngineError>) -> Vec<&'static str> {
+fn codes(errors: Vec<EngineError>) -> Vec<&'static str> {
     errors.iter().map(|e| e.info.code).collect()
 }
 
-fn parse_errors(points: &str, files: &[(&str, &str)]) -> Vec<AngineError> {
+fn parse_errors(points: &str, files: &[(&str, &str)]) -> Vec<EngineError> {
     NpcSet::parse(points, files, &NAMES).err().expect("must fail")
 }
 

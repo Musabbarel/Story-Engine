@@ -5,8 +5,8 @@
 //! so omitting any field fails at compile time.
 //!
 //! ```
-//! use angine_engine::core::pool::WhenFull;
-//! use angine_engine::core::system::{Rate, StepContext, System, SystemSpec};
+//! use story_engine::core::pool::WhenFull;
+//! use story_engine::core::system::{Rate, StepContext, System, SystemSpec};
 //!
 //! struct Counter;
 //! impl System<u32> for Counter {
@@ -25,8 +25,8 @@
 //!
 //! Omitting `name` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::pool::WhenFull;
-//! use angine_engine::core::system::{Rate, SystemSpec};
+//! use story_engine::core::pool::WhenFull;
+//! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     budget_us: 50,
 //!     rate: Rate::EveryStep,
@@ -37,8 +37,8 @@
 //!
 //! Omitting `budget_us` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::pool::WhenFull;
-//! use angine_engine::core::system::{Rate, SystemSpec};
+//! use story_engine::core::pool::WhenFull;
+//! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     rate: Rate::EveryStep,
@@ -49,8 +49,8 @@
 //!
 //! Omitting `rate` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::pool::WhenFull;
-//! use angine_engine::core::system::SystemSpec;
+//! use story_engine::core::pool::WhenFull;
+//! use story_engine::core::system::SystemSpec;
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     budget_us: 50,
@@ -61,8 +61,8 @@
 //!
 //! Omitting `capacity` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::pool::WhenFull;
-//! use angine_engine::core::system::{Rate, SystemSpec};
+//! use story_engine::core::pool::WhenFull;
+//! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     budget_us: 50,
@@ -73,7 +73,7 @@
 //!
 //! Omitting `when_full` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::system::{Rate, SystemSpec};
+//! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     budget_us: 50,
@@ -84,13 +84,13 @@
 //!
 //! `..Default::default()` is rejected because `SystemSpec` does not implement `Default`:
 //! ```compile_fail
-//! use angine_engine::core::system::SystemSpec;
+//! use story_engine::core::system::SystemSpec;
 //! let _ = SystemSpec { name: "counter", ..Default::default() };
 //! ```
 //!
 //! Implementing [`System`] without `const SPEC` is a compile error:
 //! ```compile_fail
-//! use angine_engine::core::system::{StepContext, System};
+//! use story_engine::core::system::{StepContext, System};
 //! struct Bad;
 //! impl System<u32> for Bad {
 //!     fn run(&mut self, world: &mut u32, _ctx: StepContext) {
@@ -107,7 +107,7 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::event::{EventQueue, Subscriber};
 use crate::core::pool::WhenFull;
 use crate::core::step::STEP_HZ;
@@ -373,7 +373,7 @@ impl<W> Scheduler<W> {
     }
 
     /// Registers an `EveryStep` or `Hz(1..=60)` system in deterministic registration order.
-    pub fn add_system<S: System<W> + 'static>(&mut self, system: S) -> Result<(), AngineError> {
+    pub fn add_system<S: System<W> + 'static>(&mut self, system: S) -> Result<(), EngineError> {
         let spec = S::SPEC;
         self.validate_common(&spec)?;
         let schedule = match spec.rate {
@@ -383,7 +383,7 @@ impl<W> Scheduler<W> {
                 Schedule::Hz { rate: n, acc }
             }
             Rate::Hz(n) => {
-                return Err(AngineError::new(
+                return Err(EngineError::new(
                     error::SYSTEM_RATE_INVALID,
                     spec.name,
                     format!("Hz({n})"),
@@ -391,7 +391,7 @@ impl<W> Scheduler<W> {
                 ));
             }
             Rate::Event => {
-                return Err(AngineError::new(
+                return Err(EngineError::new(
                     error::SYSTEM_RATE_INVALID,
                     spec.name,
                     "Rate::Event on add_system",
@@ -408,11 +408,11 @@ impl<W> Scheduler<W> {
         &mut self,
         world: &mut W,
         system: S,
-    ) -> Result<Subscriber<E>, AngineError> {
+    ) -> Result<Subscriber<E>, EngineError> {
         let spec = S::SPEC;
         self.validate_common(&spec)?;
         if spec.rate != Rate::Event {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::SYSTEM_RATE_INVALID,
                 spec.name,
                 format!("{}", spec.rate),
@@ -421,7 +421,7 @@ impl<W> Scheduler<W> {
         }
         let queue_cap = S::queue(world).capacity();
         if queue_cap == 0 {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::SYSTEM_SPEC_INVALID,
                 spec.name,
                 "event queue capacity 0",
@@ -434,7 +434,7 @@ impl<W> Scheduler<W> {
     }
 
     /// Applies an optional `budgets.ron` file (`None` keeps all declared defaults).
-    pub fn apply_budgets(&mut self, path: Option<&Path>) -> Result<(), AngineError> {
+    pub fn apply_budgets(&mut self, path: Option<&Path>) -> Result<(), EngineError> {
         match path {
             None => Ok(()),
             Some(p) => self.load_budgets_file(p),
@@ -442,10 +442,10 @@ impl<W> Scheduler<W> {
     }
 
     /// Reads and applies `budgets.ron` overrides from `path`.
-    pub fn load_budgets_file(&mut self, path: &Path) -> Result<(), AngineError> {
+    pub fn load_budgets_file(&mut self, path: &Path) -> Result<(), EngineError> {
         let display = path.display().to_string();
         let text = fs::read_to_string(path).map_err(|e| {
-            AngineError::new(error::BUDGET_FILE_UNREADABLE, &display, e.to_string(), "readable budgets.ron file")
+            EngineError::new(error::BUDGET_FILE_UNREADABLE, &display, e.to_string(), "readable budgets.ron file")
         })?;
         self.load_budgets_str(&text, &display)
     }
@@ -453,9 +453,9 @@ impl<W> Scheduler<W> {
     /// Parses and applies `budgets.ron` overrides from `ron_text` atomically.
     ///
     /// Format: `{ "system_name": 250, "other_system": 80 }`.
-    pub fn load_budgets_str(&mut self, ron_text: &str, source: &str) -> Result<(), AngineError> {
+    pub fn load_budgets_str(&mut self, ron_text: &str, source: &str) -> Result<(), EngineError> {
         let parsed: BudgetFile = ron::from_str(ron_text).map_err(|e| {
-            AngineError::new(
+            EngineError::new(
                 error::BUDGET_FILE_INVALID,
                 source,
                 e.to_string(),
@@ -471,7 +471,7 @@ impl<W> Scheduler<W> {
                 } else {
                     self.entries.iter().map(|e| e.spec.name).collect::<Vec<_>>().join(", ")
                 };
-                return Err(AngineError::new(
+                return Err(EngineError::new(
                     error::BUDGET_UNKNOWN_SYSTEM,
                     source,
                     format!("`{name}`"),
@@ -479,7 +479,7 @@ impl<W> Scheduler<W> {
                 ));
             };
             if *raw_us < 1 || *raw_us > i64::from(u32::MAX) {
-                return Err(AngineError::new(
+                return Err(EngineError::new(
                     error::BUDGET_VALUE_INVALID,
                     format!("{source}:{name}"),
                     format!("{raw_us}"),
@@ -609,9 +609,9 @@ impl<W> Scheduler<W> {
         out
     }
 
-    fn validate_common(&self, spec: &SystemSpec) -> Result<(), AngineError> {
+    fn validate_common(&self, spec: &SystemSpec) -> Result<(), EngineError> {
         if spec.name.trim().is_empty() {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::SYSTEM_SPEC_INVALID,
                 "<unnamed>",
                 format!("name `{}`", spec.name),
@@ -619,10 +619,10 @@ impl<W> Scheduler<W> {
             ));
         }
         if spec.budget_us == 0 {
-            return Err(AngineError::new(error::SYSTEM_SPEC_INVALID, spec.name, "budget_us = 0", "integer >= 1"));
+            return Err(EngineError::new(error::SYSTEM_SPEC_INVALID, spec.name, "budget_us = 0", "integer >= 1"));
         }
         if self.entries.iter().any(|e| e.spec.name == spec.name) {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::SYSTEM_NAME_DUPLICATE,
                 spec.name,
                 format!("duplicate `{}`", spec.name),
@@ -1169,7 +1169,7 @@ mod tests {
 
         // Missing file -> E0303.
         assert_eq!(
-            sched.load_budgets_file(Path::new("/nonexistent/angine_missing_budgets.ron")).unwrap_err().info.code,
+            sched.load_budgets_file(Path::new("/nonexistent/story_engine_missing_budgets.ron")).unwrap_err().info.code,
             "E0303"
         );
     }

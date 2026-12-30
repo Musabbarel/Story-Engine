@@ -1,30 +1,30 @@
-# Assets (`angine_pack`)
+# Assets (`story_engine_pack`)
 
-One glTF 2.0 file (`.glb` or `.gltf`) in, one binary package out. Use the `angine pack` and
-`angine check` commands, or call the library.
+One glTF 2.0 file (`.glb` or `.gltf`) in, one binary package out. Use the `story-engine pack` and
+`story-engine check` commands, or call the library.
 
 ```rust
-let report = angine_pack::check(Path::new("street.glb"));             // writes nothing
-let report = angine_pack::pack(Path::new("street.glb"), Path::new("street.pak"));
+let report = story_engine_pack::check(Path::new("street.glb"));             // writes nothing
+let report = story_engine_pack::pack(Path::new("street.glb"), Path::new("street.pak"));
 if !report.ok() { eprintln!("{report}"); }                           // or report.to_json()
-let package = angine_pack::Package::load(Path::new("street.pak"))?;
+let package = story_engine_pack::Package::load(Path::new("street.pak"))?;
 ```
 
 `report.errors` holds every problem of the run; nothing is written when it is not empty.
 `report.warnings` never block. `report.stats` has counts, quantisation error, PSNR and size.
 
-## `angine pack`
+## `story-engine pack`
 
-    angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+    story-engine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
 
 Prints triangles, textures, package size, warnings and time. `--json` puts the same on stdout,
 also when it fails. On any error nothing is written, the old OUT.pak stays, exit code 1.
 `--bake` adds [static lighting](baking.md); unchanged zones are copied from the old OUT.pak.
 Without `--bake` the new package has no lighting.
 
-## `angine check`
+## `story-engine check`
 
-    angine check PATH... [--json]
+    story-engine check PATH... [--json]
 
 PATH is a file or a folder (searched recursively; hidden and `target` folders are skipped).
 Every file goes through the engine's own reader and all errors are printed at once.
@@ -51,9 +51,9 @@ vehicles, character event names, and budget
 system names and values (only the syntax of `budgets.ron`). The report lists these under
 `not checked` (`not_checked` in JSON).
 
-## `angine preview`
+## `story-engine preview`
 
-    angine preview FILE.glb --out OUT.png [--node NAME] [--clip NAME] [--frames N] [--size WxH] [--json]
+    story-engine preview FILE.glb --out OUT.png [--node NAME] [--clip NAME] [--frames N] [--size WxH] [--json]
 
 Shows a model without a scene or a window: one PNG with the front (-Z), the right (+X), the back and a view from
 above, all from the same distance, on a floor of squares whose size is in the title. OUT.png is 1600x900 unless
@@ -123,7 +123,7 @@ visible. Set these object properties on the stationary, non-breakable lawn.
 The packer rounds candidate count up, charges the surface kind and scene
 before spacing rejection, and skips close points without retries. Instances
 share the prototype and inherit the zone. They have no individual lightmap,
-collider or fracture data. Run `cargo run --release -p angine-pack --example dressing`
+collider or fracture data. Run `cargo run --release -p story-engine-pack --example dressing`
 for a CPU preview in `target/shots/dressing.png` and median pack times.
 
 ## Budgets (refused)
@@ -149,7 +149,7 @@ Displacement and scatter exceeding that budget fail with E0719.
 - Negative or zero scale is refused on unmerged objects.
 - Lightmap UVs (second UV set) must lie in 0..1.
 - Vertices are deduplicated and triangles ordered for the vertex cache.
-- Vertex = `angine_engine::render::Vertex` (24 bytes). Skinned meshes have a second stream:
+- Vertex = `story_engine::render::Vertex` (24 bytes). Skinned meshes have a second stream:
   4 joint ids (u8) and 4 weights (u8, sum 255). Tangents are not stored.
 
 ## Textures
@@ -174,7 +174,7 @@ vertex. Load a package into the renderer, also during play, with `Renderer::load
 socket `NAME`.
 
 The format and its reader are in the engine, `engine/src/package.rs`, because the game reads packages without glTF
-and image code. `angine_pack::package` is the same module. Nodes are parent-first with local TRS; animation channels and skin joints
+and image code. `story_engine_pack::package` is the same module. Nodes are parent-first with local TRS; animation channels and skin joints
 refer to nodes.
 
 Loading checks every checksum, offset, size and reference: a damaged file gives E0711, E0712 or
@@ -202,11 +202,11 @@ character source is chosen.
 | E0717 / E0718 / E0719 | invalid displacement / invalid scatter / generated triangle budget |
 | E1200 / E1201 | `check`: unrecognised `.ron` / unreadable path |
 
-`angine explain <code>` prints cause and fix.
+`story-engine explain <code>` prints cause and fix.
 
 ## Measure
 
-    cargo run --release -p angine-pack --example town
+    cargo run --release -p story-engine-pack --example town
 
 100068 triangles, 50 textures of 256x256 (i7 laptop, other builds running): pack 1.4-1.9 s,
 load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.

@@ -1,7 +1,7 @@
 //! The game's sounds, generated: decaying noise and tones. No files.
 
-use angine_engine::audio::{Audio, Sound};
-use angine_engine::fps;
+use story_engine::audio::{Audio, Sound};
+use story_engine::fps;
 
 use crate::content::SOUNDS;
 

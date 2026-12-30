@@ -1,7 +1,7 @@
 //! The packer's break material numbers and the engine's enum agree.
 
-use angine_engine::fracture::Material;
-use angine_pack::checks::BREAK_MATERIALS;
+use story_engine::fracture::Material;
+use story_engine_pack::checks::BREAK_MATERIALS;
 
 #[test]
 fn every_break_material_number_means_its_name() {

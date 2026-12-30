@@ -44,11 +44,11 @@ pool.len(), pool.is_empty(), pool.stats() -> PoolStats
 - `Drop` of `T` runs exactly once: on `despawn` (when you drop the returned value), on recycle, on
   `retain` false, `clear`, and when the pool is dropped.
 
-## Example (compiled: `cargo run -p angine-engine --example pools`)
+## Example (compiled: `cargo run -p story-engine --example pools`)
 
 ```rust
-//! Pool example: bullets that expire. Run: cargo run -p angine-engine --example pools
-use angine_engine::core::pool::{Pool, WhenFull};
+//! Pool example: bullets that expire. Run: cargo run -p story-engine --example pools
+use story_engine::core::pool::{Pool, WhenFull};
 
 struct Bullet {
     x: f32,

@@ -1,8 +1,10 @@
 //! Public-API NPC regressions. Run ignored cases separately to reproduce defects.
-use angine_engine::{
+use glam::Vec3;
+use serde_json::json;
+use story_engine::{
     combat::{Damage, NOBODY, Outcome},
     core::{
-        error::AngineError,
+        error::EngineError,
         event::EventQueue,
         measure::{CountingAlloc, section_begin, section_end},
         pool::WhenFull,
@@ -14,8 +16,6 @@ use angine_engine::{
     },
     story::{Story, StoryEvent},
 };
-use glam::Vec3;
-use serde_json::json;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -30,7 +30,7 @@ const MAP: &str = r#"(points:[(name:"a",at:(0,0,0)),(name:"b",at:(0,0,-6))],link
 const WALK: &str = r#"(character:"guard",start:"a",walk_speed:2.0,health:10,attack:(range:1,every:1),look:(distance:5,angle:1.5707964),sight:(distance:5,angle:1.5707964),route:(mode:Loop,stops:[(point:"b"),(point:"a")]))"#;
 const IDLE: &str = r#"(character:"guard",start:"a")"#;
 
-fn errors(e: Vec<AngineError>, code: &str) {
+fn errors(e: Vec<EngineError>, code: &str) {
     assert!(!e.is_empty());
     for err in e {
         let s = err.to_string();
@@ -38,7 +38,7 @@ fn errors(e: Vec<AngineError>, code: &str) {
         let l: Vec<_> = s.lines().collect();
         assert_eq!(l.len(), 4, "{s}");
         assert!(l[1].starts_with("  ölçülen: ") && l[1].contains("   sınır: ") && l[2].starts_with("  düzelt: "));
-        assert_eq!(l[3], format!("  bilgi: angine explain {code}"));
+        assert_eq!(l[3], format!("  bilgi: story-engine explain {code}"));
     }
 }
 #[test]

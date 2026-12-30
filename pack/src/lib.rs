@@ -15,7 +15,7 @@ pub mod tex;
 use std::fmt;
 use std::path::Path;
 
-use angine_engine::core::error::{AngineError, ErrorInfo};
+use story_engine::core::error::{EngineError, ErrorInfo};
 
 pub use package::Package;
 
@@ -48,8 +48,8 @@ pub struct Stats {
 #[derive(Default)]
 pub struct Report {
     pub file: String,
-    pub errors: Vec<AngineError>,
-    pub warnings: Vec<AngineError>,
+    pub errors: Vec<EngineError>,
+    pub warnings: Vec<EngineError>,
     pub stats: Stats,
 }
 
@@ -58,9 +58,9 @@ impl Report {
         self.errors.is_empty()
     }
 
-    fn entry(&self, info: &'static ErrorInfo, object: &str, measured: String, limit: String) -> AngineError {
+    fn entry(&self, info: &'static ErrorInfo, object: &str, measured: String, limit: String) -> EngineError {
         let subject = if object.is_empty() { self.file.clone() } else { format!("{}: {object}", self.file) };
-        AngineError::new(info, subject, measured, limit)
+        EngineError::new(info, subject, measured, limit)
     }
 
     pub(crate) fn error(
@@ -86,7 +86,7 @@ impl Report {
     }
 
     pub fn to_json(&self) -> serde_json::Value {
-        let list = |l: &[AngineError]| {
+        let list = |l: &[EngineError]| {
             l.iter()
                 .map(|e| {
                     serde_json::json!({"code": e.info.code, "name": e.info.name, "subject": e.subject,
@@ -178,12 +178,12 @@ fn build_with(input: &Path, encode_textures: bool, separate: bool) -> (Option<Pa
     (report.ok().then_some(package), report)
 }
 
-/// `angine check`: all errors and warnings, nothing written, textures not encoded.
+/// `story-engine check`: all errors and warnings, nothing written, textures not encoded.
 pub fn check(input: &Path) -> Report {
     build(input, false).1
 }
 
-/// `angine pack`: writes `output` only when there are no errors.
+/// `story-engine pack`: writes `output` only when there are no errors.
 pub fn pack(input: &Path, output: &Path) -> Report {
     let (package, mut report) = build(input, true);
     if let Some(p) = package {

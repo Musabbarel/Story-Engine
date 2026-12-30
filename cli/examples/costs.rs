@@ -1,12 +1,12 @@
 //! Writes `docs/ai/costs.md` from measurements, about 10 minutes. Run from the repo root:
-//! `cargo run --release -p angine-cli --example costs`
+//! `cargo run --release -p story-engine-cli --example costs`
 
 use std::fmt::Write as _;
 use std::process::Command;
 
-use angine_engine::app::{self, BenchOptions, BenchReport, SceneKind};
-use angine_engine::core::measure::CountingAlloc;
-use angine_engine::render::night::NightFeatures;
+use story_engine::app::{self, BenchOptions, BenchReport, SceneKind};
+use story_engine::core::measure::CountingAlloc;
+use story_engine::render::night::NightFeatures;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -110,7 +110,7 @@ fn cpu_rows(example: &str) -> Vec<Row> {
         eprintln!("{example}");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let done = Command::new(cargo)
-            .args(["run", "--quiet", "--release", "-p", "angine-engine", "--example", example])
+            .args(["run", "--quiet", "--release", "-p", "story-engine", "--example", example])
             .output()
             .expect("cargo runs");
         assert!(done.status.success(), "{example}: {}", String::from_utf8_lossy(&done.stderr));
@@ -154,7 +154,7 @@ fn main() {
     }
 
     let text = format!(
-        "<!-- GENERATED, do not edit by hand: cargo run --release -p angine-cli --example costs -->\n\
+        "<!-- GENERATED, do not edit by hand: cargo run --release -p story-engine-cli --example costs -->\n\
          # Measured costs\n\n\
          - date: {date}\n- device: {device}\n- 1-minute load average: {start} at the start, {end} at the end \
          ({cores} threads)\n- every number is the lowest of {RUNS} runs; nothing here fails a test when it \

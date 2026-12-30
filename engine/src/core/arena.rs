@@ -4,16 +4,16 @@
 //!   rejects any reset while a reference from `alloc` is still alive.
 //! * `ZoneArena`: memory for a level or zone, freed as a whole with `free_all` (also `&mut self`) or drop.
 //! * Types that need `Drop` are rejected at compile time (the arena never runs destructors).
-//! * Exhaustion returns `ArenaFull`; convert it with `AngineError::from` for the fixed error format (E0200).
+//! * Exhaustion returns `ArenaFull`; convert it with `EngineError::from` for the fixed error format (E0200).
 //!
 //! ```compile_fail
-//! use angine_engine::core::arena::FrameArena;
+//! use story_engine::core::arena::FrameArena;
 //! let arena = FrameArena::new(1024);
 //! let _ = arena.alloc(String::new()); // String needs Drop: compile error
 //! ```
 //!
 //! ```compile_fail
-//! use angine_engine::core::arena::FrameArena;
+//! use story_engine::core::arena::FrameArena;
 //! let mut arena = FrameArena::new(1024);
 //! let x = arena.alloc(5u32).unwrap();
 //! arena.reset(); // x is still borrowed: compile error
@@ -26,7 +26,7 @@
 use std::cell::{Cell, UnsafeCell};
 use std::mem::{MaybeUninit, align_of, needs_drop, size_of};
 
-use super::error::{self, AngineError};
+use super::error::{self, EngineError};
 
 /// Allocation did not fit. Cheap to build (no heap), so it is safe on the hot path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,9 +37,9 @@ pub struct ArenaFull {
     pub capacity: usize,
 }
 
-impl From<ArenaFull> for AngineError {
+impl From<ArenaFull> for EngineError {
     fn from(f: ArenaFull) -> Self {
-        AngineError::new(
+        EngineError::new(
             error::ARENA_EXHAUSTED,
             format!("{} bytes (align {})", f.requested, f.align),
             format!("used {} + request {}", f.used, f.requested),
@@ -167,7 +167,7 @@ mod tests {
         let e = a.alloc([0u8; 10]).unwrap_err();
         assert_eq!((e.requested, e.capacity), (10, 16));
         assert_eq!(a.capacity(), 16);
-        let err = AngineError::from(e);
+        let err = EngineError::from(e);
         assert_eq!(err.info.code, "E0200");
         assert!(a.alloc(1u8).is_ok(), "a failed request must not consume space");
     }

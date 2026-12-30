@@ -1,11 +1,11 @@
-//! Rigid body timings. Run: cargo run --release -p angine-engine --example bodies_bench
+//! Rigid body timings. Run: cargo run --release -p story-engine --example bodies_bench
 use std::time::Instant;
 
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{CountingAlloc, mean, percentile, section_begin, section_end};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Bodies, BodiesConfig, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 use glam::{Quat, Vec3};
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{CountingAlloc, mean, percentile, section_begin, section_end};
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

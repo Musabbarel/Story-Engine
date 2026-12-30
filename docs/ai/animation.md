@@ -1,10 +1,10 @@
 # CPU animation
 
-Module: `angine_engine::anim`.
+Module: `story_engine::anim`.
 
 Run the compiled example in `engine/examples/animation.rs` with
 
-    cargo run --release -p angine-engine --example animation
+    cargo run --release -p story-engine --example animation
 
 It builds three clips and measures 12 players with 48 bones each, a moving crossfade,
 a 24-bone layer, marker delivery, render interpolation, palette output and a hand socket.
@@ -12,7 +12,7 @@ It checks allocations with `core::measure`. The first 120 steps warm up the benc
 
 ## Look at a clip
 
-    angine preview FILE.glb --clip walk --out walk.png [--frames N] [--node NAME] [--size WxH] [--json]
+    story-engine preview FILE.glb --clip walk --out walk.png [--frames N] [--node NAME] [--size WxH] [--json]
 
 Writes one PNG with N pictures (default 8, at most 64) spread over the clip, first and last pose included, the time below
 each. One camera for all of them, from the front right, that sees the whole motion. Played by `Player`, drawn by the engine's
@@ -44,7 +44,7 @@ A mesh squashed at a joint that turns too far is not a bad bone. Only the pictur
    `Character::parse(label, text, &clips, &events)`. Pass unique clip names paired with
    references, e.g. `[("stride", &walk), ("reach", &reach)]`. Pass event names
    in stable ID order, e.g. `["foot", "hit_start"]`. Use one skeleton per character.
-   Both return `Err(Vec<AngineError>)`, so `?` into a `Box<dyn Error>` does not compile.
+   Both return `Err(Vec<EngineError>)`, so `?` into a `Box<dyn Error>` does not compile.
 4. Resolve `character.action("walk")`, `rig.socket("hand_r")` and `rig.bone("head")`
    once. Nothing borrows: `Skeleton`, `Clip`, `Action` and `Player` share their
    data by reference count, so a game may own them all in one struct or drop what it no longer names.

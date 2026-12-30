@@ -1,11 +1,11 @@
-# Story system (`angine_engine::story`)
+# Story system (`story_engine::story`)
 
 Flags, triggers, interaction, dialogue, sequences, subtitles, languages, saves and headless
 playthroughs from RON data. Logic only: it draws and plays nothing. It emits `StoryEvent`s.
 
 Full example: `engine/examples/passport/` (data) and `engine/examples/passport.rs`.
 
-    cargo run -p angine-engine --example passport
+    cargo run -p story-engine --example passport
 
 ## Folder
 
@@ -215,7 +215,7 @@ position test fires no volume trigger.
 ## Errors
 
 All load problems come in one `StoryErrors`, with `file: entry` and a suggestion for typos.
-`angine explain E06xx` prints cause and fix.
+`story-engine explain E06xx` prints cause and fix.
 
 | Code | Meaning |
 |---|---|
@@ -242,6 +242,6 @@ the sequence. Names are kept in memory for the life of the process.
 
 ## Cost
 
-Measure with `cargo run --release -p angine-engine --example story_bench`. Idle flag and event
+Measure with `cargo run --release -p story-engine --example story_bench`. Idle flag and event
 triggers cost nothing per step; volumes are tested only when the player moved; only the looked-at
 interactable is evaluated. Steps do not allocate after load.

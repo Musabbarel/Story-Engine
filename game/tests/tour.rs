@@ -1,11 +1,11 @@
 //! Writes the recorded inputs that `test-dunyasi --headless --input` replays, for pictures and
-//! measurements: `cargo test -p angine-game --test tour -- --ignored`. Files go to target/test-dunyasi/.
+//! measurements: `cargo test -p story-engine-game --test tour -- --ignored`. Files go to target/test-dunyasi/.
 
 mod common;
 
-use angine_engine::core::input::{Key, Recorder};
 use common::Driver;
 use glam::{Vec3, vec3};
+use story_engine::core::input::{Key, Recorder};
 
 fn save(d: &Driver, name: &str) {
     let dir = common::root().join("../target/test-dunyasi");

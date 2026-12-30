@@ -1,6 +1,6 @@
 # CPU particles
 
-Run `cargo run --release -p angine-engine --example particles` from the workspace root.
+Run `cargo run --release -p story-engine --example particles` from the workspace root.
 The example measures 4096 snow particles at 20 m/s, checks allocations and writes
 three-frame CPU contact sheets to `target/shots/particles-*.png`. The preview uses
 orthographic projection and procedural sprite masks. Vulkan drawing is separate.
@@ -8,7 +8,7 @@ orthographic projection and procedural sprite masks. Vulkan drawing is separate.
 ## Integration
 
 ```rust
-use angine_engine::particles::{Effect, Particles};
+use story_engine::particles::{Effect, Particles};
 use glam::Vec3;
 
 let smoke = Effect::load("engine/examples/particles/effects/cigarette.ron").unwrap();

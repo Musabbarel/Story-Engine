@@ -1,17 +1,17 @@
 //! Our rigid bodies against Rapier on equal scenes. Run:
-//! cargo run --release -p angine-bench --example rapier
+//! cargo run --release -p story-engine-bench --example rapier
 //!
 //! Both sides: 60 Hz, one thread, same shapes, density, friction, gravity and start poses, sleeping off
 //! while measuring. Solver settings are each engine's defaults. The two engines take turns step by
 //! step, so other load on the machine hits both alike.
 use std::time::Instant;
 
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{mean, percentile};
-use angine_engine::core::pool::{Handle, WhenFull};
-use angine_engine::physics::{Bodies, BodiesConfig, Body, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 use glam::{Quat, Vec3};
 use rapier3d::prelude as rapier;
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{mean, percentile};
+use story_engine::core::pool::{Handle, WhenFull};
+use story_engine::physics::{Bodies, BodiesConfig, Body, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 
 const HULL: [[f32; 3]; 10] = [
     [0.3, 0.0, 0.0],
@@ -92,7 +92,7 @@ fn ground() -> Vec<[Vec3; 3]> {
 struct Ours {
     world: StaticWorld,
     bodies: Bodies,
-    impacts: EventQueue<angine_engine::physics::Impact>,
+    impacts: EventQueue<story_engine::physics::Impact>,
     all: Vec<Handle<Body>>,
 }
 

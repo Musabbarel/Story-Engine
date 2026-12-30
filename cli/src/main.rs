@@ -1,4 +1,4 @@
-//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `preview`, `check`, `new`, `explain`, `help`.
+//! `story-engine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `preview`, `check`, `new`, `explain`, `help`.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -10,11 +10,11 @@ mod doc;
 mod new;
 mod preview;
 
-use angine_engine::app::{self, BenchOptions, RunOptions, SceneKind};
-use angine_engine::core::error::{self, AngineError};
-use angine_engine::core::measure::CountingAlloc;
-use angine_engine::render::CustomShader;
-use angine_engine::render::night::NightFeatures;
+use story_engine::app::{self, BenchOptions, RunOptions, SceneKind};
+use story_engine::core::error::{self, EngineError};
+use story_engine::core::measure::CountingAlloc;
+use story_engine::render::CustomShader;
+use story_engine::render::night::NightFeatures;
 
 // This binary measures allocations, so it installs the counting allocator.
 #[global_allocator]
@@ -28,20 +28,20 @@ const MAX_DRAWS: u32 = 65_536;
 const COMMANDS: &str = "run, bench, shader, pack, preview, check, new, explain, help";
 
 const HELP: &str = "\
-angine - engine command for agents
+story-engine - engine command for agents
 
 USAGE
-  angine run [--scene sample|stress|night [--features LIST]]
+  story-engine run [--scene sample|stress|night [--features LIST]]
       Show a built-in scene in a window with a moving camera until it is closed or
       Escape is pressed. Space stops the camera; in night, number and letter
       keys switch features. Prints the key list.
-  angine run --headless --frames N [--screenshot out.png [--at FRAME]] [--json]
+  story-engine run --headless --frames N [--screenshot out.png [--at FRAME]] [--json]
              [--size WxH] [--scene sample|stress|night [--features LIST]]
       Render N frames without a window, with a fixed camera, and print the state as
       JSON (with or without --json). --screenshot writes frame FRAME (1 to N,
       default N) as PNG, 1280x720 unless --size says otherwise. LIST: all (default), none, or names such as
       fog,sky,lights; a wrong name prints them all.
-  angine bench --frames N [--warmup W] [--headless] [--json]
+  story-engine bench --frames N [--warmup W] [--headless] [--json]
                [--size WxH] [--scene empty|stress|night]
       Open a window (--headless: none), skip W warm-up frames (default 60), measure
       N frames at 60 FPS, print frame/CPU/GPU times, draw counts and allocations.
@@ -49,28 +49,28 @@ USAGE
       calls (default 500). night [--features LIST]: a lit street, LIST as for run.
       --headless --save-baseline FILE: run 5 times and store the result. --headless
       --baseline FILE: run 5 times, compare, exit 1 if worse (docs/ai/bench.md).
-  angine shader FILE.glsl --out FILE.spv
+  story-engine shader FILE.glsl --out FILE.spv
       Compile a material shader (docs/ai/materials.md). Load the result with
       CustomShader::load. Needs glslc.
-  angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+  story-engine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
       Build a package and report triangles, textures, size, time and warnings. On any
       error nothing is written. --bake adds static lighting and reuses OUT.pak's cache.
-  angine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N]
+  story-engine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N]
                  [--size WxH] [--json]
       Look at a model without a scene: one PNG with the model from 4 sides, or with
       --clip N frames of an animation (default 8). Prints size, triangles, names,
       clips and checks of the clip as JSON (docs/ai/assets.md, docs/ai/animation.md).
-  angine check PATH... [--json]
+  story-engine check PATH... [--json]
       Check .glb/.gltf files and game data (story, items, npcs, effects, characters,
       input, budgets.ron) in files or folders. Layout: docs/ai/assets.md.
-  angine new system NAME DIR
+  story-engine new system NAME DIR
       Write DIR/NAME.rs, a working gameplay system with its test, and print the
       lines that register it.
-  angine explain <code> [--json]
+  story-engine explain <code> [--json]
       Print cause and fix for an error code such as E0101.
-  angine explain --markdown
+  story-engine explain --markdown
       Print all codes as Markdown (docs/ai/errors.md).
-  angine help
+  story-engine help
       Print this text.
 
 Failures print the fixed error format on stderr and exit with code 1.
@@ -97,19 +97,19 @@ fn arg_err(
     subject: &str,
     measured: impl Into<String>,
     limit: impl Into<String>,
-) -> AngineError {
-    AngineError::new(info, subject, measured, limit)
+) -> EngineError {
+    EngineError::new(info, subject, measured, limit)
 }
 
-fn value<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, what: &str) -> Result<&'a str, AngineError> {
+fn value<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, what: &str) -> Result<&'a str, EngineError> {
     it.next().map(String::as_str).ok_or_else(|| arg_err(error::MISSING_VALUE, flag, "no value", what))
 }
 
-fn required_frames(frames: Option<u32>) -> Result<u32, AngineError> {
+fn required_frames(frames: Option<u32>) -> Result<u32, EngineError> {
     frames.ok_or_else(|| arg_err(error::MISSING_VALUE, "--frames", "absent", "required, whole number >= 1"))
 }
 
-fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Result<u32, AngineError> {
+fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Result<u32, EngineError> {
     let v = value(flag, it, "a whole number")?;
     match v.parse::<u32>() {
         Ok(n) if n >= min => Ok(n),
@@ -118,7 +118,7 @@ fn parse_num(flag: &str, it: &mut std::slice::Iter<'_, String>, min: u32) -> Res
 }
 
 /// `1920x1080`
-fn parse_size(flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(u32, u32), AngineError> {
+fn parse_size(flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(u32, u32), EngineError> {
     let v = value(flag, it, "WIDTHxHEIGHT")?;
     let sides = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     sides
@@ -126,7 +126,7 @@ fn parse_size(flag: &str, it: &mut std::slice::Iter<'_, String>) -> Result<(u32,
         .ok_or_else(|| arg_err(error::BAD_VALUE, flag, format!("`{v}`"), "WIDTHxHEIGHT, at most 8192x4320"))
 }
 
-fn one_of<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, options: &[&str]) -> Result<&'a str, AngineError> {
+fn one_of<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, options: &[&str]) -> Result<&'a str, EngineError> {
     let v = value(flag, it, &options.join(" or "))?;
     if options.contains(&v) {
         Ok(v)
@@ -135,14 +135,14 @@ fn one_of<'a>(flag: &str, it: &mut std::slice::Iter<'a, String>, options: &[&str
     }
 }
 
-fn check_features(features: Option<NightFeatures>, scene: &str) -> Result<(), AngineError> {
+fn check_features(features: Option<NightFeatures>, scene: &str) -> Result<(), EngineError> {
     if features.is_some() && scene != "night" {
         return Err(arg_err(error::MISSING_VALUE, "--scene", scene, "--scene night with --features"));
     }
     Ok(())
 }
 
-fn parse(args: &[String]) -> Result<Command, AngineError> {
+fn parse(args: &[String]) -> Result<Command, EngineError> {
     let mut it = args.iter();
     let Some(cmd) = it.next() else {
         return Ok(Command::Help);
@@ -300,7 +300,7 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
     }
 }
 
-fn run(args: &[String], out: &mut impl Write) -> Result<(), AngineError> {
+fn run(args: &[String], out: &mut impl Write) -> Result<(), EngineError> {
     let mut say = |s: &str| {
         // Output goes to a pipe the agent reads; a closed pipe is not our error.
         let _ = writeln!(out, "{s}");
@@ -364,7 +364,7 @@ mod tests {
         s.iter().map(|x| x.to_string()).collect()
     }
 
-    fn code(r: Result<Command, AngineError>) -> &'static str {
+    fn code(r: Result<Command, EngineError>) -> &'static str {
         r.unwrap_err().info.code
     }
 

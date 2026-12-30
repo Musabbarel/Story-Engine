@@ -1,20 +1,20 @@
 //! An animated character, a held item, UI, bloom and a color table in one picture.
-//! Run: `cargo run -p angine-engine --example layers`. Writes target/shots/example_layers.png.
+//! Run: `cargo run -p story-engine --example layers`. Writes target/shots/example_layers.png.
 
-use angine_engine::anim::{Palette, Player, Update};
-use angine_engine::core::error::AngineError;
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::Scopes;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::render::models::{hand, person, person_actions, person_texel};
-use angine_engine::render::scene::build_box_mesh;
-use angine_engine::render::*;
-use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
 use glam::{Mat4, Quat, Vec2, Vec3};
+use story_engine::anim::{Palette, Player, Update};
+use story_engine::core::error::EngineError;
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::Scopes;
+use story_engine::core::pool::WhenFull;
+use story_engine::render::models::{hand, person, person_actions, person_texel};
+use story_engine::render::scene::build_box_mesh;
+use story_engine::render::*;
+use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 
 const SIZE: (u32, u32) = (1280, 720);
 
-fn main() -> Result<(), AngineError> {
+fn main() -> Result<(), EngineError> {
     let mut r = Renderer::headless(SIZE, &RenderConfig::default())?;
 
     // Load once. The coarse level is drawn when the person is small on screen.

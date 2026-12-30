@@ -6,7 +6,7 @@ use std::path::Path;
 
 use ash::{Device, vk};
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, EngineError, VkCtx};
 use crate::render::RenderConfig;
 use crate::render::context::VkContext;
 use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, F_BLEND, FORWARD_VARIANTS};
@@ -125,7 +125,7 @@ impl Pipelines {
         texture_slots: u32,
         formats: &Formats,
         config: &RenderConfig,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let cache_path = config.pipeline_cache.as_deref();
         let old = cache_path.and_then(|p| read_cache(p, &ctx.phys_props)).unwrap_or_default();
@@ -323,14 +323,14 @@ impl Pipelines {
     }
 
     /// The only place that creates pipelines. Refuses once loading is done.
-    pub fn create(&mut self, device: &Device, d: &PipelineDesc<'_>) -> Result<vk::Pipeline, AngineError> {
+    pub fn create(&mut self, device: &Device, d: &PipelineDesc<'_>) -> Result<vk::Pipeline, EngineError> {
         if self.locked {
             self.late_attempts += 1;
-            return Err(AngineError::new(error::PIPELINE_AFTER_LOAD, d.name, "created after load", "created at load"));
+            return Err(EngineError::new(error::PIPELINE_AFTER_LOAD, d.name, "created after load", "created at load"));
         }
         let module = |spv: &[u8]| {
             let words = ash::util::read_spv(&mut Cursor::new(spv))
-                .map_err(|e| AngineError::new(error::SHADER_FILE_INVALID, d.name, e.to_string(), "SPIR-V"))?;
+                .map_err(|e| EngineError::new(error::SHADER_FILE_INVALID, d.name, e.to_string(), "SPIR-V"))?;
             // SAFETY: valid device; `words` is SPIR-V compiled by glslc.
             unsafe { device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None) }
                 .ctx("vkCreateShaderModule")
@@ -445,7 +445,7 @@ impl Pipelines {
             }
             r
         };
-        built.map(|p| p[0]).map_err(|(_, r)| AngineError::vulkan(&format!("vkCreateGraphicsPipelines {}", d.name), r))
+        built.map(|p| p[0]).map_err(|(_, r)| EngineError::vulkan(&format!("vkCreateGraphicsPipelines {}", d.name), r))
     }
 
     /// The device must be idle.
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn pipelines_cannot_be_created_after_loading_and_a_bad_cache_file_is_replaced() {
-        let path = std::env::temp_dir().join(format!("angine_late_{}.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("story_engine_late_{}.bin", std::process::id()));
         fs::write(&path, b"garbage").unwrap();
         let config = crate::render::RenderConfig { pipeline_cache: Some(path.clone()), ..Default::default() };
         let mut r = crate::render::Renderer::headless((64, 64), &config).unwrap();
@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_and_leaves_no_temporary() {
-        let dir = std::env::temp_dir().join(format!("angine_cache_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story_engine_cache_{}", std::process::id()));
         let path = dir.join("p.bin");
         write_atomic(&path, b"first").unwrap();
         write_atomic(&path, b"second").unwrap();

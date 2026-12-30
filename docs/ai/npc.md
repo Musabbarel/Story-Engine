@@ -1,12 +1,12 @@
-# Non-player characters (`angine_engine::npc`)
+# Non-player characters (`story_engine::npc`)
 
 Border guards, passers-by, a few enemies: data files plus a small state machine. At most 16 NPCs,
 128 points and 256 stops per route (the stop index is a `u8`; more is `E1054`). Each NPC is a physics `Character` with a kinematic body in `Bodies`; this module says what to
 show and draws nothing.
 Metres, seconds, radians, Y up. Heading (`yaw`, `face`) 0 looks along -Z, positive turns left.
 
-    cargo run --release -p angine-engine --example npc         # data in engine/examples/npcs/, plot in target/shots/
-    cargo run --release -p angine-engine --example npc_bench   # step time
+    cargo run --release -p story-engine --example npc         # data in engine/examples/npcs/, plot in target/shots/
+    cargo run --release -p story-engine --example npc_bench   # step time
 
 ## Folder
 
@@ -20,7 +20,7 @@ There is no navigation mesh: NPCs walk along links, found with A*.
 
 A point without `at` stands at the level spawn of its name: `(name: "route_01")`. Load such a
 folder with `NpcSet::load_dir_with(dir, &names, &spawns)` (or `parse_with`), `spawns` being
-`(name, position)` pairs; an unknown name is E1052. `angine check` matches them against the spawns of
+`(name, position)` pairs; an unknown name is E1052. `story-engine check` matches them against the spawns of
 the `.glb` files among its paths.
 
 Every other `*.ron` is one NPC; the file name is its name (and the story actor id).
@@ -60,7 +60,7 @@ Ranges: `walk_speed` 0.1..=10, `run_speed` walk speed..=12, clip speeds 0.1..=12
 
 ```rust
 NpcSet::parse(points: &str, files: &[(&str, &str)] /* (npc name, text) */, names: &Names)
-    -> Result<NpcSet, Vec<AngineError>>
+    -> Result<NpcSet, Vec<EngineError>>
 enum Target { Player, Npc(u8) }
 enum State { Idle, Route, GoTo(u8), Talk(Target), React { action: u16, left: u32 /* steps */ },
              Follow(Target), Flee(Target), Attack(Target), Disabled }

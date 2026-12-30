@@ -2,7 +2,7 @@
 
 use ash::{khr, vk};
 
-use crate::core::error::{AngineError, VkCtx};
+use crate::core::error::{EngineError, VkCtx};
 use crate::render::context::VkContext;
 use crate::render::pass::color_range;
 
@@ -20,7 +20,7 @@ pub(crate) struct WindowSwapchain {
 }
 
 impl WindowSwapchain {
-    pub fn new(ctx: &VkContext, initial_size: (u32, u32)) -> Result<Self, AngineError> {
+    pub fn new(ctx: &VkContext, initial_size: (u32, u32)) -> Result<Self, EngineError> {
         let (surface_fn, surface) = ctx.surface.as_ref().expect("windowed context has surface");
         let fmt = choose_surface_format(ctx, surface_fn, *surface)?;
         let loader = khr::swapchain::Device::new(&ctx.instance, &ctx.device);
@@ -40,7 +40,7 @@ impl WindowSwapchain {
     }
 
     /// Builds or rebuilds the swapchain. Returns `Ok(false)` when the surface has zero size.
-    pub fn recreate(&mut self, ctx: &VkContext, size: (u32, u32)) -> Result<bool, AngineError> {
+    pub fn recreate(&mut self, ctx: &VkContext, size: (u32, u32)) -> Result<bool, EngineError> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(false);
         }
@@ -142,7 +142,7 @@ fn choose_surface_format(
     ctx: &VkContext,
     surface_fn: &khr::surface::Instance,
     surface: vk::SurfaceKHR,
-) -> Result<vk::SurfaceFormatKHR, AngineError> {
+) -> Result<vk::SurfaceFormatKHR, EngineError> {
     // SAFETY: `ctx.phys` and `surface` are valid handles.
     let formats = unsafe { surface_fn.get_physical_device_surface_formats(ctx.phys, surface) }
         .ctx("vkGetPhysicalDeviceSurfaceFormatsKHR")?;
@@ -153,5 +153,5 @@ fn choose_surface_format(
             matches!(f.format, vk::Format::B8G8R8A8_UNORM | vk::Format::R8G8B8A8_UNORM)
                 && f.color_space == vk::ColorSpaceKHR::SRGB_NONLINEAR
         })
-        .ok_or_else(|| AngineError::vulkan("vkGetPhysicalDeviceSurfaceFormatsKHR", "no 8-bit UNORM sRGB format"))
+        .ok_or_else(|| EngineError::vulkan("vkGetPhysicalDeviceSurfaceFormatsKHR", "no 8-bit UNORM sRGB format"))
 }

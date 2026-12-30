@@ -1,11 +1,11 @@
 # AGENTS.md
 
-Angine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
+Story Engine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
 instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
 probe sampling, fog, sky, custom shaders), F2d (UI, skinned characters, held items, level streaming, bloom, color table,
-detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in angine-pack. The game loop is not built yet.
+detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in story-engine-pack. The game loop is not built yet.
 
 ## Setup and build
 
@@ -13,7 +13,7 @@ Rust is installed per user via rustup (stable, minimal + clippy + rustfmt). If `
 
     export PATH="$HOME/.cargo/bin:$PATH"
 
-    cargo build --release      # binary: target/release/angine
+    cargo build --release      # binary: target/release/story-engine
     cargo test
     cargo clippy --all-targets -- -D warnings
     cargo fmt --check
@@ -23,21 +23,21 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
 
 ## Commands that exist now
 
-    angine run [--scene sample|stress|night [--features LIST]]
-    angine run --headless --frames N [--size WxH] [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
-    angine bench --frames N [--warmup W] [--headless] [--size WxH] [--scene empty|stress|night] [--json]
-    angine shader FILE.glsl --out FILE.spv
-    angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
-    angine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N] [--size WxH] [--json]
-    angine check PATH... [--json]
-    angine explain <code> [--json]
-    angine explain --markdown > docs/ai/errors.md     # after adding an error code; a test checks it
-    angine bench --headless --frames N [--scene ...] --save-baseline FILE | --baseline FILE   # docs/ai/bench.md
-    angine new system NAME DIR                        # DIR/NAME.rs: working system with spec and test
-    cargo run --release -p angine-cli --example costs # writes docs/ai/costs.md, about 10 min or more
-    angine help
+    story-engine run [--scene sample|stress|night [--features LIST]]
+    story-engine run --headless --frames N [--size WxH] [--screenshot out.png [--at FRAME]] [--scene sample|stress|night [--features LIST]]
+    story-engine bench --frames N [--warmup W] [--headless] [--size WxH] [--scene empty|stress|night] [--json]
+    story-engine shader FILE.glsl --out FILE.spv
+    story-engine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+    story-engine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N] [--size WxH] [--json]
+    story-engine check PATH... [--json]
+    story-engine explain <code> [--json]
+    story-engine explain --markdown > docs/ai/errors.md     # after adding an error code; a test checks it
+    story-engine bench --headless --frames N [--scene ...] --save-baseline FILE | --baseline FILE   # docs/ai/bench.md
+    story-engine new system NAME DIR                        # DIR/NAME.rs: working system with spec and test
+    cargo run --release -p story-engine-cli --example costs # writes docs/ai/costs.md, about 10 min or more
+    story-engine help
 
-    cargo run --release -p angine-game                    # binary: test-dunyasi, the playable test world (window)
+    cargo run --release -p story-engine-game                    # binary: test-dunyasi, the playable test world (window)
     test-dunyasi [--record FILE]
     test-dunyasi --headless --frames N [--input FILE] [--size WxH] [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]
 
@@ -45,7 +45,7 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
   "Devam" goes on. It packs `game/assets` into `target/test-dunyasi/` and bakes the sky light on first start.
 - `--headless` replays recorded input, one 60 Hz step per frame, and prints a JSON report (same input, same
   report). `--bench` paces to 60 FPS and adds load, frame, CPU and GPU times. Recorded inputs for pictures and
-  a 68 s walk: `cargo test --release -p angine-game --test tour -- --ignored`.
+  a 68 s walk: `cargo test --release -p story-engine-game --test tour -- --ignored`.
 - `run` shows a scene in a window with a moving camera until it is closed or Escape is pressed. For people.
 - `run --headless` renders a built-in scene (default: sample) without a window or display server, writes frame FRAME
   (default: the last) as PNG and prints the state as JSON. This is how you look at your work.
@@ -76,7 +76,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics|drive|fps)
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p story-engine --example pools|core|input|systems|render|lighting|physics|drive|fps)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
@@ -87,7 +87,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/save/             save slots, player settings       docs/ai/saves.md
     engine/src/fps/             first-person kit: walk, hands, HUD, menu, runner  docs/ai/fps.md
     engine/src/app.rs           what `bench` and `run` do, winit loop, `run_program` for a game's own loop
-    cli/src/main.rs             `angine` binary, argument parsing
+    cli/src/main.rs             `story-engine` binary, argument parsing
     pack/                       glTF -> package library             docs/ai/assets.md
     bench/                      comparison with Rapier (`--example rapier`)
     game/                       playable test world: simulation (`Game`), drawing and window (`test-dunyasi`), data in game/data
@@ -98,10 +98,10 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     E0142 texture_too_large  assets/car.png
       ölçülen: 2048x2048   sınır: 256x256
       düzelt: ...
-      bilgi: angine explain E0142
+      bilgi: story-engine explain E0142
 
 The four labels (`ölçülen`, `sınır`, `düzelt`, `bilgi`) are fixed, Turkish on purpose. Run
-`angine explain <code>` for the cause. Add new errors to the catalog in `engine/src/core/error.rs`
+`story-engine explain <code>` for the cause. Add new errors to the catalog in `engine/src/core/error.rs`
 with a unique code; never print an ad-hoc error.
 
 ## Measurement notes
@@ -111,7 +111,7 @@ with a unique code; never print an ad-hoc error.
   finished frame in flight, scaled by timestampPeriod and masked by timestampValidBits.
 - The allocation counter counts Rust heap allocations on the main thread, from after winit event
   dispatch until present returns. It does not see allocations made by C code (driver, layers).
-- Only binaries that measure install `CountingAlloc` as `#[global_allocator]` (currently `angine`).
+- Only binaries that measure install `CountingAlloc` as `#[global_allocator]` (currently `story-engine`).
 - Dev builds enable VK_LAYER_KHRONOS_validation when installed and print a note when it is not
   (Arch/CachyOS package: vulkan-validation-layers). The report shows `validation` and `build`.
   Take performance numbers from `--release` only.
@@ -122,7 +122,7 @@ Dev (debug) binary, with the layer unpacked under `.tools/vvl`:
 
     VK_ADD_LAYER_PATH=$PWD/.tools/vvl/usr/share/vulkan/explicit_layer.d \
     LD_LIBRARY_PATH=$PWD/.tools/vvl/usr/lib \
-    cargo run -p angine-cli -- bench --frames 120
+    cargo run -p story-engine-cli -- bench --frames 120
 
 The report shows `"validation": "enabled"` when the layer loaded; messages go to stderr and are counted in
 `validation_messages`, which must be 0. The same variables work for `cargo test`.
@@ -135,13 +135,13 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
 - `docs/ai/materials.md`: material options, custom material shaders.
 - `docs/ai/render.md`: loading meshes, textures, materials, whole levels; drawing, characters, held items, UI, particles,
-  bloom, detail levels; headless screenshots; changing the renderer. Run `--example render`, `--example layers`, and `--example glass` in angine-pack.
+  bloom, detail levels; headless screenshots; changing the renderer. Run `--example render`, `--example layers`, and `--example glass` in story-engine-pack.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
 - `docs/ai/core.md`: frame/zone arenas, fixed step.
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
-- `docs/ai/fps.md`: first-person kit (`angine_engine::fps`): what a new game gets and writes; example `--example fps`.
+- `docs/ai/fps.md`: first-person kit (`story_engine::fps`): what a new game gets and writes; example `--example fps`.
 - `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. Run `--example bodies_save` for checkpoints.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
@@ -152,13 +152,13 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/particles.md`: CPU particles, effect files, GPU instance format. Run `--example particles`.
-- `docs/ai/assets.md`: glTF extras, budgets, package format; `angine pack`, `angine check` and its folder layout.
-- `docs/ai/fracture.md`: offline cutting (`--example fracture` in angine-pack), runtime breaking, debris, saves (`--example break`).
-- `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in angine-pack.
+- `docs/ai/assets.md`: glTF extras, budgets, package format; `story-engine pack`, `story-engine check` and its folder layout.
+- `docs/ai/fracture.md`: offline cutting (`--example fracture` in story-engine-pack), runtime breaking, debris, saves (`--example break`).
+- `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in story-engine-pack.
 
 ## Rules
 
-1. Measure before optimizing. Run `angine bench` before and after a change and compare.
+1. Measure before optimizing. Run `story-engine bench` before and after a change and compare.
 2. No heap allocation inside a frame. `allocs.per_frame_max` must stay 0.
 3. No performance claim without a number from a command you ran. Do not weaken a measurement
    or threshold to make it pass; report the real figure.

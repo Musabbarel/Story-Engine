@@ -5,19 +5,19 @@ use crate::{
     drive::{Away, AwaySave, Place},
     world::{CRATES, TARGET_STEPS, Toss, World},
 };
-use angine_engine::{
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use story_engine::{
     anim::{AnimEvent, PlayerSave},
     combat::{BallisticsSave, ExplosivesSave, MeleeSave, WeaponSave},
-    core::{error::AngineError, pool::Handle},
+    core::{error::EngineError, pool::Handle},
     fracture::FracturesSave,
     npc::NpcsBodiesSave,
     physics::{BodiesSave, Body, CharacterSave},
     save::SaveStore,
     story::{InteractionSave, SaveState},
 };
-use glam::Vec3;
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 const SLOT: &str = "auto";
 /// The slot of a place away from the yard.
 fn slot_of(place: Place) -> &'static str {
@@ -199,7 +199,7 @@ impl Saves {
         let Some(store) = &self.store else { return false };
         store.checkpoint(SLOT, "checkpoint_01", w.steps / 60, &w.story, SaveData::capture(w)).is_ok()
     }
-    pub fn checkpoint_away(&self, a: &Away, story: &angine_engine::story::Story) -> bool {
+    pub fn checkpoint_away(&self, a: &Away, story: &story_engine::story::Story) -> bool {
         let Some(store) = &self.away else { return false };
         let slot = slot_of(a.place);
         store.checkpoint(slot, slot, a.steps / 60, story, a.save()).is_ok()
@@ -210,7 +210,7 @@ impl Saves {
     }
 }
 impl Game {
-    pub fn set_save_dir(&mut self, dir: impl Into<PathBuf>) -> Result<(), AngineError> {
+    pub fn set_save_dir(&mut self, dir: impl Into<PathBuf>) -> Result<(), EngineError> {
         let dir = dir.into();
         self.saves.store = Some(SaveStore::open_in(dir.clone(), env!("CARGO_PKG_VERSION"))?);
         self.saves.away = Some(SaveStore::open_in(dir, env!("CARGO_PKG_VERSION"))?);
@@ -256,8 +256,8 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use angine_engine::core::input::StepInput;
     use std::path::Path;
+    use story_engine::core::input::StepInput;
 
     #[test]
     fn a_throw_a_lit_fuse_and_blasted_barrels_resume() {

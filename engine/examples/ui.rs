@@ -1,9 +1,9 @@
-//! Run from the workspace root with cargo run --release -p angine-engine --example ui
-use angine_engine::{
+//! Run from the workspace root with cargo run --release -p story-engine --example ui
+use std::time::Instant;
+use story_engine::{
     core::{input::ActionMap, measure},
     ui::*,
 };
-use std::time::Instant;
 
 #[global_allocator]
 static ALLOC: measure::CountingAlloc = measure::CountingAlloc;

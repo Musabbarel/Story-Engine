@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::load::{Space, StoryErrors};
 use super::run::{Input, Story, StoryEvent};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 
 #[derive(Debug, Deserialize)]
 pub enum Command {
@@ -186,7 +186,7 @@ impl Player<'_> {
 /// Runs `script` (a RON list of `Command`) on the story. The same script gives the same text.
 pub fn play(story: &mut Story, script: &str) -> Result<String, StoryErrors> {
     let fail = |at: String, measured: String, limit: String| {
-        StoryErrors(vec![AngineError::new(error::STORY_SCRIPT, at, measured, limit)])
+        StoryErrors(vec![EngineError::new(error::STORY_SCRIPT, at, measured, limit)])
     };
     let commands: Vec<Command> = ron::from_str(script)
         .map_err(|e| fail(format!("script:{}", e.span), e.code.to_string(), "a list of commands".into()))?;

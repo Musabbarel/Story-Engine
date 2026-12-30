@@ -2,28 +2,28 @@
 
 use std::sync::Arc;
 
-use angine_engine::anim::{AnimEvent, Palette, Player};
-use angine_engine::combat::{Ballistics, Damage, Death, Explosives, Melee, Weapon};
-use angine_engine::core::error::AngineError;
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::input::StepInput;
-use angine_engine::core::pool::{Handle, WhenFull};
-use angine_engine::fps::level::{self, fail, node_bounds, node_hull, node_pose, prop, spawn};
-use angine_engine::fps::{Booms, Cues, Walker, hands, hud, people};
-use angine_engine::fracture::Fractures;
-use angine_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
-use angine_engine::particles::Particles;
-use angine_engine::physics::{
+use glam::{Mat4, Quat, Vec3};
+use story_engine::anim::{AnimEvent, Palette, Player};
+use story_engine::combat::{Ballistics, Damage, Death, Explosives, Melee, Weapon};
+use story_engine::core::error::EngineError;
+use story_engine::core::event::EventQueue;
+use story_engine::core::input::StepInput;
+use story_engine::core::pool::{Handle, WhenFull};
+use story_engine::fps::level::{self, fail, node_bounds, node_hull, node_pose, prop, spawn};
+use story_engine::fps::{Booms, Cues, Walker, hands, hud, people};
+use story_engine::fracture::Fractures;
+use story_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
+use story_engine::particles::Particles;
+use story_engine::physics::{
     Bodies, BodiesConfig, BodyDesc, Impact, Joint, Layers, Pose, Shape, StaticWorld, SurfaceId,
 };
-use angine_engine::story::{Space, Story, StoryEvent};
-use angine_engine::ui::Choice;
-use glam::{Mat4, Quat, Vec3};
+use story_engine::story::{Space, Story, StoryEvent};
+use story_engine::ui::Choice;
 
 use crate::content::{Content, ITEMS};
 
-pub use angine_engine::fps::level::Prop;
-pub use angine_engine::fps::{Boom, Person as NpcActor, Toss};
+pub use story_engine::fps::level::Prop;
+pub use story_engine::fps::{Boom, Person as NpcActor, Toss};
 
 pub const WALK_SPEED: f32 = 3.3;
 pub const RUN_SPEED: f32 = 5.5;
@@ -127,8 +127,8 @@ pub const INTERACTABLES: [&str; 9] =
     ["door", "pistol", "sword", "cup", "crate", "carried", "guard", "grenade", "barrel"];
 
 impl World {
-    pub fn new(content: Arc<Content>) -> Result<World, Vec<AngineError>> {
-        let one = |e: AngineError| vec![e];
+    pub fn new(content: Arc<Content>) -> Result<World, Vec<EngineError>> {
+        let one = |e: EngineError| vec![e];
         let level = &content.level;
         let mut bodies = Bodies::new(BodiesConfig { bodies: 256, contacts: 2048, ..BodiesConfig::default() });
         let statics = level::statics(level, BARRIER).map_err(one)?;
@@ -137,7 +137,7 @@ impl World {
         let feet = at("player").map_err(one)?;
         let walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies).map_err(one)?;
 
-        bodies.set_material(GRENADE_SURFACE, angine_engine::physics::Material { friction: 0.7, bounce: 0.45 });
+        bodies.set_material(GRENADE_SURFACE, story_engine::physics::Material { friction: 0.7, bounce: 0.45 });
         let mut crates = Vec::new();
         for i in 1..=CRATES {
             crates.push(prop(level, &mut bodies, &format!("crate_{i:02}"), 100.0).map_err(one)?);
@@ -209,7 +209,7 @@ impl World {
 
         let item = |n: &str| content.items.get(n).expect("checked by Content::load");
         let weapons = ITEMS.iter().enumerate().map(|(i, n)| Weapon::new(item(n), 17 + i as u64)).collect();
-        let angine_engine::combat::ActionDef::Melee(blade) = item("sword").action else {
+        let story_engine::combat::ActionDef::Melee(blade) = item("sword").action else {
             return Err(vec![fail("items/sword.ron", "not Melee", "use: Melee(..)")]);
         };
         let mut melee = Melee::new(blade).map_err(one)?;

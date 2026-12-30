@@ -1,13 +1,13 @@
 //! Packing and load time for a synthetic town: 100k triangles, 50 textures of 256x256.
-//! Run: `cargo run --release -p angine-pack --example town`
+//! Run: `cargo run --release -p story-engine-pack --example town`
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::time::Instant;
 
-use angine_pack::{Package, pack};
 use serde_json::json;
+use story_engine_pack::{Package, pack};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut g = common::Glb::default();
@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         g.node(json!({"name": format!("house{i}"), "mesh": mesh, "translation": [i * 2, 0, 0],
             "extras": {"kind": "building", "light_static": i % 2 == 0, "zone": format!("z{}", i / 10)}}));
     }
-    let dir = std::env::temp_dir().join(format!("angine-town-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-town-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let (input, output) = (dir.join("town.glb"), dir.join("town.pak"));
     std::fs::write(&input, g.bytes())?;

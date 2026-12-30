@@ -1,4 +1,4 @@
-<!-- GENERATED, do not edit by hand: cargo run --release -p angine-cli --example costs -->
+<!-- GENERATED, do not edit by hand: cargo run --release -p story-engine-cli --example costs -->
 # Measured costs
 
 - date: 2026-12-30 03:24

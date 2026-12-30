@@ -1,14 +1,14 @@
 //! UI, skinned characters, held items, bloom, color table, detail levels and particles, checked on headless
 //! pictures. Needs a Vulkan 1.3 GPU.
 
-use angine_engine::anim::{Palette, Player, SkinMatrix, Update};
-use angine_engine::core::measure::Scopes;
-use angine_engine::core::{event::EventQueue, pool::WhenFull};
-use angine_engine::particles::{Batches, Instance};
-use angine_engine::render::models::{Model, person, person_actions};
-use angine_engine::render::*;
-use angine_engine::ui::{self, Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
 use glam::{Mat4, UVec3, Vec2, Vec3};
+use story_engine::anim::{Palette, Player, SkinMatrix, Update};
+use story_engine::core::measure::Scopes;
+use story_engine::core::{event::EventQueue, pool::WhenFull};
+use story_engine::particles::{Batches, Instance};
+use story_engine::render::models::{Model, person, person_actions};
+use story_engine::render::*;
+use story_engine::ui::{self, Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
 
 const SIZE: (u32, u32) = (1280, 720);
 

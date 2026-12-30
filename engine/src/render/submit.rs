@@ -7,7 +7,7 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use serde::Serialize;
 
 use crate::anim::{MAX_BONES, Palette, SkinMatrix};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, MemoryKind};
 use crate::render::light::{Environment, Probe, Reach, ShadowView, pick_lights};
@@ -214,16 +214,16 @@ impl DrawList {
     }
 
     /// E0404 when the list is full; it never grows.
-    pub fn push(&mut self, item: DrawItem) -> Result<(), AngineError> {
+    pub fn push(&mut self, item: DrawItem) -> Result<(), EngineError> {
         push_within(&mut self.items, item, self.capacity)
     }
 
     /// Takes the bones of one character. Give the result to all items that belong to it. E0404 after
     /// `MAX_POSES`.
-    pub fn push_pose(&mut self, palette: &Palette) -> Result<PoseId, AngineError> {
+    pub fn push_pose(&mut self, palette: &Palette) -> Result<PoseId, EngineError> {
         if self.pose_count == MAX_POSES {
             let n = MAX_POSES.to_string();
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "poses", format!("{n} + 1"), n));
+            return Err(EngineError::new(error::RESOURCE_POOL_FULL, "poses", format!("{n} + 1"), n));
         }
         let id = self.pose_count;
         self.poses[id] = (self.bones.len() as u16, palette.rows().len() as u16);
@@ -239,15 +239,15 @@ impl DrawList {
     }
 
     /// E0404 when the list is full; it never grows.
-    pub fn push_blob(&mut self, blob: BlobShadow) -> Result<(), AngineError> {
+    pub fn push_blob(&mut self, blob: BlobShadow) -> Result<(), EngineError> {
         push_within(&mut self.blobs, blob, self.capacity)
     }
 }
 
-fn push_within<T>(list: &mut Vec<T>, value: T, capacity: usize) -> Result<(), AngineError> {
+fn push_within<T>(list: &mut Vec<T>, value: T, capacity: usize) -> Result<(), EngineError> {
     if list.len() == capacity {
         let n = capacity.to_string();
-        return Err(AngineError::new(error::RESOURCE_POOL_FULL, "draw list", format!("{n} + 1"), n));
+        return Err(EngineError::new(error::RESOURCE_POOL_FULL, "draw list", format!("{n} + 1"), n));
     }
     list.push(value);
     Ok(())
@@ -448,7 +448,7 @@ pub(crate) struct Batcher {
 const LOD_STEP: f32 = 0.25;
 
 impl Batcher {
-    pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, AngineError> {
+    pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, EngineError> {
         // 256 is the largest storage buffer offset alignment Vulkan allows a driver to ask for.
         let stride = ((3 * max_instances * size_of::<GpuInstance>()) as u64).next_multiple_of(256);
         let usage = vk::BufferUsageFlags::STORAGE_BUFFER;

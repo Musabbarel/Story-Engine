@@ -1,10 +1,10 @@
 //! Renders without a window and checks pixels, counts and error paths. Needs a Vulkan 1.3 GPU.
 
-use angine_engine::core::error::AngineError;
-use angine_engine::core::measure::{CountingAlloc, Scopes, section_begin, section_end};
-use angine_engine::render::scene::SampleScene;
-use angine_engine::render::*;
 use glam::{Mat4, Vec2, Vec3};
+use story_engine::core::error::EngineError;
+use story_engine::core::measure::{CountingAlloc, Scopes, section_begin, section_end};
+use story_engine::render::scene::SampleScene;
+use story_engine::render::*;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -73,7 +73,7 @@ impl Test {
     }
 }
 
-fn code<T>(r: Result<T, AngineError>) -> &'static str {
+fn code<T>(r: Result<T, EngineError>) -> &'static str {
     r.err().expect("must fail").info.code
 }
 

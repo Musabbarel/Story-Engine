@@ -19,29 +19,29 @@ macro_rules! catalog {
 
 catalog! {
     UNKNOWN_COMMAND = "E0001", "unknown_command",
-        "The first argument is not an angine command.",
-        "Run `angine help` and use one of the listed commands.";
+        "The first argument is not an story-engine command.",
+        "Run `story-engine help` and use one of the listed commands.";
     UNKNOWN_ARGUMENT = "E0002", "unknown_argument",
         "The command received a flag or positional argument it does not accept.",
-        "Remove it, or check the accepted flags with `angine help`.";
+        "Remove it, or check the accepted flags with `story-engine help`.";
     MISSING_VALUE = "E0003", "missing_value",
         "A flag that needs a value was last on the line, or a required argument is absent.",
-        "Pass the value, for example `--frames 600`, or `angine explain E0001`.";
+        "Pass the value, for example `--frames 600`, or `story-engine explain E0001`.";
     BAD_VALUE = "E0004", "bad_value",
         "A flag value could not be parsed or is out of range.",
         "Use a whole number inside the range shown in sınır.";
     UNKNOWN_ERROR_CODE = "E0005", "unknown_error_code",
-        "`angine explain` was given a code that is not in the catalog.",
+        "`story-engine explain` was given a code that is not in the catalog.",
         "Use a code printed in an error message, for example E0001. The error shows all valid codes.";
     NEW_NAME_INVALID = "E0006", "new_name_invalid",
-        "`angine new` was given a name that cannot be used for a Rust module and type.",
+        "`story-engine new` was given a name that cannot be used for a Rust module and type.",
         "Use snake_case such as door_timer.";
     NEW_FILE_FAILED = "E0007", "new_file_failed",
-        "`angine new` could not create the file: it already exists or the folder is not writable.",
+        "`story-engine new` could not create the file: it already exists or the folder is not writable.",
         "Choose another name or folder. Existing files are never overwritten.";
     BASELINE_FILE = "E0008", "baseline_file",
         "The bench baseline file cannot be read or written, or is not a baseline of this version.",
-        "Check the path, or make it again with `angine bench ... --save-baseline FILE`.";
+        "Check the path, or make it again with `story-engine bench ... --save-baseline FILE`.";
     BASELINE_MISMATCH = "E0009", "baseline_mismatch",
         "The baseline was made on another device or with another resolution, scene, build type or frame count.",
         "Run with the settings shown in sınır, or save a new baseline on this machine.";
@@ -49,8 +49,8 @@ catalog! {
         "Values of this bench run are worse than the baseline by more than allowed.",
         "Find the change that did it. If it is intended, save a new baseline.";
     PREVIEW_NAME = "E0011", "preview_name",
-        "`angine preview` was given a node or clip that the file does not have, or that has nothing to show.",
-        "Use a name shown in sınır. `angine preview` without --node and --clip lists all names.";
+        "`story-engine preview` was given a node or clip that the file does not have, or that has nothing to show.",
+        "Use a name shown in sınır. `story-engine preview` without --node and --clip lists all names.";
     VULKAN_LOADER_MISSING = "E0100", "vulkan_loader_missing",
         "The Vulkan loader library (libvulkan.so.1) could not be loaded.",
         "Install the Vulkan loader and a GPU driver (Linux: vulkan-icd-loader plus vulkan-intel, vulkan-radeon or nvidia-utils).";
@@ -143,7 +143,7 @@ catalog! {
         "Use a writable .png path and a headless renderer. Draw at least one frame first.";
     HEADLESS_REQUIRED = "E0407", "headless_required",
         "`--frames`, `--size`, `--screenshot` and `--at` only work without a window.",
-        "Add `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`.";
+        "Add `--headless`, for example: `story-engine run --headless --frames 60 --screenshot out.png`.";
     INVALID_LIGHTING = "E0408", "invalid_lighting",
         "Environment::shadow names a light that cannot cast one, or has values out of range.",
         "Point Shadow::Light at a spot light of Environment::lights, or use Shadow::Sun. See docs/ai/lighting.md.";
@@ -155,7 +155,7 @@ catalog! {
         "Combine textures into channels, drop reads, and write loops out by hand.";
     SHADER_FILE_INVALID = "E0412", "shader_file_invalid",
         "A compiled material shader is missing, damaged, or was made for another engine version.",
-        "Compile it again: `angine shader FILE.glsl --out FILE.spv`.";
+        "Compile it again: `story-engine shader FILE.glsl --out FILE.spv`.";
     SHADER_LIST_INVALID = "E0413", "shader_list_invalid",
         "RenderConfig::custom_shaders has too many entries or two with the same name.",
         "Keep at most 8 shaders with different file names.";
@@ -336,7 +336,7 @@ catalog! {
         "Pack the asset again; do not edit package files.";
     PACKAGE_VERSION = "E0712", "package_version",
         "The package was written by another format version.",
-        "Pack the asset again with this angine.";
+        "Pack the asset again with this engine.";
     PACKAGE_WRITE = "E0713", "package_write",
         "The package could not be written.",
         "Check the folder, permissions and free space.";
@@ -464,10 +464,10 @@ catalog! {
         "Saved vehicle, water or road state does not match the loaded definitions or contains non-finite values.",
         "Load the save with the vehicle and road data it was made with.";
     CHECK_UNRECOGNISED = "E1200", "check_unrecognised",
-        "`angine check` cannot tell what a .ron file is from its name and folder, so nothing checked it.",
-        "Put it in the folder or give it the name listed in docs/ai/assets.md under `angine check`.";
+        "`story-engine check` cannot tell what a .ron file is from its name and folder, so nothing checked it.",
+        "Put it in the folder or give it the name listed in docs/ai/assets.md under `story-engine check`.";
     CHECK_PATH = "E1201", "check_path_unreadable",
-        "A path given to `angine check` does not exist or cannot be read.",
+        "A path given to `story-engine check` does not exist or cannot be read.",
         "Check the path and permissions.";
     SAVED_STATE_INVALID = "E1302", "saved_state_invalid",
         "A saved weapon, animation player or character state is damaged or was made with other data.",
@@ -477,14 +477,14 @@ catalog! {
         "Add what the message names; see game/assets/README.md for the level contract.";
 }
 
-pub struct AngineError {
+pub struct EngineError {
     pub info: &'static ErrorInfo,
     pub subject: String,
     pub measured: String,
     pub limit: String,
 }
 
-impl AngineError {
+impl EngineError {
     pub fn new(
         info: &'static ErrorInfo,
         subject: impl Into<String>,
@@ -499,31 +499,31 @@ impl AngineError {
     }
 }
 
-impl fmt::Display for AngineError {
+impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "{} {}  {}", self.info.code, self.info.name, self.subject)?;
         writeln!(f, "  ölçülen: {}   sınır: {}", self.measured, self.limit)?;
         writeln!(f, "  düzelt: {}", self.info.fix)?;
-        write!(f, "  bilgi: angine explain {}", self.info.code)
+        write!(f, "  bilgi: story-engine explain {}", self.info.code)
     }
 }
 
-impl fmt::Debug for AngineError {
+impl fmt::Debug for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
     }
 }
 
-impl std::error::Error for AngineError {}
+impl std::error::Error for EngineError {}
 
 /// Adds the failing call name to a Vulkan result.
 pub trait VkCtx<T> {
-    fn ctx(self, call: &str) -> Result<T, AngineError>;
+    fn ctx(self, call: &str) -> Result<T, EngineError>;
 }
 
 impl<T> VkCtx<T> for Result<T, ash::vk::Result> {
-    fn ctx(self, call: &str) -> Result<T, AngineError> {
-        self.map_err(|r| AngineError::vulkan(call, r))
+    fn ctx(self, call: &str) -> Result<T, EngineError> {
+        self.map_err(|r| EngineError::vulkan(call, r))
     }
 }
 
@@ -538,14 +538,14 @@ mod tests {
 
     #[test]
     fn format_has_four_lines_in_fixed_order() {
-        let e = AngineError::new(BAD_VALUE, "--frames", "abc", "integer >= 1");
+        let e = EngineError::new(BAD_VALUE, "--frames", "abc", "integer >= 1");
         let s = e.to_string();
         let lines: Vec<&str> = s.lines().collect();
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0], "E0004 bad_value  --frames");
         assert!(lines[1].starts_with("  ölçülen: abc   sınır: integer >= 1"));
         assert!(lines[2].starts_with("  düzelt: "));
-        assert_eq!(lines[3], "  bilgi: angine explain E0004");
+        assert_eq!(lines[3], "  bilgi: story-engine explain E0004");
     }
 
     #[test]

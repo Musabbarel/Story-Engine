@@ -1,4 +1,4 @@
-# Explosives (`angine_engine::combat::Explosives`)
+# Explosives (`story_engine::combat::Explosives`)
 
 Grenades, mines and barrels. A blast hurts, pushes and breaks what it reaches, a wall protects what is behind
 it, and other explosives can go off in a chain. The system draws and plays nothing: read `blasts()`.
@@ -6,7 +6,7 @@ it, and other explosives can go off in a chain. The system draws and plays nothi
 ## Files
 
 `explosives/<name>.ron`, one kind per file. `ExplosiveSet::load_dir(dir, &names)` returns every problem of every
-file; `angine check` runs the same reader. Examples: `engine/examples/explosives/{barrel,grenade}.ron`.
+file; `story-engine check` runs the same reader. Examples: `engine/examples/explosives/{barrel,grenade}.ron`.
 
 | Field | Range | Meaning |
 |---|---|---|
@@ -108,7 +108,7 @@ What decides is names and structure, not balance: damage, radius, impulse and th
 saves still load with the new values (a fuse lit longer than the new one is shortened to it). E1302, changing
 nothing: another list of explosive names, a lit fuse on a kind that has none now, or a damaged save.
 
-`angine check` cannot verify damage kind, sound and event names (the game supplies those lists), and effect names
+`story-engine check` cannot verify damage kind, sound and event names (the game supplies those lists), and effect names
 only when `effects/*.ron` is among the checked paths. It says so in its report; the game's loader checks them.
 
 ## Known limits
@@ -119,7 +119,7 @@ only when `effects/*.ron` is among the checked paths. It says so in its report; 
 
 ## Cost
 
-`cargo run --release -p angine-engine --example explosives_bench` (add `-- walls` for two crossing walls that hide most
+`cargo run --release -p story-engine --example explosives_bench` (add `-- walls` for two crossing walls that hide most
 bodies): 8 grenades in one step among 128 awake boxes and 8 breakable panels of 24 pieces, 500 runs, 8 threads, load
 average 8 to 9 from other work, 0 allocations.
 
@@ -130,16 +130,16 @@ average 8 to 9 from other work, 0 allocations.
 | with `Bodies::step` and `Fractures::step`, open | 2.81 ms | 3.65 ms | 4.07 ms |
 | with `Bodies::step` and `Fractures::step`, walls | 3.29 ms | 4.65 ms | 4.75 ms |
 
-## Example (compiled: `cargo run -p angine-engine --example explosives`)
+## Example (compiled: `cargo run -p story-engine --example explosives`)
 
 ```rust
 //! A grenade sets off a row of barrels; a wall protects one of two targets.
-//! Run: cargo run -p angine-engine --example explosives
-use angine_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::fracture::Fractures;
-use angine_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Shape, StaticWorld};
+//! Run: cargo run -p story-engine --example explosives
+use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::fracture::Fractures;
+use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Shape, StaticWorld};
 use glam::Vec3;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

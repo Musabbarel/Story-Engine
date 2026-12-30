@@ -46,7 +46,7 @@ fn main() {
         Err(e) if e.kind() == ErrorKind::NotFound => {
             panic!(
                 "missing shader compiler `{glslc}` (not found on PATH; set GLSLC=/path/to/glslc to override).\n\
-                 Install shaderc before building angine:\n\
+                 Install shaderc before building story-engine:\n\
                  - Arch / CachyOS: sudo pacman -S shaderc\n\
                  - Debian / Ubuntu: sudo apt install glslc\n\
                  - Fedora: sudo dnf install glslc\n\

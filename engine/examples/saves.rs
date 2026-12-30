@@ -1,8 +1,8 @@
-//! Save slots and settings in a temporary directory. Run: cargo run -p angine-engine --example saves
-use angine_engine::core::input::{Button, InputConfig, Key};
-use angine_engine::save::{SaveStore, Target};
-use angine_engine::story::Story;
+//! Save slots and settings in a temporary directory. Run: cargo run -p story-engine --example saves
 use serde::{Deserialize, Serialize};
+use story_engine::core::input::{Button, InputConfig, Key};
+use story_engine::save::{SaveStore, Target};
+use story_engine::story::Story;
 
 /// The game's own part of a save.
 #[derive(Debug, Serialize, Deserialize)]
@@ -17,7 +17,7 @@ struct Game {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut story = Story::load_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/passport"))?;
     // A real game calls `SaveStore::open("my-game", env!("CARGO_PKG_VERSION"))`.
-    let dir = std::env::temp_dir().join(format!("angine-saves-example-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-saves-example-{}", std::process::id()));
     let store: SaveStore<Game> = SaveStore::open_in(&dir, "0.1.0")?;
 
     // At a checkpoint: returns at once, a background thread writes.

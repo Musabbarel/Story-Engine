@@ -1,9 +1,9 @@
 mod common;
-use angine_pack::{Package, build, fracture::unsupported};
 use common::{Glb, Rng, prism};
 use glam::DVec3;
 use serde_json::json;
 use std::collections::BTreeSet;
+use story_engine_pack::{Package, build, fracture::unsupported};
 
 fn scene(name: &str, kind: &str, p: &[[f32; 3]], idx: &[u32], count: Option<usize>) -> Glb {
     let mut g = Glb::default();
@@ -221,7 +221,7 @@ fn welded_box_preserves_uvs_mass_and_inertia() {
             + (Mat3::IDENTITY * c.length_squared() - Mat3::from_cols(c * c.x, c * c.y, c * c.z)) * p.mass;
         for m in &pkg.meshes[p.first_mesh as usize..][..p.mesh_count as usize] {
             let verts = pkg.mesh_vertices(m);
-            let uv = |i: u32| glam::Vec2::from(verts[i as usize].uv.map(angine_pack::geom::half));
+            let uv = |i: u32| glam::Vec2::from(verts[i as usize].uv.map(story_engine_pack::geom::half));
             for &[a, b0, c] in pkg.mesh_indices(m).as_chunks::<3>().0 {
                 if m.material == b.inside {
                     for i in [b0, c] {

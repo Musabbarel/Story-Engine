@@ -1,4 +1,4 @@
-//! `angine preview` runs as a process on the models of the test world. Needs a Vulkan 1.3 GPU.
+//! `story-engine preview` runs as a process on the models of the test world. Needs a Vulkan 1.3 GPU.
 
 use std::fs;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::process::Command;
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("angine-preview-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story-engine-preview-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         Tmp(dir)
     }
@@ -20,7 +20,11 @@ impl Drop for Tmp {
 
 fn preview(model: &str, out: &PathBuf, more: &[&str]) -> Result<serde_json::Value, String> {
     let model = format!("{}/../game/assets/{model}", env!("CARGO_MANIFEST_DIR"));
-    let o = Command::new(env!("CARGO_BIN_EXE_angine")).args(["preview", &model, "--out"]).arg(out).args(more).output();
+    let o = Command::new(env!("CARGO_BIN_EXE_story-engine"))
+        .args(["preview", &model, "--out"])
+        .arg(out)
+        .args(more)
+        .output();
     let o = o.unwrap();
     if o.status.success() {
         Ok(serde_json::from_slice(&o.stdout).unwrap())

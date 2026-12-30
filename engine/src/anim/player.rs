@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::error::{AngineError, SAVED_STATE_INVALID};
+use crate::core::error::{EngineError, SAVED_STATE_INVALID};
 use crate::core::event::EventQueue;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -241,7 +241,7 @@ impl Player {
 
     /// Takes over a saved state. `character` holds the actions, on the skeleton this player plays.
     /// A save is untrusted: every field is checked first and a bad one changes nothing (E1302).
-    pub fn restore(&mut self, character: &Character, save: &PlayerSave) -> Result<(), AngineError> {
+    pub fn restore(&mut self, character: &Character, save: &PlayerSave) -> Result<(), EngineError> {
         let rig = self.current.action.clip.rig.clone();
         let bones = rig.bones.len();
         let mut bad = Vec::new();
@@ -278,7 +278,7 @@ impl Player {
             }
         }
         let Some(current) = current.filter(|_| bad.is_empty()) else {
-            return Err(AngineError::new(SAVED_STATE_INVALID, "Player", bad.join(", "), "a save of this character"));
+            return Err(EngineError::new(SAVED_STATE_INVALID, "Player", bad.join(", "), "a save of this character"));
         };
         let [frozen, base, previous, pose] = [0, 1, 2, 3].map(|i| unpack_pose(&save.poses[i]));
         (self.current, self.outgoing, self.layer, self.fade_elapsed) = (current, outgoing, layer, fade_elapsed);

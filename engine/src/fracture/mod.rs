@@ -1,6 +1,6 @@
 //! Runtime fracture. See docs/ai/fracture.md for the fixed-step order and body budget.
 use crate::combat::{BLAST_SPEED, Damage};
-use crate::core::error::{AngineError, FRACTURE_RECORD};
+use crate::core::error::{EngineError, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
 use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Motion, Pose, Shape};
@@ -137,8 +137,8 @@ impl Transform {
     }
 }
 
-fn bad(field: impl Into<String>, value: impl ToString, expected: &str) -> AngineError {
-    AngineError::new(FRACTURE_RECORD, field.into(), value.to_string(), expected)
+fn bad(field: impl Into<String>, value: impl ToString, expected: &str) -> EngineError {
+    EngineError::new(FRACTURE_RECORD, field.into(), value.to_string(), expected)
 }
 fn mask(n: usize) -> u32 {
     u32::MAX >> (32 - n)
@@ -187,7 +187,7 @@ impl Fractures {
     }
 
     /// Take ownership of an intact body after validating all records. Call only at load.
-    pub fn add(&mut self, bodies: &Bodies, body: Id, d: Definition<'_>) -> Result<usize, Vec<AngineError>> {
+    pub fn add(&mut self, bodies: &Bodies, body: Id, d: Definition<'_>) -> Result<usize, Vec<EngineError>> {
         let mut errors = Vec::new();
         let n = d.pieces.len();
         if !(2..=32).contains(&n) {
@@ -577,7 +577,7 @@ impl Fractures {
             .collect()
     }
     /// Restore into a freshly registered scene. No mutation on invalid input.
-    pub fn restore(&mut self, b: &mut Bodies, saved: &[Saved]) -> Result<(), Vec<AngineError>> {
+    pub fn restore(&mut self, b: &mut Bodies, saved: &[Saved]) -> Result<(), Vec<EngineError>> {
         self.validate(saved)?;
         self.apply(Some(b), saved);
         Ok(())
@@ -596,7 +596,7 @@ impl Fractures {
     }
 
     /// After Bodies::restore, on a freshly registered scene.
-    pub fn adopt(&mut self, b: &Bodies, s: &FracturesSave) -> Result<(), Vec<AngineError>> {
+    pub fn adopt(&mut self, b: &Bodies, s: &FracturesSave) -> Result<(), Vec<EngineError>> {
         self.validate(&s.objects)?;
         let bad = || vec![bad("piece handles or order", "invalid", "matching restored bodies")];
         if s.handles.len() != self.objects.len() || s.pool.len() > CAPACITY {
@@ -661,7 +661,7 @@ impl Fractures {
         self.events.clear();
         Ok(())
     }
-    fn validate(&self, saved: &[Saved]) -> Result<(), Vec<AngineError>> {
+    fn validate(&self, saved: &[Saved]) -> Result<(), Vec<EngineError>> {
         let mut errors = Vec::new();
         if saved.len() != self.objects.len() {
             errors.push(bad("object count", saved.len(), "same scene"));

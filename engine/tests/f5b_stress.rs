@@ -1,11 +1,11 @@
 //! Independent 60 Hz rigid-body regressions through the public API.
-use angine_engine::core::{
+use glam::{Vec2, Vec3};
+use story_engine::core::{
     event::EventQueue,
     measure::{CountingAlloc, section_begin, section_end},
     pool::{Handle, WhenFull},
 };
-use angine_engine::physics::*;
-use glam::{Vec2, Vec3};
+use story_engine::physics::*;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

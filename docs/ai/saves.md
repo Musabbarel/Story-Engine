@@ -1,4 +1,4 @@
-# Saves and settings (`angine_engine::save`)
+# Saves and settings (`story_engine::save`)
 
 Save slots and player settings on disk. `SaveStore<G>`: `G` is the game's part of a save (position,
 facing, zone, vehicle, ...), any `Serialize + DeserializeOwned + Send` type.
@@ -11,9 +11,9 @@ SaveStore::<G>::open_in(dir, game_version)?  // a directory you choose (tests)
 store.checkpoint(slot, checkpoint, play_seconds, &story, game)?   // queued, returns at once
 store.poll() -> Option<SaveReport { target: Target::{Slot, Settings}, result }>
 store.flush()                       // block until written
-store.load(slot)? -> Loaded { meta, story, game, damaged: Option<AngineError> }
-store.list()? -> Vec<SlotInfo { slot, meta: Option<SaveMeta>, problem: Option<AngineError> }>
-store.load_settings(&default_bindings) -> (Settings, Vec<AngineError>)   // never fails
+store.load(slot)? -> Loaded { meta, story, game, damaged: Option<EngineError> }
+store.list()? -> Vec<SlotInfo { slot, meta: Option<SaveMeta>, problem: Option<EngineError> }>
+store.load_settings(&default_bindings) -> (Settings, Vec<EngineError>)   // never fails
 store.save_settings(&settings)?     // queued like a save
 data_dir(game_id)? -> PathBuf
 ```
@@ -50,7 +50,7 @@ A write goes: temporary file, `fsync`, old save renamed to `.bak`, temporary ren
 ## Cost
 
 `save` moves the data to the writer thread: 0 allocations, median 2 us, max 163 us over 300 requests
-(release, `cargo test --release -p angine-engine --test save a_save_request -- --nocapture`).
+(release, `cargo test --release -p story-engine --test save a_save_request -- --nocapture`).
 `checkpoint` snapshots the story with `Story::save_into` into a buffer the writer hands back: 0 allocations for
 a repeated checkpoint (`repeated_checkpoint_allocates_nothing` in `engine/tests/save.rs`). The first one, and
 entries that are new or longer since the buffer was last used, allocate. `Story::save()` allocates a fresh
@@ -76,7 +76,7 @@ keeps them. A window program hands `frame_cap` to
 
 ## Errors (E0950-E0960)
 
-`angine explain <code>`: directory, name, damaged, version, not found, incompatible, write failed, queue
+`story-engine explain <code>`: directory, name, damaged, version, not found, incompatible, write failed, queue
 full (8 different targets waiting), setting value, settings file, read failed.
 
 ## Limits
@@ -85,13 +85,13 @@ full (8 different targets waiting), setting value, settings file, read failed.
 - No slot deletion, cloud sync or screenshots. macOS uses the Linux path.
 - Crash safety is tested with `kill -9`, not with power cuts.
 
-## Example (compiled: `cargo run -p angine-engine --example saves`)
+## Example (compiled: `cargo run -p story-engine --example saves`)
 
 ```rust
-//! Save slots and settings in a temporary directory. Run: cargo run -p angine-engine --example saves
-use angine_engine::core::input::{Button, InputConfig, Key};
-use angine_engine::save::{SaveStore, Target};
-use angine_engine::story::Story;
+//! Save slots and settings in a temporary directory. Run: cargo run -p story-engine --example saves
+use story_engine::core::input::{Button, InputConfig, Key};
+use story_engine::save::{SaveStore, Target};
+use story_engine::story::Story;
 use serde::{Deserialize, Serialize};
 
 /// The game's own part of a save.
@@ -107,7 +107,7 @@ struct Game {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut story = Story::load_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/passport"))?;
     // A real game calls `SaveStore::open("my-game", env!("CARGO_PKG_VERSION"))`.
-    let dir = std::env::temp_dir().join(format!("angine-saves-example-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-saves-example-{}", std::process::id()));
     let store: SaveStore<Game> = SaveStore::open_in(&dir, "0.1.0")?;
 
     // At a checkpoint: returns at once, a background thread writes.

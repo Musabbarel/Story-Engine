@@ -1,4 +1,4 @@
-//! What the `angine` commands run: benchmark, headless pictures, and the live view in a window.
+//! What the `story-engine` commands run: benchmark, headless pictures, and the live view in a window.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::measure::{self, Scope, Scopes};
 use crate::core::pacing::{Pacer, TARGET_FPS};
 use crate::render::night::{NightFeatures, NightScene};
@@ -63,7 +63,7 @@ enum Content {
 
 impl Stage {
     /// `size` counts without a window.
-    fn new(kind: SceneKind, window: Option<&Window>, size: (u32, u32)) -> Result<Self, AngineError> {
+    fn new(kind: SceneKind, window: Option<&Window>, size: (u32, u32)) -> Result<Self, EngineError> {
         let mut config = match kind {
             SceneKind::Night { .. } => NightScene::config(),
             _ => RenderConfig::default(),
@@ -110,7 +110,7 @@ impl Stage {
         frame: u32,
         orbit: Option<f32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         let aspect = self.renderer.aspect();
         let (fixed, moving) = match &self.content {
             Content::Empty(c) => (c, None),
@@ -318,7 +318,7 @@ impl Bench {
         }
     }
 
-    fn frame(&mut self, size: (u32, u32), orbit: Option<f32>) -> Result<(), AngineError> {
+    fn frame(&mut self, size: (u32, u32), orbit: Option<f32>) -> Result<(), EngineError> {
         self.pacer.wait();
 
         // Frame section: from here until present returns. Filling the draw list is part of a real frame.
@@ -435,7 +435,7 @@ const TITLE_EVERY: Duration = Duration::from_millis(500);
 
 impl View {
     fn title(&self, b: &Bench) -> String {
-        let mut title = format!("angine {}", self.scene.to_string().split(' ').next().unwrap_or_default());
+        let mut title = format!("story-engine {}", self.scene.to_string().split(' ').next().unwrap_or_default());
         if let SceneKind::Night { features } = self.scene {
             let on: Vec<&str> = NightFeatures::KEYS.iter().filter(|k| features.contains(k.2)).map(|k| k.1).collect();
             title += &format!(" [{}]", on.join(", "));
@@ -463,7 +463,7 @@ struct App {
     bench: Option<Bench>,
     window: Option<Window>,
     report: Option<BenchReport>,
-    error: Option<AngineError>,
+    error: Option<EngineError>,
 }
 
 impl App {
@@ -471,8 +471,8 @@ impl App {
         Self { mode, bench: None, window: None, report: None, error: None }
     }
 
-    fn run(mut self) -> Result<Self, AngineError> {
-        let win = |what: &str, e: String| AngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
+    fn run(mut self) -> Result<Self, EngineError> {
+        let win = |what: &str, e: String| EngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
         let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
         event_loop.run_app(&mut self).map_err(|e| win("run_app", e.to_string()))?;
         match self.error.take() {
@@ -481,14 +481,14 @@ impl App {
         }
     }
 
-    fn fail(&mut self, el: &ActiveEventLoop, e: AngineError) {
+    fn fail(&mut self, el: &ActiveEventLoop, e: EngineError) {
         self.error = Some(e);
         el.exit();
     }
 
     /// Builds renderer and scene for the current mode. An older one is dropped first: a window can
     /// only have one.
-    fn start(&mut self) -> Result<(), AngineError> {
+    fn start(&mut self) -> Result<(), EngineError> {
         self.bench = None;
         let (scene, warmup, frames) = match &self.mode {
             Mode::Bench(o) => (o.scene, o.warmup, o.frames),
@@ -556,10 +556,10 @@ impl ApplicationHandler for App {
             Mode::View(_) => OUTPUT_SIZE,
         };
         let size = PhysicalSize::new(size.0, size.1);
-        match el.create_window(Window::default_attributes().with_title("angine").with_inner_size(size)) {
+        match el.create_window(Window::default_attributes().with_title("story-engine").with_inner_size(size)) {
             Ok(w) => self.window = Some(w),
             Err(e) => {
-                let e = AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
+                let e = EngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
                 return self.fail(el, e);
             }
         }
@@ -634,7 +634,7 @@ impl ApplicationHandler for App {
 }
 
 /// Opens a window and shows a scene until it is closed or Escape is pressed.
-pub fn run_view(scene: SceneKind) -> Result<(), AngineError> {
+pub fn run_view(scene: SceneKind) -> Result<(), EngineError> {
     let view = View { scene, angle: 0.0, paused: false, title_at: Instant::now() };
     App::new(Mode::View(view)).run().map(|_| ())
 }
@@ -651,7 +651,7 @@ pub fn view_keys(scene: SceneKind) -> String {
 }
 
 /// Renders `warmup + frames` frames paced to 60 FPS and reports.
-pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
+pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, EngineError> {
     let frames = opts.frames;
     if opts.headless {
         let mut bench = Bench::new(Stage::new(opts.scene, None, opts.size)?, opts.warmup, frames);
@@ -662,7 +662,7 @@ pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, AngineError> {
     }
     App::new(Mode::Bench(opts)).run()?.report.ok_or_else(|| {
         let limit = format!("{frames} frames");
-        AngineError::new(error::BENCH_INCOMPLETE, "window closed", "fewer frames", limit)
+        EngineError::new(error::BENCH_INCOMPLETE, "window closed", "fewer frames", limit)
     })
 }
 
@@ -706,7 +706,7 @@ impl RunReport {
 }
 
 /// Renders a built-in scene without a window, as fast as possible. The scene clock runs at 60 frames per second.
-pub fn run_headless(opts: RunOptions) -> Result<RunReport, AngineError> {
+pub fn run_headless(opts: RunOptions) -> Result<RunReport, EngineError> {
     let mut stage = Stage::new(opts.scene, None, opts.size)?;
     let mut scopes = Scopes::default();
     let (mut per_frame_max, mut total) = (0, 0);
@@ -744,7 +744,7 @@ pub fn run_headless(opts: RunOptions) -> Result<RunReport, AngineError> {
 /// renderer; the simulation step (`core::step`) is its own business.
 pub trait Program {
     /// The window exists: build the renderer.
-    fn start(&mut self, window: &Window) -> Result<(), AngineError>;
+    fn start(&mut self, window: &Window) -> Result<(), EngineError>;
     fn window_event(&mut self, window: &Window, event: &WindowEvent);
     fn device_event(&mut self, event: &DeviceEvent);
     /// Frames per second to pace to. Only whole divisors of the monitor's rate look even.
@@ -752,7 +752,7 @@ pub trait Program {
         TARGET_FPS
     }
     /// One paced frame. `false` closes the program.
-    fn frame(&mut self, window: &Window) -> Result<bool, AngineError>;
+    fn frame(&mut self, window: &Window) -> Result<bool, EngineError>;
     /// Drop whatever draws into the window: it closes next.
     fn stop(&mut self);
 }
@@ -763,11 +763,11 @@ struct Host<'a> {
     size: (u32, u32),
     window: Option<Window>,
     pacer: Pacer,
-    error: Option<AngineError>,
+    error: Option<EngineError>,
 }
 
 impl Host<'_> {
-    fn fail(&mut self, el: &ActiveEventLoop, e: AngineError) {
+    fn fail(&mut self, el: &ActiveEventLoop, e: EngineError) {
         self.error = Some(e);
         el.exit();
     }
@@ -788,7 +788,7 @@ impl ApplicationHandler for Host<'_> {
                 }
             }
             Err(e) => {
-                let e = AngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
+                let e = EngineError::new(error::WINDOW_FAILED, "create_window", e.to_string(), "window created");
                 self.fail(el, e);
             }
         }
@@ -831,8 +831,8 @@ impl ApplicationHandler for Host<'_> {
 }
 
 /// Opens a window and runs `program` in it until it says stop or the window is closed.
-pub fn run_program(title: &str, size: (u32, u32), program: &mut dyn Program) -> Result<(), AngineError> {
-    let win = |what: &str, e: String| AngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
+pub fn run_program(title: &str, size: (u32, u32), program: &mut dyn Program) -> Result<(), EngineError> {
+    let win = |what: &str, e: String| EngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
     let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
     let pacer = Pacer::new(TARGET_FPS, Instant::now());
     let mut host = Host { program, title, size, window: None, pacer, error: None };

@@ -3,9 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use angine_engine::core::input::{InputSampler, Key, MouseButton, RawEvent, StepInput};
-use angine_game::{Game, LOOK};
 use glam::{Vec2, Vec3};
+use story_engine::core::input::{InputSampler, Key, MouseButton, RawEvent, StepInput};
+use story_engine_game::{Game, LOOK};
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()

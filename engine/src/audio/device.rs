@@ -10,7 +10,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat};
 
 use super::mixer::Mixer;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 
 /// The mixer plus a busy flag. The audio callback uses `try_run`, which never waits: if the game
 /// thread holds the mixer (only during device switch-over), the callback outputs silence instead.
@@ -115,19 +115,19 @@ fn fill<T: Sample + FromSample<f32>>(cell: &MixerCell, scratch: &mut [f32], data
 }
 
 /// Default output rate of the default device, without opening a stream.
-pub fn default_device_rate() -> Result<(u32, String), AngineError> {
+pub fn default_device_rate() -> Result<(u32, String), EngineError> {
     let dev = cpal::default_host().default_output_device().ok_or_else(|| {
-        AngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, "default output device", "none found", "an output device")
+        EngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, "default output device", "none found", "an output device")
     })?;
     let cfg = dev.default_output_config().map_err(|e| {
-        AngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, "default output config", e.to_string(), "a usable config")
+        EngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, "default output config", e.to_string(), "a usable config")
     })?;
     Ok((cfg.sample_rate(), dev.id().map_or_else(|_| "unnamed device".into(), |i| i.to_string())))
 }
 
-pub fn open_cpal(cell: Arc<MixerCell>) -> Result<CpalDriver, AngineError> {
+pub fn open_cpal(cell: Arc<MixerCell>) -> Result<CpalDriver, EngineError> {
     let unavailable =
-        |what: &str, e: String| AngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, what, e, "an output stream");
+        |what: &str, e: String| EngineError::new(error::AUDIO_DEVICE_UNAVAILABLE, what, e, "an output stream");
     let dev = cpal::default_host()
         .default_output_device()
         .ok_or_else(|| unavailable("default output device", "none found".into()))?;
@@ -159,7 +159,7 @@ pub fn open_cpal(cell: Arc<MixerCell>) -> Result<CpalDriver, AngineError> {
             None,
         ),
         other => {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::AUDIO_DEVICE_UNAVAILABLE,
                 name,
                 format!("sample format {other}"),

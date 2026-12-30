@@ -1,8 +1,8 @@
 //! Mixer cost: time to mix 32 active 3D voices per 10 ms buffer.
-//! Run: cargo run --release -p angine-engine --example audio_bench
+//! Run: cargo run --release -p story-engine --example audio_bench
 use std::time::Instant;
 
-use angine_engine::audio::{Audio, PlayOptions, VOICES};
+use story_engine::audio::{Audio, PlayOptions, VOICES};
 
 fn run(label: &str, pitch: f32, occlusion: f32) {
     let rate = 48_000;

@@ -8,7 +8,7 @@ use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, Quat, UVec3, Vec2, Vec3};
 
 use crate::anim::{AnimEvent, LookAt, Palette, Player, Update};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::event::EventQueue;
 use crate::core::pool::WhenFull;
 use crate::particles::{Effect, Id, Particles};
@@ -70,7 +70,7 @@ impl NightFeatures {
     pub const ALL: Self = Self(0xFE_FFFF);
 
     /// `none`, `all`, or names separated by commas.
-    pub fn parse(list: &str) -> Result<Self, AngineError> {
+    pub fn parse(list: &str) -> Result<Self, EngineError> {
         let mut set = 0;
         for name in list.split(',') {
             set |= match (name, Self::NAMES.iter().position(|n| *n == name)) {
@@ -79,7 +79,7 @@ impl NightFeatures {
                 (_, Some(i)) => 1 << i,
                 (_, None) => {
                     let limit = format!("none, all, {}", Self::NAMES.join(", "));
-                    return Err(AngineError::new(error::BAD_VALUE, "--features", format!("`{name}`"), limit));
+                    return Err(EngineError::new(error::BAD_VALUE, "--features", format!("`{name}`"), limit));
                 }
             };
         }
@@ -594,7 +594,7 @@ impl Builder<'_> {
 
     /// Every object gets its own material with a slightly different tint, so that no two draws merge:
     /// the scene is meant to have 500 draw calls.
-    fn material(&mut self, desc: MaterialDesc) -> Result<MaterialHandle, AngineError> {
+    fn material(&mut self, desc: MaterialDesc) -> Result<MaterialHandle, EngineError> {
         self.made += 1;
         let vary = 0.94 + hash(self.made, 77) * 0.12;
         let retro = self.f.has(RETRO);
@@ -610,13 +610,13 @@ impl Builder<'_> {
         self.f.has(REFLECT).then_some(Reflective { metallic, roughness })
     }
 
-    fn mesh(&mut self, (vertices, indices): &MeshData) -> Result<MeshHandle, AngineError> {
+    fn mesh(&mut self, (vertices, indices): &MeshData) -> Result<MeshHandle, EngineError> {
         let low = if self.f.has(LOD) { coarse_indices(vertices, indices) } else { Vec::new() };
         self.r.create_mesh_with(&MeshDesc { vertices, indices, low_indices: &low, skin: &[] })
     }
 
     /// Rigid part of the car or the hands. No coarse level: the parts touch, and lamps would sink into the body.
-    fn part(&mut self, m: Model, desc: MaterialDesc, at: Mat4) -> Result<Part, AngineError> {
+    fn part(&mut self, m: Model, desc: MaterialDesc, at: Mat4) -> Result<Part, EngineError> {
         self.triangles += m.triangles();
         Ok((self.r.create_mesh(&m.vertices, &m.indices)?, self.material(desc)?, at))
     }
@@ -628,7 +628,7 @@ impl Builder<'_> {
         desc: MaterialDesc,
         transform: Mat4,
         texels: (u32, u32),
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let (mesh, material) = (self.mesh(data)?, self.material(desc)?);
         let baked = if self.f.has(LIGHTMAP) { self.bake.add(data, transform, texels) } else { Baked::None };
         self.push(mesh, data.1.len(), DrawItem { baked, ..DrawItem::new(mesh, material, transform) });
@@ -642,7 +642,7 @@ impl Builder<'_> {
         indices: usize,
         desc: MaterialDesc,
         transform: Mat4,
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let material = self.material(desc)?;
         let baked = baked_probe(self.f, &self.probes, transform.w_axis.truncate() + Vec3::Y);
         self.push(mesh, indices, DrawItem { baked, casts_shadow: true, ..DrawItem::new(mesh, material, transform) });
@@ -673,7 +673,7 @@ impl NightScene {
         RenderConfig { custom_shaders: vec![CustomShader::built_in("wet_asphalt", asphalt)], ..RenderConfig::default() }
     }
 
-    pub fn build(r: &mut Renderer, f: NightFeatures) -> Result<Self, AngineError> {
+    pub fn build(r: &mut Renderer, f: NightFeatures) -> Result<Self, EngineError> {
         r.post.bloom = f.has(BLOOM).then(Bloom::default);
         r.post.color_table = if f.has(TABLE) { Some(r.create_color_table(evening)?) } else { None };
         let array = |r: &mut Renderer, layers: usize, srgb, rgba8: Vec<u8>| {
@@ -766,7 +766,7 @@ impl NightScene {
     }
 
     /// Call before `populate` with the output size of the frame. Loads the font when the size is new.
-    pub fn prepare_ui(&mut self, r: &mut Renderer, size: (u32, u32)) -> Result<(), AngineError> {
+    pub fn prepare_ui(&mut self, r: &mut Renderer, size: (u32, u32)) -> Result<(), EngineError> {
         if !self.features.has(UI) || size.0 == 0 || size.1 == 0 || self.ui.as_ref().is_some_and(|u| u.0 == size) {
             return Ok(());
         }
@@ -794,7 +794,7 @@ impl NightScene {
 
     /// Fills the draw list and returns the lighting for `time` in seconds, one 60 Hz step after the last call. The
     /// hands stay in front of `camera`. Does not allocate.
-    pub fn populate(&mut self, time: f32, camera: &Camera, draws: &mut DrawList) -> Result<Environment, AngineError> {
+    pub fn populate(&mut self, time: f32, camera: &Camera, draws: &mut DrawList) -> Result<Environment, EngineError> {
         let f = self.features;
         draws.clear();
         for item in &self.statics {
@@ -874,7 +874,7 @@ fn view_of(camera: &Camera) -> Mat4 {
 
 const FLAME: Vec3 = Vec3::new(-0.76, 1.53, 5.06);
 
-fn environment(r: &mut Renderer, f: NightFeatures, bake: &Bake) -> Result<Environment, AngineError> {
+fn environment(r: &mut Renderer, f: NightFeatures, bake: &Bake) -> Result<Environment, EngineError> {
     let mut lights = [None; MAX_LIGHTS];
     let spot = |position, direction, color, range, inner, outer| {
         Some(Light { position, range, color, spot: Some(Spot { direction, inner, outer }) })
@@ -940,7 +940,7 @@ fn environment(r: &mut Renderer, f: NightFeatures, bake: &Bake) -> Result<Enviro
 
 const MOON_DIRECTION: Vec3 = Vec3::new(0.30, 0.42, -1.0);
 
-fn cloudy_sky(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<SkyTextureHandle, AngineError> {
+fn cloudy_sky(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<SkyTextureHandle, EngineError> {
     let (w, h) = (256u32, 128u32);
     let mut texels = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
@@ -959,7 +959,7 @@ fn cloudy_sky(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<SkyTextur
 }
 
 /// Sky above, dark street below, two rows of lamps.
-fn street_cubemap(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<CubemapHandle, AngineError> {
+fn street_cubemap(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<CubemapHandle, EngineError> {
     const SIZE: u32 = 64;
     let mut texels = Vec::with_capacity((SIZE * SIZE * 6) as usize);
     for face in 0..6 {
@@ -992,7 +992,7 @@ fn street_cubemap(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<Cubem
     r.create_cubemap(SIZE, &texels)
 }
 
-fn build_ground(b: &mut Builder<'_>) -> Result<(), AngineError> {
+fn build_ground(b: &mut Builder<'_>) -> Result<(), EngineError> {
     let (asphalt, snow) = (b.color(C::Asphalt), b.color(C::Snow));
     let shader = b.r.custom_shader("wet_asphalt").filter(|_| b.f.has(CUSTOM));
     let road = MaterialDesc { reflective: b.reflective(0.0, 0.42), ..MaterialDesc::default() };
@@ -1040,7 +1040,7 @@ fn house_place(i: i32) -> (f32, f32) {
     (if i % 2 == 0 { -1.0 } else { 1.0 }, -9.0 - (i / 2) as f32 * 15.0)
 }
 
-fn build_houses(b: &mut Builder<'_>) -> Result<(), AngineError> {
+fn build_houses(b: &mut Builder<'_>) -> Result<(), EngineError> {
     for i in 0..16 {
         let (side, z) = house_place(i);
         let height = 9.0 + (i % 3) as f32 * 2.5;
@@ -1076,7 +1076,7 @@ fn build_houses(b: &mut Builder<'_>) -> Result<(), AngineError> {
     Ok(())
 }
 
-fn build_props(b: &mut Builder<'_>) -> Result<(), AngineError> {
+fn build_props(b: &mut Builder<'_>) -> Result<(), EngineError> {
     let pole = tube(8, 6, 0.09, 0.05, 4.9, 0.0);
     let head = build_box_mesh(Vec3::new(0.32, 0.07, 0.14), Vec2::ONE);
     let (pole_mesh, head_mesh) = (b.mesh(&pole)?, b.mesh(&head)?);
@@ -1177,7 +1177,7 @@ const PACE: f32 = 1.15;
 /// People, car, hands.
 type Moving = (Vec<Person>, Vec<Part>, Vec<Part>);
 
-fn build_moving(b: &mut Builder<'_>) -> Result<Moving, AngineError> {
+fn build_moving(b: &mut Builder<'_>) -> Result<Moving, EngineError> {
     let body = models::person();
     let low = if b.f.has(LOD) { coarse_indices(&body.vertices, &body.indices) } else { Vec::new() };
     let desc = MeshDesc { vertices: &body.vertices, indices: &body.indices, low_indices: &low, skin: &body.skin };
@@ -1308,7 +1308,7 @@ fn evening(c: Vec3) -> Vec3 {
 }
 
 /// Heaps of shovelled snow bring the scene to exactly `DRAWS` items and `TRIANGLES` triangles.
-fn fill_with_snow_heaps(b: &mut Builder<'_>, moving: usize) -> Result<(), AngineError> {
+fn fill_with_snow_heaps(b: &mut Builder<'_>, moving: usize) -> Result<(), EngineError> {
     let count = (NightScene::DRAWS - moving - b.items.len()) as u32;
     let left = NightScene::TRIANGLES - b.triangles;
     let drift = MaterialDesc {

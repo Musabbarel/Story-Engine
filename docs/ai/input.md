@@ -43,8 +43,8 @@ Rebinding = load another file and call `sampler.set_map(map)` (held state is res
 ## API
 
 ```rust
-ActionMap::from_ron_str(text, origin) -> Result<ActionMap, AngineError>
-ActionMap::load(path) -> Result<ActionMap, AngineError>
+ActionMap::from_ron_str(text, origin) -> Result<ActionMap, EngineError>
+ActionMap::load(path) -> Result<ActionMap, EngineError>
 map.action("jump") -> Option<ActionId>;  map.axis("move_x") -> Option<AxisId>   // resolve once at setup
 
 sampler.set_toggle(action, true);  sampler.release_toggles();   // press on, press off
@@ -62,7 +62,7 @@ pub enum RawEvent {
 
 winit_edge::from_window_event(&WindowEvent) -> Option<RawEvent>        // keyboard (repeats ignored), mouse buttons
 winit_edge::from_device_event(&DeviceEvent) -> Option<RawEvent>        // raw mouse motion
-GamepadPoller::new() -> Result<GamepadPoller, AngineError>;  poller.poll(&mut sampler)   // gilrs
+GamepadPoller::new() -> Result<GamepadPoller, EngineError>;  poller.poll(&mut sampler)   // gilrs
 
 impl Recorder {
     pub fn new(capacity_steps: usize) -> Recorder;                      // allocates once
@@ -70,11 +70,11 @@ impl Recorder {
     pub fn len(&self) -> usize;       pub fn is_empty(&self) -> bool;
     pub fn lost(&self) -> u64;        pub fn steps(&self) -> &[StepInput];
     pub fn to_text(&self, map: &ActionMap) -> String;                  // allocates; not for use inside a frame
-    pub fn save(&self, path: &Path, map: &ActionMap) -> Result<(), AngineError>;   // E0209
+    pub fn save(&self, path: &Path, map: &ActionMap) -> Result<(), EngineError>;   // E0209
 }
 impl Replayer {
-    pub fn load(path: &Path, map: &ActionMap) -> Result<Replayer, AngineError>;    // E0209, E0208
-    pub fn from_text(text: &str, map: &ActionMap, origin: &str) -> Result<Replayer, AngineError>;   // E0208
+    pub fn load(path: &Path, map: &ActionMap) -> Result<Replayer, EngineError>;    // E0209, E0208
+    pub fn from_text(text: &str, map: &ActionMap, origin: &str) -> Result<Replayer, EngineError>;   // E0208
     pub fn next_step(&mut self) -> Option<StepInput>;                  // copies one record; does not allocate
     pub fn remaining(&self) -> usize; pub fn rewind(&mut self);
 }
@@ -130,14 +130,14 @@ Traits: `StepInput`: Clone, Copy, Debug, Default, PartialEq (not Eq: it holds fl
 | E0209 | recording_file_failed | recording cannot be read or written |
 | E0210 | gamepad_unavailable | gilrs could not start; keyboard and mouse still work |
 
-`angine explain E0202` prints cause and fix.
+`story-engine explain E0202` prints cause and fix.
 
-## Example (compiled, no window: `cargo run -p angine-engine --example input`)
+## Example (compiled, no window: `cargo run -p story-engine --example input`)
 
 ```rust
 //! Input example without a window: bindings from RON, a tap between two steps, record and replay.
-//! Run: cargo run -p angine-engine --example input
-use angine_engine::core::input::{ActionMap, InputSampler, Key, RawEvent, Recorder, Replayer};
+//! Run: cargo run -p story-engine --example input
+use story_engine::core::input::{ActionMap, InputSampler, Key, RawEvent, Recorder, Replayer};
 
 const BINDINGS: &str = r#"(
     actions: { "jump": [Key(Space), Pad(South)], "fire": [Mouse(Left)] },

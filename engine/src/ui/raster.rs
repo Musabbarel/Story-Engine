@@ -64,7 +64,7 @@ impl Ui<'_> {
         }
         out
     }
-    pub fn save_png(&self, path: impl AsRef<Path>, bg: Color, images: &[Image<'_>]) -> Result<(), AngineError> {
+    pub fn save_png(&self, path: impl AsRef<Path>, bg: Color, images: &[Image<'_>]) -> Result<(), EngineError> {
         self.check()?;
         let path = path.as_ref();
         let write = || -> Result<(), png::EncodingError> {
@@ -74,6 +74,6 @@ impl Ui<'_> {
             writer.write_image_data(&self.raster(bg, images))?;
             writer.finish()
         };
-        write().map_err(|e| AngineError::new(error::UI_PNG, path.display().to_string(), e.to_string(), "writable PNG"))
+        write().map_err(|e| EngineError::new(error::UI_PNG, path.display().to_string(), e.to_string(), "writable PNG"))
     }
 }

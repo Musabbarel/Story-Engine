@@ -4,7 +4,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 
 use super::{ChannelRec, NONE, Package};
 use crate::anim::{Bone, Clip, Skeleton, Socket, Tracks, Transform};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 
 /// A skin whose joints are in an order that `Skeleton` accepts.
 pub struct PackageSkin {
@@ -55,7 +55,7 @@ impl Package {
 
     /// A node `socket_NAME` directly below a joint becomes the socket `NAME`. E0430 when a joint hangs from another one through a node that is no joint, or when root joints hang from
     /// different nodes.
-    pub fn skin(&self, skin: usize) -> Result<PackageSkin, AngineError> {
+    pub fn skin(&self, skin: usize) -> Result<PackageSkin, EngineError> {
         let joints: Vec<_> = self.joints.iter().filter(|j| j.skin as usize == skin).collect();
         // Nodes are parent-first, so sorting by node puts parents first here too.
         let mut order: Vec<usize> = (0..joints.len()).collect();
@@ -64,7 +64,7 @@ impl Package {
         let bone_of = |node: u32| nodes.iter().position(|&n| n == node);
         let unsupported = |node: u32, what: &str, limit: &str| {
             let name = self.name(self.nodes[node as usize].name);
-            Err(AngineError::new(error::SKIN_UNSUPPORTED, format!("skin {skin}, joint {name}"), what, limit))
+            Err(EngineError::new(error::SKIN_UNSUPPORTED, format!("skin {skin}, joint {name}"), what, limit))
         };
         let mut root = None;
         let mut bones = Vec::with_capacity(joints.len());
@@ -106,7 +106,7 @@ impl Package {
     }
 
     /// Clip number `clip` for a skin. Channels of nodes that are not its bones are left out.
-    pub fn clip(&self, clip: usize, skin: &PackageSkin) -> Result<Clip, AngineError> {
+    pub fn clip(&self, clip: usize, skin: &PackageSkin) -> Result<Clip, EngineError> {
         let channels = || self.channels.iter().filter(|c| c.clip as usize == clip);
         let times = |c: &ChannelRec| &self.anim[c.first_time as usize..][..c.count as usize];
         let mut tracks = vec![Tracks::default(); skin.nodes.len()];

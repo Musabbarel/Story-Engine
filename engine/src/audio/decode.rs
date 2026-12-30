@@ -11,13 +11,13 @@ use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
-use crate::core::error::{self, AngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo};
 
 /// Largest decoded in-memory sound: 16 Mi samples (64 MB). Longer audio must be streamed.
 pub const MAX_SOUND_SAMPLES: usize = 16 * 1024 * 1024;
 
-fn err(info: &'static ErrorInfo, origin: &str, measured: impl Into<String>, limit: &str) -> AngineError {
-    AngineError::new(info, origin, measured, limit)
+fn err(info: &'static ErrorInfo, origin: &str, measured: impl Into<String>, limit: &str) -> EngineError {
+    EngineError::new(info, origin, measured, limit)
 }
 
 /// Interleaved f32 audio at its original sample rate.
@@ -35,7 +35,7 @@ impl Decoded {
 }
 
 /// Detects WAV or Ogg by magic bytes and decodes the whole file.
-pub fn decode_any(bytes: &[u8], origin: &str) -> Result<Decoded, AngineError> {
+pub fn decode_any(bytes: &[u8], origin: &str) -> Result<Decoded, EngineError> {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
         decode_wav(bytes, origin)
     } else if bytes.starts_with(b"OggS") {
@@ -61,7 +61,7 @@ fn u32le(b: &[u8], at: usize) -> u32 {
 }
 
 /// PCM 8/16/24/32-bit integer and 32-bit float WAV, mono or stereo.
-pub fn decode_wav(bytes: &[u8], origin: &str) -> Result<Decoded, AngineError> {
+pub fn decode_wav(bytes: &[u8], origin: &str) -> Result<Decoded, EngineError> {
     let bad = |m: String| err(error::AUDIO_FILE_MALFORMED, origin, m, "valid RIFF/WAVE file");
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(err(error::AUDIO_FORMAT_UNSUPPORTED, origin, "no RIFF/WAVE header", "RIFF/WAVE"));
@@ -152,9 +152,9 @@ pub trait PcmSource: Send {
     /// 1 or 2.
     fn channels(&self) -> usize;
     /// Appends at least one frame (interleaved) to `out` and returns the frame count; 0 means end of audio.
-    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, AngineError>;
+    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, EngineError>;
     /// Restarts from the first frame.
-    fn rewind(&mut self) -> Result<(), AngineError>;
+    fn rewind(&mut self) -> Result<(), EngineError>;
 }
 
 type Opener = Box<dyn Fn() -> std::io::Result<Box<dyn MediaSource>> + Send>;
@@ -171,7 +171,7 @@ pub struct OggSource {
 }
 
 impl OggSource {
-    pub fn open(path: &std::path::Path) -> Result<Self, AngineError> {
+    pub fn open(path: &std::path::Path) -> Result<Self, EngineError> {
         let p = path.to_path_buf();
         Self::new(
             Box::new(move || Ok(Box::new(std::fs::File::open(&p)?) as Box<dyn MediaSource>)),
@@ -179,14 +179,14 @@ impl OggSource {
         )
     }
 
-    pub fn from_bytes(bytes: Arc<[u8]>, origin: &str) -> Result<Self, AngineError> {
+    pub fn from_bytes(bytes: Arc<[u8]>, origin: &str) -> Result<Self, EngineError> {
         Self::new(
             Box::new(move || Ok(Box::new(Cursor::new(bytes.clone())) as Box<dyn MediaSource>)),
             origin.to_string(),
         )
     }
 
-    fn new(open: Opener, origin: String) -> Result<Self, AngineError> {
+    fn new(open: Opener, origin: String) -> Result<Self, EngineError> {
         let (format, decoder, track_id, rate, channels) = Self::start(&open, &origin)?;
         Ok(Self { open, origin, format, decoder, track_id, rate, channels })
     }
@@ -195,7 +195,7 @@ impl OggSource {
     fn start(
         open: &Opener,
         origin: &str,
-    ) -> Result<(Box<dyn FormatReader>, Box<dyn AudioDecoder>, u32, u32, usize), AngineError> {
+    ) -> Result<(Box<dyn FormatReader>, Box<dyn AudioDecoder>, u32, u32, usize), EngineError> {
         let src = open().map_err(|e| err(error::AUDIO_FILE_UNREADABLE, origin, e.to_string(), "readable file"))?;
         let mss = MediaSourceStream::new(src, Default::default());
         let mut hint = Hint::new();
@@ -238,7 +238,7 @@ impl PcmSource for OggSource {
         self.channels
     }
 
-    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, AngineError> {
+    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, EngineError> {
         let bad =
             |e: SymError| err(error::AUDIO_FILE_MALFORMED, &self.origin, e.to_string(), "decodable Vorbis packets");
         loop {
@@ -271,7 +271,7 @@ impl PcmSource for OggSource {
         }
     }
 
-    fn rewind(&mut self) -> Result<(), AngineError> {
+    fn rewind(&mut self) -> Result<(), EngineError> {
         let (format, decoder, ..) = Self::start(&self.open, &self.origin)?;
         self.format = format;
         self.decoder = decoder;
@@ -279,7 +279,7 @@ impl PcmSource for OggSource {
     }
 }
 
-pub fn decode_ogg(bytes: &[u8], origin: &str) -> Result<Decoded, AngineError> {
+pub fn decode_ogg(bytes: &[u8], origin: &str) -> Result<Decoded, EngineError> {
     let mut src = OggSource::from_bytes(Arc::from(bytes), origin)?;
     let mut samples = Vec::new();
     while src.read(&mut samples)? > 0 {

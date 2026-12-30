@@ -1,12 +1,12 @@
-//! Query and character timings. Run: cargo run --release -p angine-engine --example physics_bench
+//! Query and character timings. Run: cargo run --release -p story-engine --example physics_bench
 use std::time::Instant;
 
-use angine_engine::core::measure::{CountingAlloc, mean, percentile, section_begin, section_end};
-use angine_engine::physics::{
+use glam::{Vec2, Vec3};
+use story_engine::core::measure::{CountingAlloc, mean, percentile, section_begin, section_end};
+use story_engine::physics::{
     Bodies, BodiesConfig, BodyDesc, Character, CharacterConfig, CharacterInput, Collider, Filter, Overlap, Pose, Scene,
     Shape, StaticWorld, Triangle,
 };
-use glam::{Vec2, Vec3};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

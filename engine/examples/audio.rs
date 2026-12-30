@@ -1,7 +1,7 @@
 //! Audio example: offline render of a 3D sound, error format, and an optional quiet live check.
-//! Run: cargo run -p angine-engine --example audio            (no sound device needed)
-//!      cargo run -p angine-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
-use angine_engine::audio::{Audio, Bus, PlayOptions};
+//! Run: cargo run -p story-engine --example audio            (no sound device needed)
+//!      cargo run -p story-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
+use story_engine::audio::{Audio, Bus, PlayOptions};
 
 fn tone(freq: f32, rate: u32, seconds: f32) -> Vec<f32> {
     (0..(rate as f32 * seconds) as usize)

@@ -1,6 +1,6 @@
 //! Input example without a window: bindings from RON, a tap between two steps, record and replay.
-//! Run: cargo run -p angine-engine --example input
-use angine_engine::core::input::{ActionMap, InputSampler, Key, RawEvent, Recorder, Replayer};
+//! Run: cargo run -p story-engine --example input
+use story_engine::core::input::{ActionMap, InputSampler, Key, RawEvent, Recorder, Replayer};
 
 const BINDINGS: &str = r#"(
     actions: { "jump": [Key(Space), Pad(South)], "fire": [Mouse(Left)] },

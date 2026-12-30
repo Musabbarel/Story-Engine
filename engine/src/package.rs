@@ -14,7 +14,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::Vertex;
 
 pub const MAGIC: [u8; 8] = *b"ANGPAK01";
@@ -199,11 +199,11 @@ fn words<T: Word>(list: &[T]) -> (u32, Vec<u8>) {
     (list.len() as u32, out)
 }
 
-fn corrupt(what: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> AngineError {
-    AngineError::new(error::PACKAGE_CORRUPT, what, measured, limit)
+fn corrupt(what: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> EngineError {
+    EngineError::new(error::PACKAGE_CORRUPT, what, measured, limit)
 }
 
-fn read_words<T: Word>(data: &[u8], count: usize, section: &str) -> Result<Vec<T>, AngineError> {
+fn read_words<T: Word>(data: &[u8], count: usize, section: &str) -> Result<Vec<T>, EngineError> {
     if count.checked_mul(T::BYTES) != Some(data.len()) {
         return Err(corrupt(section, format!("{} bytes", data.len()), format!("{count} x {}", T::BYTES)));
     }
@@ -330,10 +330,10 @@ impl Package {
 
     /// Checks every offset, size and reference. Never panics on bad input and never allocates
     /// more than a small multiple of `file`.
-    pub fn from_bytes(file: &[u8]) -> Result<Package, AngineError> {
+    pub fn from_bytes(file: &[u8]) -> Result<Package, EngineError> {
         let limit = |m: String, l: &str| corrupt("header", m, l);
         if file.len() > MAX_FILE {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::PACKAGE_LIMIT,
                 "package",
                 format!("{} bytes", file.len()),
@@ -346,7 +346,7 @@ impl Package {
         let mut h = &file[8..HEADER];
         let (version, count) = (u32::get(&mut h), u32::get(&mut h));
         if version != VERSION {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::PACKAGE_VERSION,
                 "package",
                 format!("version {version}"),
@@ -396,11 +396,11 @@ impl Package {
                 Err(corrupt(SECTION[i], format!("{} bytes", bytes.len()), format!("{count} x {size}")))
             }
         };
-        fn table_of<T: Word>(data: &[(usize, &[u8])], i: usize) -> Result<Vec<T>, AngineError> {
+        fn table_of<T: Word>(data: &[(usize, &[u8])], i: usize) -> Result<Vec<T>, EngineError> {
             read_words(data[i].1, data[i].0, SECTION[i])
         }
         // Skins and clips store how many they are, their records are counted from the length.
-        fn grouped<T: Word>(data: &[(usize, &[u8])], i: usize) -> Result<Vec<T>, AngineError> {
+        fn grouped<T: Word>(data: &[(usize, &[u8])], i: usize) -> Result<Vec<T>, EngineError> {
             read_words(data[i].1, data[i].1.len() / T::BYTES, SECTION[i])
         }
 
@@ -455,7 +455,7 @@ impl Package {
     }
 
     /// Cross references between sections.
-    fn validate(&self) -> Result<(), AngineError> {
+    fn validate(&self) -> Result<(), EngineError> {
         let check = |ok: bool, section: &str, i: usize| {
             if ok { Ok(()) } else { Err(corrupt(section, format!("record {i} points outside"), "references in range")) }
         };
@@ -616,13 +616,13 @@ impl Package {
     }
 
     /// Writes to a temporary file next to `path`, then renames. Returns the size.
-    pub fn save(&self, path: &Path) -> Result<usize, AngineError> {
+    pub fn save(&self, path: &Path) -> Result<usize, EngineError> {
         let bytes = self.to_bytes();
         let fail = |e: std::io::Error| {
-            AngineError::new(error::PACKAGE_WRITE, path.display().to_string(), e.to_string(), "a writable path")
+            EngineError::new(error::PACKAGE_WRITE, path.display().to_string(), e.to_string(), "a writable path")
         };
         if bytes.len() > MAX_FILE {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::PACKAGE_LIMIT,
                 path.display().to_string(),
                 format!("{} bytes", bytes.len()),
@@ -642,9 +642,9 @@ impl Package {
         Ok(bytes.len())
     }
 
-    pub fn load(path: &Path) -> Result<Package, AngineError> {
+    pub fn load(path: &Path) -> Result<Package, EngineError> {
         let fail = |e: std::io::Error| {
-            AngineError::new(
+            EngineError::new(
                 error::PACK_INPUT_UNREADABLE,
                 path.display().to_string(),
                 e.to_string(),
@@ -653,7 +653,7 @@ impl Package {
         };
         let size = fs::metadata(path).map_err(fail)?.len();
         if size > MAX_FILE as u64 {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::PACKAGE_LIMIT,
                 path.display().to_string(),
                 format!("{size} bytes"),

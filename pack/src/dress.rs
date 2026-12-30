@@ -6,10 +6,10 @@ use crate::{
     source::*,
     tex::{self, Pixels},
 };
-use angine_engine::core::error::{DISPLACE_INVALID, DRESS_BUDGET, SCATTER_INVALID};
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{Map, Value};
 use std::{collections::HashMap, path::Path};
+use story_engine::core::error::{DISPLACE_INVALID, DRESS_BUDGET, SCATTER_INVALID};
 
 type Extras = Map<String, Value>;
 

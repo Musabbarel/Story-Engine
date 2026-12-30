@@ -1,19 +1,19 @@
 //! The player on foot without a window: walk a second on a floor, read the eye and the footsteps.
-//! Run: cargo run -p angine-engine --example fps
+//! Run: cargo run -p story-engine --example fps
 
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::input::{ActionMap, InputSampler, Key, RawEvent};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::fps::{Booms, Cues, Pad, Walker, camera};
-use angine_engine::physics::{Bodies, BodiesConfig, Collider, Pose, Shape, StaticWorld};
 use glam::Vec3;
+use story_engine::core::event::EventQueue;
+use story_engine::core::input::{ActionMap, InputSampler, Key, RawEvent};
+use story_engine::core::pool::WhenFull;
+use story_engine::fps::{Booms, Cues, Pad, Walker, camera};
+use story_engine::physics::{Bodies, BodiesConfig, Collider, Pose, Shape, StaticWorld};
 
 const BINDINGS: &str = r#"(
     actions: { "run": [Key(ShiftLeft)], "jump": [Key(Space)], "crouch": [Key(ControlLeft)] },
     axes: { "move_x": [Keys(neg: KeyA, pos: KeyD)], "move_y": [Keys(neg: KeyS, pos: KeyW)] },
 )"#;
 
-fn main() -> Result<(), angine_engine::core::error::AngineError> {
+fn main() -> Result<(), story_engine::core::error::EngineError> {
     let floor = Collider::new(0, Shape::cuboid(Vec3::new(20.0, 0.5, 20.0))?, Pose::at(Vec3::new(0.0, -0.5, 0.0)));
     let statics = StaticWorld::build(&[], &[floor]);
     let mut bodies = Bodies::new(BodiesConfig::default());

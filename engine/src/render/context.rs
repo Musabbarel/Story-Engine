@@ -7,7 +7,7 @@ use ash::{Device, Entry, Instance, ext, khr, vk};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle};
 use winit::window::Window;
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, EngineError, VkCtx};
 
 const VALIDATION_LAYER: &CStr = c"VK_LAYER_KHRONOS_validation";
 
@@ -53,21 +53,21 @@ pub(crate) struct VkContext {
 }
 
 impl VkContext {
-    pub fn new_windowed(window: &Window) -> Result<Self, AngineError> {
-        let win_err = |what: &str| AngineError::new(error::WINDOW_FAILED, what, "no raw handle", "valid handle");
+    pub fn new_windowed(window: &Window) -> Result<Self, EngineError> {
+        let win_err = |what: &str| EngineError::new(error::WINDOW_FAILED, what, "no raw handle", "valid handle");
         let display = window.display_handle().map_err(|_| win_err("display handle"))?.as_raw();
         let wh = window.window_handle().map_err(|_| win_err("window handle"))?.as_raw();
         Self::init(Some((display, wh)))
     }
 
-    pub fn new_headless() -> Result<Self, AngineError> {
+    pub fn new_headless() -> Result<Self, EngineError> {
         Self::init(None)
     }
 
-    fn init(win_handles: Option<(RawDisplayHandle, raw_window_handle::RawWindowHandle)>) -> Result<Self, AngineError> {
+    fn init(win_handles: Option<(RawDisplayHandle, raw_window_handle::RawWindowHandle)>) -> Result<Self, EngineError> {
         // SAFETY: loads libvulkan dynamically before any Vulkan handles exist.
         let entry = unsafe { Entry::load() }
-            .map_err(|e| AngineError::new(error::VULKAN_LOADER_MISSING, "libvulkan.so.1", e.to_string(), "loadable"))?;
+            .map_err(|e| EngineError::new(error::VULKAN_LOADER_MISSING, "libvulkan.so.1", e.to_string(), "loadable"))?;
 
         let (instance, debug, validation) = create_instance(&entry, win_handles.map(|(d, _)| d))?;
         let surface = if let Some((display, wh)) = win_handles {
@@ -170,7 +170,7 @@ impl VkContext {
         })
     }
 
-    pub fn wait_idle(&self) -> Result<(), AngineError> {
+    pub fn wait_idle(&self) -> Result<(), EngineError> {
         // SAFETY: valid device; the renderer owns the only queue and is not shared between threads.
         unsafe { self.device.device_wait_idle() }.ctx("vkDeviceWaitIdle")
     }
@@ -182,7 +182,7 @@ impl VkContext {
     }
 
     /// Records commands, submits them and waits until the GPU is done.
-    pub fn submit_oneshot(&self, record: impl FnOnce(&Device, vk::CommandBuffer)) -> Result<(), AngineError> {
+    pub fn submit_oneshot(&self, record: impl FnOnce(&Device, vk::CommandBuffer)) -> Result<(), EngineError> {
         let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
         // SAFETY: `upload_cmd` is only used synchronously on `&self` and waited via `upload_fence` before return.
         unsafe {
@@ -226,7 +226,7 @@ impl Drop for VkContext {
 
 type Created = (Instance, Option<(ext::debug_utils::Instance, vk::DebugUtilsMessengerEXT)>, &'static str);
 
-fn create_instance(entry: &Entry, display: Option<RawDisplayHandle>) -> Result<Created, AngineError> {
+fn create_instance(entry: &Entry, display: Option<RawDisplayHandle>) -> Result<Created, EngineError> {
     let mut exts: Vec<*const i8> = match display {
         Some(d) => ash_window::enumerate_required_extensions(d).ctx("enumerate_required_extensions")?.to_vec(),
         None => Vec::new(),
@@ -249,7 +249,7 @@ fn create_instance(entry: &Entry, display: Option<RawDisplayHandle>) -> Result<C
             );
         }
     }
-    let app = vk::ApplicationInfo::default().application_name(c"angine").api_version(vk::API_VERSION_1_3);
+    let app = vk::ApplicationInfo::default().application_name(c"story-engine").api_version(vk::API_VERSION_1_3);
     let ci = vk::InstanceCreateInfo::default()
         .application_info(&app)
         .enabled_extension_names(&exts)
@@ -288,7 +288,7 @@ struct Picked {
 fn pick_device(
     instance: &Instance,
     surface: Option<&(khr::surface::Instance, vk::SurfaceKHR)>,
-) -> Result<Picked, AngineError> {
+) -> Result<Picked, EngineError> {
     // SAFETY: `instance` is valid.
     let devices = unsafe { instance.enumerate_physical_devices() }.ctx("vkEnumeratePhysicalDevices")?;
     let mut best: Option<(u32, Picked)> = None;
@@ -353,7 +353,7 @@ fn pick_device(
         "Vulkan 1.3 + sync2 + dynamic rendering + graphics"
     };
     best.map(|(_, d)| d).ok_or_else(|| {
-        AngineError::new(
+        EngineError::new(
             error::NO_SUITABLE_GPU,
             "vkEnumeratePhysicalDevices",
             format!("seen: {}", seen.trim_end()),

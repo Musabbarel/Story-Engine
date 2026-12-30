@@ -5,7 +5,7 @@ use std::sync::Arc;
 use glam::{DMat3, DVec3, Mat3, Quat, Vec3};
 
 use super::narrow::{Cloud, thickness};
-use crate::core::error::{AngineError, HULL_INVALID, SHAPE_INVALID};
+use crate::core::error::{EngineError, HULL_INVALID, SHAPE_INVALID};
 
 pub const MAX_HULL_VERTICES: usize = 32;
 /// Smallest accepted radius, half extent or hull thickness, in metres.
@@ -130,20 +130,20 @@ pub(super) enum Kind {
 pub struct Shape(pub(super) Kind);
 
 impl Shape {
-    pub fn sphere(radius: f32) -> Result<Self, AngineError> {
+    pub fn sphere(radius: f32) -> Result<Self, EngineError> {
         check("sphere radius", radius, MIN_SIZE)?;
         Ok(Self(Kind::Sphere { radius }))
     }
 
     /// Capsule along local Y. `height` is the full height, caps included: at least `2 * radius`.
-    pub fn capsule(radius: f32, height: f32) -> Result<Self, AngineError> {
+    pub fn capsule(radius: f32, height: f32) -> Result<Self, EngineError> {
         check("capsule radius", radius, MIN_SIZE)?;
         check("capsule height", height, 2.0 * radius)?;
         Ok(Self(Kind::Capsule { radius, half: height * 0.5 - radius }))
     }
 
     /// Box from its half extents (half of width, height, depth).
-    pub fn cuboid(half: Vec3) -> Result<Self, AngineError> {
+    pub fn cuboid(half: Vec3) -> Result<Self, EngineError> {
         for h in half.to_array() {
             check("box half extent", h, MIN_SIZE)?;
         }
@@ -152,8 +152,8 @@ impl Shape {
 
     /// Convex hull of 4 to 32 points that are not all in one plane. Points inside the hull are
     /// allowed and only cost time. Allocates once; clones share the points.
-    pub fn hull(points: &[Vec3]) -> Result<Self, AngineError> {
-        let bad = |measured: String, limit: &str| Err(AngineError::new(HULL_INVALID, "Shape::hull", measured, limit));
+    pub fn hull(points: &[Vec3]) -> Result<Self, EngineError> {
+        let bad = |measured: String, limit: &str| Err(EngineError::new(HULL_INVALID, "Shape::hull", measured, limit));
         if !(4..=MAX_HULL_VERTICES).contains(&points.len()) {
             return bad(format!("{} points", points.len()), "4..=32 points");
         }
@@ -406,11 +406,11 @@ impl Shape {
     }
 }
 
-fn check(what: &str, value: f32, min: f32) -> Result<(), AngineError> {
+fn check(what: &str, value: f32, min: f32) -> Result<(), EngineError> {
     if value.is_finite() && value >= min {
         return Ok(());
     }
-    Err(AngineError::new(SHAPE_INVALID, what, format!("{value} m"), format!("finite and >= {min} m")))
+    Err(EngineError::new(SHAPE_INVALID, what, format!("{value} m"), format!("finite and >= {min} m")))
 }
 
 /// A shape placed in the world. `id` is yours: queries report it back in `ObjectId`.

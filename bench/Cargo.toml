@@ -1,11 +1,11 @@
 [package]
-name = "angine-bench"
+name = "story-engine-bench"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 # For comparison only. The engine never depends on another physics crate.
 [dev-dependencies]
-angine-engine = { path = "../engine" }
+story-engine = { path = "../engine" }
 glam = "0.34.4"
 rapier3d = "0.36.1"

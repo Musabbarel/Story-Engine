@@ -3,7 +3,7 @@ mod font;
 mod raster;
 pub use raster::Image;
 mod widgets;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 pub use font::{DEFAULT_FONT, Font, Size};
 pub use widgets::*;
 
@@ -94,9 +94,9 @@ impl<'a> Ui<'a> {
     pub fn batches(&self) -> &[Batch] {
         &self.batches
     }
-    pub fn check(&self) -> Result<(), AngineError> {
+    pub fn check(&self) -> Result<(), EngineError> {
         if self.full {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::UI_FULL,
                 "UI",
                 "overflow",

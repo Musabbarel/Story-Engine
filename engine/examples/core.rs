@@ -1,9 +1,9 @@
-//! Frame arena and fixed step example. Run: cargo run -p angine-engine --example core
+//! Frame arena and fixed step example. Run: cargo run -p story-engine --example core
 use std::time::Duration;
 
-use angine_engine::core::arena::FrameArena;
-use angine_engine::core::error::AngineError;
-use angine_engine::core::step::FixedStep;
+use story_engine::core::arena::FrameArena;
+use story_engine::core::error::EngineError;
+use story_engine::core::step::FixedStep;
 
 fn main() {
     let mut arena = FrameArena::new(4096);
@@ -35,6 +35,6 @@ fn main() {
     // Exhaustion is an error, never a silent grow.
     let tiny = FrameArena::new(8);
     tiny.alloc(1u64).unwrap();
-    let err: AngineError = tiny.alloc(1u64).unwrap_err().into();
+    let err: EngineError = tiny.alloc(1u64).unwrap_err().into();
     println!("{err}");
 }

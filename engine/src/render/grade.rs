@@ -2,7 +2,7 @@
 
 use ash::{Device, vk};
 
-use crate::core::error::{AngineError, VkCtx};
+use crate::core::error::{EngineError, VkCtx};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuImage, ImageDesc};
 use crate::render::context::VkContext;
@@ -35,7 +35,7 @@ impl Grade {
         single: vk::DescriptorSetLayout,
         scene: &GpuImage,
         black: &GpuImage,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
         let mut image = |level: u32| {

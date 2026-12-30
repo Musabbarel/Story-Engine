@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::data::{CameraDef, DriveDef, Parts, SeatDef, Sounds, VehicleDef};
 use super::water::Water;
 use super::{Boat, Gauges, ModelStep, VehicleInput, VehicleModel, Wheeled, bad_save, is_made_of};
-use crate::core::error::{AngineError, VEHICLE_LIMIT, VEHICLE_VALUE};
+use crate::core::error::{EngineError, VEHICLE_LIMIT, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::core::step::FixedStep;
 use crate::physics::{
@@ -79,31 +79,31 @@ pub struct Vehicle<M: VehicleModel> {
 }
 
 impl Vehicle<Wheeled> {
-    pub fn spawn_car(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, AngineError> {
+    pub fn spawn_car(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, EngineError> {
         match &def.drive {
             DriveDef::Wheeled(drive) => Self::spawn(def, pose, bodies, Wheeled::new(drive.clone())),
-            DriveDef::Boat(_) => Err(AngineError::new(VEHICLE_VALUE, &*def.name, "drive: Boat", "drive: Wheeled")),
+            DriveDef::Boat(_) => Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Boat", "drive: Wheeled")),
         }
     }
 }
 
 impl Vehicle<Boat> {
-    pub fn spawn_boat(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, AngineError> {
+    pub fn spawn_boat(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, EngineError> {
         match &def.drive {
             DriveDef::Boat(drive) => Self::spawn(def, pose, bodies, Boat::new(drive.clone())),
-            DriveDef::Wheeled(_) => Err(AngineError::new(VEHICLE_VALUE, &*def.name, "drive: Wheeled", "drive: Boat")),
+            DriveDef::Wheeled(_) => Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Wheeled", "drive: Boat")),
         }
     }
 }
 
 impl<M: VehicleModel> Vehicle<M> {
-    fn spawn(def: &VehicleDef, pose: Pose, bodies: &mut Bodies, model: M) -> Result<Self, AngineError> {
+    fn spawn(def: &VehicleDef, pose: Pose, bodies: &mut Bodies, model: M) -> Result<Self, EngineError> {
         if let Some(error) = def.check().into_iter().next() {
             return Err(error);
         }
         let body = bodies
             .spawn(&def.body_desc(pose)?)
-            .ok_or_else(|| AngineError::new(VEHICLE_LIMIT, &*def.name, "no free body", "BodiesConfig::bodies"))?;
+            .ok_or_else(|| EngineError::new(VEHICLE_LIMIT, &*def.name, "no free body", "BodiesConfig::bodies"))?;
         Ok(Self { sounds: def.sounds, parts: def.parts, ..Self::new(body, &def.seat, def.camera, bodies, model)? })
     }
 
@@ -114,7 +114,7 @@ impl<M: VehicleModel> Vehicle<M> {
         camera: CameraDef,
         bodies: &Bodies,
         model: M,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let heading = bodies.get(body).map_or(0.0, |b| heading(b.pose().rotation()));
         let now = Shell {
             body,
@@ -399,7 +399,7 @@ impl<M: VehicleModel> Vehicle<M> {
     }
 
     /// Takes over a save, after `Bodies::restore` of the same moment. Refuses damaged ones and stays as it is.
-    pub fn adopt(&mut self, saved: &VehicleSave<M::Save>, bodies: &Bodies) -> Result<(), AngineError> {
+    pub fn adopt(&mut self, saved: &VehicleSave<M::Save>, bodies: &Bodies) -> Result<(), EngineError> {
         let s = &saved.shell;
         let looks = s.look_yaw.abs() <= PI + 1e-3 && s.look_pitch.abs() <= 1.2;
         let boom = |b: &(f32, f32)| b.0.abs() <= PI + 1e-3 && (0.0..=self.camera.chase_distance).contains(&b.1);

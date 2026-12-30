@@ -6,7 +6,7 @@ use super::bodies::Bodies;
 use super::body::{Body, BodyDesc, Motion};
 use super::shape::{Layers, Pose, Radians, Shape, SurfaceId};
 use super::world::{Filter, Hit, ObjectId, Overlap, Scene, StaticWorld};
-use crate::core::error::{AngineError, CHARACTER_CONFIG_INVALID, SAVED_STATE_INVALID};
+use crate::core::error::{CHARACTER_CONFIG_INVALID, EngineError, SAVED_STATE_INVALID};
 use crate::core::pool::Handle;
 use crate::core::step::FixedStep;
 use serde::{Deserialize, Serialize};
@@ -223,7 +223,7 @@ struct Slide {
 
 impl Character {
     /// Takes one slot in `bodies` for its own body.
-    pub fn new(config: CharacterConfig, position: Vec3, bodies: &mut Bodies) -> Result<Self, AngineError> {
+    pub fn new(config: CharacterConfig, position: Vec3, bodies: &mut Bodies) -> Result<Self, EngineError> {
         let c = &config;
         let degrees = c.slope_limit.get().to_degrees();
         for (name, value, min, max) in [
@@ -251,7 +251,7 @@ impl Character {
         ] {
             if !(min..=max).contains(&value) {
                 let limit = format!("{min}..={max}");
-                return Err(AngineError::new(CHARACTER_CONFIG_INVALID, name, value.to_string(), limit));
+                return Err(EngineError::new(CHARACTER_CONFIG_INVALID, name, value.to_string(), limit));
             }
         }
         let standing = Shape::capsule(c.radius, c.height)?;
@@ -261,7 +261,7 @@ impl Character {
         (desc.layers, desc.collides_with) = (c.layers, c.collides_with);
         let Some(body) = bodies.spawn(&desc) else {
             let limit = "a free slot in Bodies";
-            return Err(AngineError::new(CHARACTER_CONFIG_INVALID, "Character::new", "no free slot", limit));
+            return Err(EngineError::new(CHARACTER_CONFIG_INVALID, "Character::new", "no free slot", limit));
         };
         Ok(Self {
             position,
@@ -312,7 +312,7 @@ impl Character {
 
     /// Takes over a saved state and moves its own body there. Restore `bodies` before this. A save
     /// is untrusted: every field is checked first and a bad one changes nothing (E1302).
-    pub fn restore(&mut self, save: &CharacterSave, bodies: &mut Bodies) -> Result<(), AngineError> {
+    pub fn restore(&mut self, save: &CharacterSave, bodies: &mut Bodies) -> Result<(), EngineError> {
         let crouched = self.crouching;
         self.read_state(save)?;
         if crouched != self.crouching {
@@ -326,11 +326,11 @@ impl Character {
     }
 
     /// Bind to a restored pool without teleporting or invalidating its contact cache.
-    pub fn adopt(&mut self, save: &CharacterSave, body: Handle<Body>, bodies: &Bodies) -> Result<(), AngineError> {
+    pub fn adopt(&mut self, save: &CharacterSave, body: Handle<Body>, bodies: &Bodies) -> Result<(), EngineError> {
         let mut candidate = self.clone();
         candidate.read_state(save)?;
         if !bodies.matches_character(body, candidate.shape(), candidate.position) {
-            return Err(AngineError::new(SAVED_STATE_INVALID, "Character", "body", "matching kinematic capsule"));
+            return Err(EngineError::new(SAVED_STATE_INVALID, "Character", "body", "matching kinematic capsule"));
         }
         candidate.bind(body);
         *self = candidate;
@@ -340,7 +340,7 @@ impl Character {
         self.body = body;
         self.filter.exclude = Some(Bodies::object(body));
     }
-    pub(crate) fn read_state(&mut self, save: &CharacterSave) -> Result<(), AngineError> {
+    pub(crate) fn read_state(&mut self, save: &CharacterSave) -> Result<(), EngineError> {
         let finite = |v: &[f32; 3]| v.iter().all(|x| x.is_finite());
         let bad: Vec<&str> = [
             (finite(&save.position), "position"),
@@ -358,7 +358,7 @@ impl Character {
         .map(|c| c.1)
         .collect();
         if !bad.is_empty() {
-            return Err(AngineError::new(SAVED_STATE_INVALID, "Character", bad.join(", "), "finite numbers"));
+            return Err(EngineError::new(SAVED_STATE_INVALID, "Character", bad.join(", "), "finite numbers"));
         }
 
         (self.position, self.velocity) = (save.position.into(), save.velocity.into());

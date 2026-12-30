@@ -5,7 +5,7 @@ use std::path::Path;
 use glam::{Mat4, Quat, Vec3};
 
 use crate::anim::{Character, Clip, Skeleton};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::pool::Handle;
 use crate::fracture::{Definition, Fractures, Material, Record};
 use crate::package::{NONE, Package, VolumeRec};
@@ -17,8 +17,8 @@ use crate::physics::{
 pub const INTACT: u32 = 1 << 31;
 
 /// A coded `game_load_failed` error.
-pub fn fail(subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> AngineError {
-    AngineError::new(error::GAME_LOAD, subject.into(), measured.into(), limit.into())
+pub fn fail(subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> EngineError {
+    EngineError::new(error::GAME_LOAD, subject.into(), measured.into(), limit.into())
 }
 
 /// A level node the simulation moves.
@@ -29,7 +29,7 @@ pub struct Prop {
 }
 
 /// The volume of the spawn `name`; its `min` is the point.
-pub fn spawn<'a>(level: &'a Package, name: &str) -> Result<&'a VolumeRec, AngineError> {
+pub fn spawn<'a>(level: &'a Package, name: &str) -> Result<&'a VolumeRec, EngineError> {
     level
         .volumes
         .iter()
@@ -51,7 +51,7 @@ pub fn node_pose(level: &Package, node: u32) -> (Mat4, Pose, Vec3) {
 }
 
 /// Box around the meshes of a node, in node space times its scale.
-pub fn node_bounds(level: &Package, node: u32) -> Result<(Vec3, Vec3), AngineError> {
+pub fn node_bounds(level: &Package, node: u32) -> Result<(Vec3, Vec3), EngineError> {
     let scale = node_pose(level, node).2;
     let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for i in level.instances.iter().filter(|i| i.node == node && i.flags & 2 == 0) {
@@ -77,13 +77,13 @@ pub fn corners(min: Vec3, max: Vec3) -> [Vec3; 8] {
 }
 
 /// A hull around the node's meshes.
-pub fn node_hull(level: &Package, node: u32) -> Result<Shape, AngineError> {
+pub fn node_hull(level: &Package, node: u32) -> Result<Shape, EngineError> {
     let (min, max) = node_bounds(level, node)?;
     Shape::hull(&corners(min, max))
 }
 
 /// A dynamic body for the node at the spawn `name`.
-pub fn prop(level: &Package, bodies: &mut Bodies, name: &str, density: f32) -> Result<Prop, AngineError> {
+pub fn prop(level: &Package, bodies: &mut Bodies, name: &str, density: f32) -> Result<Prop, EngineError> {
     let node = spawn(level, name)?.node;
     let desc = BodyDesc::dynamic(node_hull(level, node)?, density, node_pose(level, node).1)?;
     let body = Some(bodies.spawn(&desc).ok_or_else(|| fail(name, "no free body", "a larger pool"))?);
@@ -91,7 +91,7 @@ pub fn prop(level: &Package, bodies: &mut Bodies, name: &str, density: f32) -> R
 }
 
 /// The level's colliders. Those of the node named `barrier` get the layers `barrier_layers`.
-pub fn statics(level: &Package, barrier_layers: Layers) -> Result<StaticWorld, AngineError> {
+pub fn statics(level: &Package, barrier_layers: Layers) -> Result<StaticWorld, EngineError> {
     let (mut solids, mut triangles) = (Vec::new(), Vec::new());
     for c in &level.colliders {
         let (world, pose, scale) = node_pose(level, c.node);
@@ -128,7 +128,7 @@ pub fn door(
     bodies: &mut Bodies,
     name: &str,
     degrees: f32,
-) -> Result<(Prop, Handle<Joint>), AngineError> {
+) -> Result<(Prop, Handle<Joint>), EngineError> {
     let node = spawn(level, name)?.node;
     let (min, max) = node_bounds(level, node)?;
     let pose = node_pose(level, node).1;
@@ -167,7 +167,7 @@ pub fn breakables(
     level: &Package,
     bodies: &mut Bodies,
     capacity: usize,
-) -> Result<(Fractures, Vec<u32>), Vec<AngineError>> {
+) -> Result<(Fractures, Vec<u32>), Vec<EngineError>> {
     let one = |e| vec![e];
     let mut fractures = Fractures::new(capacity);
     let mut nodes = Vec::new();
@@ -228,7 +228,7 @@ pub struct Rig {
 
 /// Skeleton, clips and actions of the first skin of a package. `events` are the marker names the actions
 /// file may use.
-pub fn rig(package: Package, actions: &Path, events: &[&str]) -> Result<Rig, Vec<AngineError>> {
+pub fn rig(package: Package, actions: &Path, events: &[&str]) -> Result<Rig, Vec<EngineError>> {
     let one = |e| vec![e];
     let skin = package.skin(0).map_err(one)?;
     let clips = package

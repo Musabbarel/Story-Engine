@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::data::BoatDef;
 use super::{Gauges, ModelStep, VehicleModel, bad_save};
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::step::FixedStep;
 
 pub const MAX_PONTOONS: usize = 8;
@@ -146,7 +146,7 @@ impl VehicleModel for Boat {
         self.now
     }
 
-    fn restore(&mut self, s: &BoatSave) -> Result<(), AngineError> {
+    fn restore(&mut self, s: &BoatSave) -> Result<(), EngineError> {
         let rudder = self.def.max_rudder * 1.001;
         let ok = s.rudder.abs() <= rudder
             && s.last_rudder.abs() <= rudder

@@ -1,15 +1,15 @@
-//! Headless render example: one mesh, one texture, 20 instances. Run: cargo run -p angine-engine --example render
+//! Headless render example: one mesh, one texture, 20 instances. Run: cargo run -p story-engine --example render
 use std::path::Path;
 
-use angine_engine::core::error::AngineError;
-use angine_engine::core::measure::Scopes;
-use angine_engine::render::{
+use glam::{Mat4, Vec2, Vec3};
+use story_engine::core::error::EngineError;
+use story_engine::core::measure::Scopes;
+use story_engine::render::{
     Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
     TextureData, Vertex,
 };
-use glam::{Mat4, Vec2, Vec3};
 
-fn main() -> Result<(), AngineError> {
+fn main() -> Result<(), EngineError> {
     let mut renderer = Renderer::headless((1280, 720), &RenderConfig::default())?;
 
     // Loading: allocates and waits for the GPU.

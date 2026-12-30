@@ -622,3 +622,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (lisansa CC0 cümlesi; GitHub sayfasını beğenmedi)
 - Yapılan iş: LICENSE bölüm 1'e "Sample Material" cümlesi, resmi CC0 metni (LICENSE-CC0) ve Türkçe özete bölüm eklendi. README motorun amacını (optimizasyon, ajan kullanımı) ve ajan dosyalarını anlatacak şekilde yeniden yazıldı, oyun resimleri kaldırıldı.
+
+## 2026-12-30 10:35
+- Ajan: alt ajan (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Motorun açık API'si sürüm 1 öncesi okunarak incelendi (F10). 21 tuzak, 8 tutarsızlık, gizlenecek öğeler, belge hataları ve `angine new game` şablon önerisi target/ajan/api-inceleme.md içine yazıldı. Kaynak değişmedi; derleme ve test yapılmadı. drive.rs ile bazı belgeler okunmadı.
+
+## 2026-12-30 10:42
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (ikon ve sayfa metni)
+- Yapılan iş: 6 geçici ikon çizildi, kullanıcı 4'ü (kamp ateşi) seçti, assets/icon.svg değişti. README'deki "in development" cümlesi sadeleşti. CC0 metni licenses/ altına taşındı: kökte durunca GitHub depoyu CC0 gibi gösteriyordu.
+
+## 2026-12-30 11:20
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı ("angine kısmını düzelt, sonra mola ver")
+- Yapılan iş: "angine" adı her yerde Story Engine oldu: komut `story-engine`, crate'ler, belgeler (209 dosya). Temiz kopyada 613 test geçti, 0 kaldı; clippy ve fmt temiz; 12 modelde 0 hata. Uzun testlerden `interrupt_walk` ilk geçişte kayıt dosyası henüz yokken kaldı, dosya oluşunca geçti (292 s). Kullanıcının test dünyası kayıtları yeni klasöre kopyalandı, açıldığı denendi; eskiler yerinde. Betik bir ajan uygulamasının durum klasöründe (`.agent-office`, git dışı) 54 dosyada proje adını yanlışlıkla değiştirdi; geri alındı, betiğe istisna eklendi. Mola için Sonnet-2 (G7) ve Opus-2 (motor onarımları) durduruldu, yarım işleri duruyor.

@@ -1,9 +1,9 @@
 //! Input-only regressions for the playable yard. Run slow cases individually with --release --ignored.
 mod common;
-use angine_engine::core::input::{InputSampler, Key::*, MouseButton, RawEvent, Recorder};
-use angine_engine::core::measure::{self, CountingAlloc};
 use common::Driver;
 use glam::{Vec3, vec3};
+use story_engine::core::input::{InputSampler, Key::*, MouseButton, RawEvent, Recorder};
+use story_engine::core::measure::{self, CountingAlloc};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -220,7 +220,7 @@ fn random_walk() {
             }
             peak = peak.max(count);
             assert!(count <= max_bodies && w.sounds.len() <= 64);
-            assert!(w.particles.live() <= angine_engine::particles::CAPACITY);
+            assert!(w.particles.live() <= story_engine::particles::CAPACITY);
         }
         if let Some(dir) = std::env::var_os("PLAY_RECORD_DIR") {
             rec.save(&std::path::PathBuf::from(dir).join(format!("seed{seed}.rec")), d.game.action_map()).unwrap();
@@ -241,7 +241,7 @@ fn drop_during_reload_removes_held_model() {
     d.wait(25);
     d.tap(KeyR);
     d.wait(10);
-    assert_eq!(d.game.world().weapons[0].state(), angine_engine::combat::WeaponState::Reloading);
+    assert_eq!(d.game.world().weapons[0].state(), story_engine::combat::WeaponState::Reloading);
     d.tap(KeyG);
     assert!(!d.game.world().owned[0]);
     assert!(d.game.hands(1., &mut Default::default()).1.is_none(), "pistol drawn twice");
@@ -367,7 +367,7 @@ fn resize_during_play() {
 #[test]
 #[ignore = "slow: replay every prefix of tour's walk.rec"]
 fn interrupt_walk() {
-    use angine_engine::core::input::Replayer;
+    use story_engine::core::input::Replayer;
     let mut d = Driver::new();
     let path = common::root().join("../target/test-dunyasi/walk.rec");
     let mut replay = Replayer::load(&path, d.game.action_map()).unwrap();
@@ -655,7 +655,7 @@ fn carried_crate_cannot_force_the_door() {
     d.tap(KeyE);
     assert_eq!(d.game.world().carried, Some(6));
     let mut widest = 0f32;
-    let mut watch = |g: &angine_game::Game| {
+    let mut watch = |g: &story_engine_game::Game| {
         let w = g.world();
         widest = widest.max(w.bodies.hinge_angle(w.hinge).unwrap().abs());
         false

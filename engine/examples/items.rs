@@ -1,12 +1,12 @@
-//! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p angine-engine --example items
-use angine_engine::combat::{
+//! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p story-engine --example items
+use glam::{Mat4, Quat, Vec3};
+use story_engine::combat::{
     ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Names,
     Weapon, WeaponInput,
 };
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
-use glam::{Mat4, Quat, Vec3};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Loading: the only part that allocates. The game lists what its item files may name.

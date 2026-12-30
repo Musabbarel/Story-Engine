@@ -62,7 +62,7 @@ returns `None`.
 ### Joints
 
 ```rust
-bodies.join(a, Some(b) or None for the world, JointDesc) -> Result<Handle<Joint>, AngineError>
+bodies.join(a, Some(b) or None for the world, JointDesc) -> Result<Handle<Joint>, EngineError>
 JointDesc::hinge(anchor, axis).limits(Radians, Radians).friction(newton_metres)
 JointDesc::fixed(anchor)   JointDesc::ball(anchor)       // anchor and axis in the world, at the current poses
 bodies.hinge_angle(joint) -> Option<f32>                 // radians, 0 when joined
@@ -76,7 +76,7 @@ Joined bodies do not collide with each other. A door joined to the world does co
 ## Shapes, world and queries
 
 ```rust
-Shape::sphere(radius) -> Result<Shape, AngineError>
+Shape::sphere(radius) -> Result<Shape, EngineError>
 Shape::capsule(radius, height)          // along local Y; height includes the caps, >= 2 * radius
 Shape::cuboid(half_extents)             // half of width, height, depth
 Shape::hull(&points)                    // 4..=32 points that enclose a volume
@@ -143,7 +143,7 @@ walking, wading). `player.save()` gives a serde `physics::CharacterSave`.
 
 ## Between-step checkpoints
 
-Run `cargo run --release -p angine-engine --example bodies_save` for a compiled JSON round trip.
+Run `cargo run --release -p story-engine --example bodies_save` for a compiled JSON round trip.
 Drain impacts and game events first, or save any events the next step consumes. Keep the game’s
 handles and `bodies.save()` (serde `BodiesSave`) together. Use the same build and floating-point
 environment. The workspace enables serde_json's float_roundtrip feature.
@@ -218,25 +218,25 @@ with a 16 MiB limit per checkpoint copy. The limit is independent of play time.
 
 ## Measure and test
 
-    cargo run --release -p angine-engine --example physics_bench    # queries, 100352 triangles
-    cargo run --release -p angine-engine --example bodies_bench     # 128 awake bodies, sleeping, spawning
-    cargo run --release -p angine-bench --example rapier            # the same scenes in Rapier
-    cargo test --release -p angine-engine --lib physics -- --ignored    # large random runs, run after changes here
+    cargo run --release -p story-engine --example physics_bench    # queries, 100352 triangles
+    cargo run --release -p story-engine --example bodies_bench     # 128 awake bodies, sleeping, spawning
+    cargo run --release -p story-engine-bench --example rapier            # the same scenes in Rapier
+    cargo test --release -p story-engine --lib physics -- --ignored    # large random runs, run after changes here
 
 ## Errors
 
 `E0500 shape_invalid`, `E0501 hull_invalid`, `E0502 character_config_invalid`,
-`E0503 body_invalid`, `E0504 joint_invalid`. Run `angine explain <code>`.
+`E0503 body_invalid`, `E0504 joint_invalid`. Run `story-engine explain <code>`.
 
-## Example (compiled: `cargo run -p angine-engine --example physics`)
+## Example (compiled: `cargo run -p story-engine --example physics`)
 
 ```rust
 //! Physics example: falling crates, a door, a bullet, a sword and a walking character.
-//! Run: cargo run -p angine-engine --example physics
-use angine_engine::core::error::AngineError;
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{
+//! Run: cargo run -p story-engine --example physics
+use story_engine::core::error::EngineError;
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{
     Bodies, BodiesConfig, BodyDesc, Character, CharacterConfig, CharacterInput, Filter, Hit, JointDesc, Layers,
     Material, Pose, Radians, Scene, Shape, StaticWorld, SurfaceId, Triangle,
 };
@@ -245,7 +245,7 @@ use glam::{Vec2, Vec3};
 const ENEMY: Layers = Layers(1 << 1);
 const RUBBER: SurfaceId = SurfaceId(4);
 
-fn main() -> Result<(), AngineError> {
+fn main() -> Result<(), EngineError> {
     // Loading: the only part that allocates.
     let [a, b, c, d] = [(-20.0, -20.0), (-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
     let world = StaticWorld::build(&[Triangle::new(a, b, c), Triangle::new(a, c, d)], &[]);

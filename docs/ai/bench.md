@@ -1,7 +1,7 @@
 # Bench baseline: did my change make it slower?
 
-    angine bench --headless --frames 300 --scene night --save-baseline base.json   # before the change
-    angine bench --headless --frames 300 --scene night --baseline base.json        # after it
+    story-engine bench --headless --frames 300 --scene night --save-baseline base.json   # before the change
+    story-engine bench --headless --frames 300 --scene night --baseline base.json        # after it
 
 Both run the bench 5 times. `--baseline` prints every compared value with baseline, measured, allowed and
 verdict (`--json`: the same as JSON) and exits 1 with `E0010` naming all worse values at once. It refuses
@@ -20,7 +20,7 @@ release build on the same machine; do not commit it.
 
 Times are the lowest of the 5 runs. `cpu_thread_ms` is the CPU time of the main thread (Linux only; other
 threads, such as the driver's, are not in it). Wall-clock times (`cpu_ms`, `cpu_work_ms`, `frame_ms`), maxima
-and per-pass GPU times are reported by `angine bench` but never gate. A time gate only sees large changes:
+and per-pass GPU times are reported by `story-engine bench` but never gate. A time gate only sees large changes:
 for a small one, compare several runs by hand on an idle machine.
 
 ## Why (night scene, 300 frames, Iris Xe, 8 threads, 2026-12-30)

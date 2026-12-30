@@ -1,7 +1,7 @@
 # Offline fracture
 
-Set node extras in Blender and export custom properties. Both `angine_pack::check` and
-`angine_pack::pack` perform the cuts. Only `breakable=true` opts in. The intact
+Set node extras in Blender and export custom properties. Both `story_engine_pack::check` and
+`story_engine_pack::pack` perform the cuts. Only `breakable=true` opts in. The intact
 mesh stays in the instance list. Pieces have mesh records but no instances.
 
 ```json
@@ -71,7 +71,7 @@ let pieces = &package.pieces[b.first_piece as usize..][..b.pieces as usize];
 for (dst, piece) in graph.iter_mut().zip(pieces) {
     *dst = piece.neighbours;
 }
-let falling = angine_pack::fracture::unsupported(&graph[..pieces.len()], b.anchor, broken);
+let falling = story_engine_pack::fracture::unsupported(&graph[..pieces.len()], b.anchor, broken);
 ```
 
 This pure flood fill allocates nothing. It excludes already broken pieces. With no
@@ -83,13 +83,13 @@ engine's material (`None` for an unknown number).
 
 ## Inspect
 
-Run `cargo run --release -p angine-pack --example fracture` from the workspace root.
+Run `cargo run --release -p story-engine-pack --example fracture` from the workspace root.
 It prints median cutting time over 21 builds after warmup and exports exploded
 plate.glb, crate.glb, wall.glb and a headless Vulkan fracture.png under target/shots.
 
 ## At run time
 
-Run `cargo run --release -p angine-engine --example break` from the workspace root.
+Run `cargo run --release -p story-engine --example break` from the workspace root.
 The compiled example registers eight 24-piece panels, breaks them together, measures
 180 fixed steps and writes CPU projections to `target/shots/break-*.png`.
 An optional argument after `--` sets the spawn limit for comparison.

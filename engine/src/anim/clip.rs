@@ -86,11 +86,11 @@ pub(super) fn ticks(seconds: f64) -> i64 {
 pub(super) type Cursor = [[usize; 3]; MAX_BONES];
 
 impl Clip {
-    pub fn new(rig: &Skeleton, duration: f64, tracks: &[Tracks]) -> Result<Self, AngineError> {
+    pub fn new(rig: &Skeleton, duration: f64, tracks: &[Tracks]) -> Result<Self, EngineError> {
         let length = ticks(duration);
         let duration = duration as f32;
         if !(1..=i64::MAX / 4).contains(&length) || tracks.len() != rig.bones.len() {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 ANIM_CLIP,
                 "clip",
                 format!("{duration}s, {} tracks", tracks.len()),
@@ -111,7 +111,7 @@ impl Clip {
                 || !valid(&k.rotation, duration, Quat::is_normalized)
                 || !valid(&k.scale, duration, Vec3::is_finite)
             {
-                return Err(AngineError::new(ANIM_CLIP, &b.name, "TRS", ANIM_CLIP.fix));
+                return Err(EngineError::new(ANIM_CLIP, &b.name, "TRS", ANIM_CLIP.fix));
             }
             joints.push(Joint {
                 translation: Channel::pack(&k.translation, b.rest.translation, &mut times, &mut stats),

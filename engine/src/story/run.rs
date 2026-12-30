@@ -154,7 +154,7 @@ pub(crate) struct InterState {
 pub struct Story {
     pub(crate) p: Arc<Program>,
     pub(crate) lang: usize,
-    pub(crate) warnings: Arc<Vec<crate::core::error::AngineError>>,
+    pub(crate) warnings: Arc<Vec<crate::core::error::EngineError>>,
     /// Output. Drain it after every `step`, or subscribe.
     pub events: EventQueue<StoryEvent>,
     pub(crate) now: u64,
@@ -211,7 +211,7 @@ impl Story {
     pub const SPEC: SystemSpec =
         SystemSpec { name: "story", budget_us: 200, rate: Rate::EveryStep, capacity: 256, when_full: WhenFull::Reject };
 
-    pub(crate) fn new(p: Arc<Program>, warnings: Arc<Vec<crate::core::error::AngineError>>) -> Self {
+    pub(crate) fn new(p: Arc<Program>, warnings: Arc<Vec<crate::core::error::EngineError>>) -> Self {
         let mut on_flag = vec![Vec::new(); p.flags.len()];
         let mut on_event = vec![Vec::new(); p.names[Space::Event as usize].len()];
         let (mut volumes, mut timers) = (Vec::new(), Vec::new());
@@ -357,7 +357,7 @@ impl Story {
             && self.subs.waiting.is_empty()
     }
 
-    pub fn warnings(&self) -> &[crate::core::error::AngineError] {
+    pub fn warnings(&self) -> &[crate::core::error::EngineError] {
         &self.warnings
     }
 

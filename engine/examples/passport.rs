@@ -1,7 +1,7 @@
 //! The passport scene as data plus a few lines of Rust, played headless.
-//! Run: `cargo run -p angine-engine --example passport`
+//! Run: `cargo run -p story-engine --example passport`
 
-use angine_engine::story::{Space, Story, play};
+use story_engine::story::{Space, Story, play};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/passport");

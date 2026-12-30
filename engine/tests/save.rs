@@ -8,11 +8,11 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use angine_engine::core::input::{Button, InputConfig, Key};
-use angine_engine::core::measure::{CountingAlloc, section_begin, section_end};
-use angine_engine::save::{SaveStore, Settings, SubtitleSize, Target};
-use angine_engine::story::{SaveState, Space, Story, play};
 use serde::{Deserialize, Serialize};
+use story_engine::core::input::{Button, InputConfig, Key};
+use story_engine::core::measure::{CountingAlloc, section_begin, section_end};
+use story_engine::save::{SaveStore, Settings, SubtitleSize, Target};
+use story_engine::story::{SaveState, Space, Story, play};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -46,7 +46,7 @@ impl Temp {
     fn new() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("angine-save-test-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story-engine-save-test-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -246,7 +246,7 @@ fn read_only_directory_keeps_the_previous_save() {
 
 // ------------------------------------------------------------------ kill -9
 
-const CHILD_DIR: &str = "ANGINE_SAVE_KILL_DIR";
+const CHILD_DIR: &str = "STORY_ENGINE_SAVE_KILL_DIR";
 
 /// The process that gets killed. Does nothing unless `kill_at_random_moments` starts it.
 #[test]

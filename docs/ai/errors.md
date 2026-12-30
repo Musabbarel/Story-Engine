@@ -1,21 +1,21 @@
-<!-- GENERATED, do not edit by hand: cargo run -p angine-cli -- explain --markdown > docs/ai/errors.md -->
+<!-- GENERATED, do not edit by hand: cargo run -p story-engine-cli -- explain --markdown > docs/ai/errors.md -->
 # Error codes
 
-Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
+Source: `engine/src/core/error.rs`. `story-engine explain <code>` prints one entry.
 
 | code | name | cause | fix |
 |---|---|---|---|
-| E0001 | unknown_command | The first argument is not an angine command. | Run `angine help` and use one of the listed commands. |
-| E0002 | unknown_argument | The command received a flag or positional argument it does not accept. | Remove it, or check the accepted flags with `angine help`. |
-| E0003 | missing_value | A flag that needs a value was last on the line, or a required argument is absent. | Pass the value, for example `--frames 600`, or `angine explain E0001`. |
+| E0001 | unknown_command | The first argument is not an story-engine command. | Run `story-engine help` and use one of the listed commands. |
+| E0002 | unknown_argument | The command received a flag or positional argument it does not accept. | Remove it, or check the accepted flags with `story-engine help`. |
+| E0003 | missing_value | A flag that needs a value was last on the line, or a required argument is absent. | Pass the value, for example `--frames 600`, or `story-engine explain E0001`. |
 | E0004 | bad_value | A flag value could not be parsed or is out of range. | Use a whole number inside the range shown in sınır. |
-| E0005 | unknown_error_code | `angine explain` was given a code that is not in the catalog. | Use a code printed in an error message, for example E0001. The error shows all valid codes. |
-| E0006 | new_name_invalid | `angine new` was given a name that cannot be used for a Rust module and type. | Use snake_case such as door_timer. |
-| E0007 | new_file_failed | `angine new` could not create the file: it already exists or the folder is not writable. | Choose another name or folder. Existing files are never overwritten. |
-| E0008 | baseline_file | The bench baseline file cannot be read or written, or is not a baseline of this version. | Check the path, or make it again with `angine bench ... --save-baseline FILE`. |
+| E0005 | unknown_error_code | `story-engine explain` was given a code that is not in the catalog. | Use a code printed in an error message, for example E0001. The error shows all valid codes. |
+| E0006 | new_name_invalid | `story-engine new` was given a name that cannot be used for a Rust module and type. | Use snake_case such as door_timer. |
+| E0007 | new_file_failed | `story-engine new` could not create the file: it already exists or the folder is not writable. | Choose another name or folder. Existing files are never overwritten. |
+| E0008 | baseline_file | The bench baseline file cannot be read or written, or is not a baseline of this version. | Check the path, or make it again with `story-engine bench ... --save-baseline FILE`. |
 | E0009 | baseline_mismatch | The baseline was made on another device or with another resolution, scene, build type or frame count. | Run with the settings shown in sınır, or save a new baseline on this machine. |
 | E0010 | bench_regression | Values of this bench run are worse than the baseline by more than allowed. | Find the change that did it. If it is intended, save a new baseline. |
-| E0011 | preview_name | `angine preview` was given a node or clip that the file does not have, or that has nothing to show. | Use a name shown in sınır. `angine preview` without --node and --clip lists all names. |
+| E0011 | preview_name | `story-engine preview` was given a node or clip that the file does not have, or that has nothing to show. | Use a name shown in sınır. `story-engine preview` without --node and --clip lists all names. |
 | E0100 | vulkan_loader_missing | The Vulkan loader library (libvulkan.so.1) could not be loaded. | Install the Vulkan loader and a GPU driver (Linux: vulkan-icd-loader plus vulkan-intel, vulkan-radeon or nvidia-utils). |
 | E0101 | no_suitable_gpu | No GPU offers Vulkan 1.3, dynamic rendering, synchronization2 and a graphics queue that can present. | Update the GPU driver. Run `vulkaninfo --summary` to see what the driver reports. |
 | E0102 | window_failed | The window system refused to create an event loop or a window. | Run from a graphical session. Check WAYLAND_DISPLAY or DISPLAY is set and reachable from this shell. |
@@ -46,11 +46,11 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E0404 | resource_pool_full | A fixed render pool (meshes, texture arrays, materials) or draw/instance buffer reached capacity. | Destroy unused resources, or raise the limit in RenderConfig (draw list: DrawList::with_capacity). |
 | E0405 | pipeline_created_after_load | Code tried to create a graphics pipeline after loading. That would stall a frame. | Add it to the fixed list in Pipelines::load (engine/src/render/pipeline.rs). |
 | E0406 | screenshot_failed | Screenshot GPU readback or PNG file encoding/writing failed. | Use a writable .png path and a headless renderer. Draw at least one frame first. |
-| E0407 | headless_required | `--frames`, `--size`, `--screenshot` and `--at` only work without a window. | Add `--headless`, for example: `angine run --headless --frames 60 --screenshot out.png`. |
+| E0407 | headless_required | `--frames`, `--size`, `--screenshot` and `--at` only work without a window. | Add `--headless`, for example: `story-engine run --headless --frames 60 --screenshot out.png`. |
 | E0408 | invalid_lighting | Environment::shadow names a light that cannot cast one, or has values out of range. | Point Shadow::Light at a spot light of Environment::lights, or use Shadow::Sun. See docs/ai/lighting.md. |
 | E0410 | shader_compile_failed | A custom material shader could not be compiled. The first line shows file and line. | Fix the GLSL at that line. Inputs and outputs are listed in docs/ai/materials.md. |
 | E0411 | shader_limit_exceeded | A custom material shader reads too many textures or contains a loop. | Combine textures into channels, drop reads, and write loops out by hand. |
-| E0412 | shader_file_invalid | A compiled material shader is missing, damaged, or was made for another engine version. | Compile it again: `angine shader FILE.glsl --out FILE.spv`. |
+| E0412 | shader_file_invalid | A compiled material shader is missing, damaged, or was made for another engine version. | Compile it again: `story-engine shader FILE.glsl --out FILE.spv`. |
 | E0413 | shader_list_invalid | RenderConfig::custom_shaders has too many entries or two with the same name. | Keep at most 8 shaders with different file names. |
 | E0430 | skin_unsupported | The joints of a skin in a package do not form one plain hierarchy. | Put joints directly below joints, all root joints below one node, and export again. |
 | E0431 | level_thread_failed | The system did not start the thread that loads levels. | Close other programs; the process or thread limit of the system is reached. |
@@ -106,7 +106,7 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E0709 | extras_unknown | A custom property name is not known. Warning only: it is ignored. | Fix the spelling or delete the property. |
 | E0710 | geometry_invalid | Geometry cannot be stored: bad weights, negative scale, uv out of range, or an unusable collision mesh. | Apply transforms, normalise weights, keep lightmap UVs inside 0..1. |
 | E0711 | package_corrupt | A package file has a bad header, checksum, size or reference. | Pack the asset again; do not edit package files. |
-| E0712 | package_version | The package was written by another format version. | Pack the asset again with this angine. |
+| E0712 | package_version | The package was written by another format version. | Pack the asset again with this engine. |
 | E0713 | package_write | The package could not be written. | Check the folder, permissions and free space. |
 | E0714 | pack_unsupported | The source uses a feature that is ignored or simplified. Warning only. | Remove the feature from the source to silence this. |
 | E0715 | package_limit | A package would exceed 512 MB. | Split the scene into several files. |
@@ -158,7 +158,7 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E1103 | vehicle_value_invalid | A vehicle, water, camera or road parameter is out of range, non-finite or inconsistent. | Set the named field inside the printed range. Metres, seconds, kilograms; degrees where the name ends in _deg. |
 | E1104 | vehicle_limit | A list of a vehicle, water or road file has too few or too many entries, or Bodies had no free slot. | Keep the count in the printed range. A road needs two free bodies per active tile, a vehicle one. |
 | E1105 | vehicle_save_mismatch | Saved vehicle, water or road state does not match the loaded definitions or contains non-finite values. | Load the save with the vehicle and road data it was made with. |
-| E1200 | check_unrecognised | `angine check` cannot tell what a .ron file is from its name and folder, so nothing checked it. | Put it in the folder or give it the name listed in docs/ai/assets.md under `angine check`. |
-| E1201 | check_path_unreadable | A path given to `angine check` does not exist or cannot be read. | Check the path and permissions. |
+| E1200 | check_unrecognised | `story-engine check` cannot tell what a .ron file is from its name and folder, so nothing checked it. | Put it in the folder or give it the name listed in docs/ai/assets.md under `story-engine check`. |
+| E1201 | check_path_unreadable | A path given to `story-engine check` does not exist or cannot be read. | Check the path and permissions. |
 | E1300 | game_load_failed | The game's level, character models or data lack something the game needs. | Add what the message names; see game/assets/README.md for the level contract. |
 | E1302 | saved_state_invalid | A saved weapon, animation player or character state is damaged or was made with other data. | Restore it with the items and characters it was saved with; the named fields are wrong. |

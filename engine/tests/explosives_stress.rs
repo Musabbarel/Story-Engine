@@ -1,5 +1,7 @@
 //! Black-box blast regressions. Run ignored cases individually to reproduce reported bugs.
-use angine_engine::{
+use glam::Vec3 as V;
+use std::fs;
+use story_engine::{
     combat::{BlastScene, Charge, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY},
     core::{
         event::EventQueue,
@@ -9,8 +11,6 @@ use angine_engine::{
     fracture::{Definition, Fractures, Material, Record},
     physics::{Bodies, BodiesConfig, Body, BodyDesc, Collider, Impact, ObjectId, Pose, Shape, StaticWorld},
 };
-use glam::Vec3 as V;
-use std::fs;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -384,7 +384,7 @@ struct Files(std::path::PathBuf);
 impl Files {
     fn new(label: &str) -> Self {
         let p = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("angine-explosives-{label}-{}", std::process::id()));
+            .join(format!("story-engine-explosives-{label}-{}", std::process::id()));
         fs::create_dir(&p).unwrap();
         Self(p)
     }

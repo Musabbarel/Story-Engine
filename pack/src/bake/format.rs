@@ -3,8 +3,8 @@ use super::*;
 use crate::package::lighting::valid;
 pub use crate::package::lighting::{CUBE, SKY_HEIGHT, SKY_WIDTH};
 use crate::package::lighting::{ENV, SKY, layers, probes, words};
-use angine_engine::render::{LightmapDesc, ProbeGrid, light_direction, rgb9e5};
 use glam::UVec3;
+use story_engine::render::{LightmapDesc, ProbeGrid, light_direction, rgb9e5};
 use trace::Sample;
 pub fn decode(x: u32) -> Vec3 {
     Vec3::new((x & 511) as f32, ((x >> 9) & 511) as f32, ((x >> 18) & 511) as f32) * ((x >> 27) as f32 - 24.).exp2()

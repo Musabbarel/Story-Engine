@@ -1,13 +1,13 @@
 //! Headless F1 clean-agent test written solely from AGENTS.md and docs/ai/*.md.
-//! Run: cargo run -p angine-engine --example agent_test_f1
+//! Run: cargo run -p story-engine --example agent_test_f1
 
-use angine_engine::core::event::{EventQueue, Subscriber};
-use angine_engine::core::input::{
+use story_engine::core::event::{EventQueue, Subscriber};
+use story_engine::core::input::{
     ActionId, ActionMap, AxisId, InputSampler, Key, RawEvent, Recorder, Replayer, StepInput,
 };
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_engine::core::pool::{Pool, WhenFull};
-use angine_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::core::pool::{Pool, WhenFull};
+use story_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

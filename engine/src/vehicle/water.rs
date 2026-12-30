@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::data::WaterDef;
 use super::{SAVE_MAX, bad_save};
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::step::STEP_HZ;
 
 pub const MAX_WAVES: usize = 4;
@@ -112,7 +112,7 @@ impl Water {
         self.clock
     }
 
-    pub fn restore(&mut self, saved: &WaterSave) -> Result<(), AngineError> {
+    pub fn restore(&mut self, saved: &WaterSave) -> Result<(), EngineError> {
         if !(saved.offset.abs().max_element() <= SAVE_MAX as f64 && saved.offset.is_finite()) || saved.steps > SAVE_MAX
         {
             return Err(bad_save("Water", "steps, offset"));

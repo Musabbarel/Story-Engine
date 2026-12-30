@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use ash::{Device, vk};
 use glam::Mat4;
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::package::{MaterialRec, NONE, Package, PackageSkin, TextureRec};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, as_bytes};
@@ -98,7 +98,7 @@ struct Prepared {
     level: Level,
 }
 
-fn prepare(path: &std::path::Path) -> Result<Prepared, AngineError> {
+fn prepare(path: &std::path::Path) -> Result<Prepared, EngineError> {
     let mut package = Package::load(path)?;
     let skins = (0..package.skin_count()).map(|i| package.skin(i)).collect::<Result<Vec<_>, _>>()?;
     let mut indices = Vec::with_capacity(package.indices.len() * 5 / 4);
@@ -163,7 +163,7 @@ fn prepare(path: &std::path::Path) -> Result<Prepared, AngineError> {
     if package.lighting.len() > MAX_ZONES {
         let what = format!("{}: zones with baked light", path.display());
         let (n, limit) = (package.lighting.len().to_string(), MAX_ZONES.to_string());
-        return Err(AngineError::new(error::RESOURCE_POOL_FULL, what, n, limit));
+        return Err(EngineError::new(error::RESOURCE_POOL_FULL, what, n, limit));
     }
     let arrays = images.len();
     let (vertices, mut texels) = (std::mem::take(&mut package.vertices), std::mem::take(&mut package.texture_data));
@@ -219,7 +219,7 @@ impl Job {
     }
 }
 
-type Loaded = Result<Box<Prepared>, AngineError>;
+type Loaded = Result<Box<Prepared>, EngineError>;
 
 pub(crate) struct Levels {
     requests: SyncSender<PathBuf>,
@@ -227,7 +227,7 @@ pub(crate) struct Levels {
     job: Option<Job>,
     /// Images of the job made so far.
     images: Vec<GpuImage>,
-    ready: Vec<Result<Level, AngineError>>,
+    ready: Vec<Result<Level, EngineError>>,
     /// Unloaded levels, and the number of the first frame that does not use them.
     retired: Vec<(u64, Level)>,
     /// Images of their baked light, whose handles are stale at once, with the same number.
@@ -251,7 +251,7 @@ impl Levels {
         allocator: &mut GpuAllocator,
         limit: usize,
         max_arrays: usize,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         // One row of blocks of the largest texture must fit.
         let limit = limit.max(64 << 10).next_multiple_of(BLOCK);
         let usage = vk::BufferUsageFlags::TRANSFER_SRC;
@@ -274,7 +274,7 @@ impl Levels {
         };
         let spawned = std::thread::Builder::new().name("level loader".into()).spawn(work);
         spawned.map_err(|e| {
-            AngineError::new(error::LEVEL_THREAD, "level loader", e.to_string(), "a thread for loading levels")
+            EngineError::new(error::LEVEL_THREAD, "level loader", e.to_string(), "a thread for loading levels")
         })?;
         Ok(Self {
             requests,
@@ -294,14 +294,14 @@ impl Levels {
         })
     }
 
-    pub fn request(&self, path: PathBuf) -> Result<(), AngineError> {
+    pub fn request(&self, path: PathBuf) -> Result<(), EngineError> {
         self.requests.try_send(path).map_err(|_| {
             let limit = QUEUE.to_string();
-            AngineError::new(error::RESOURCE_POOL_FULL, "levels waiting to load", format!("{limit} + 1"), limit)
+            EngineError::new(error::RESOURCE_POOL_FULL, "levels waiting to load", format!("{limit} + 1"), limit)
         })
     }
 
-    pub fn take(&mut self) -> Option<Result<Level, AngineError>> {
+    pub fn take(&mut self) -> Option<Result<Level, EngineError>> {
         (!self.ready.is_empty()).then(|| self.ready.remove(0))
     }
 
@@ -379,7 +379,7 @@ impl Levels {
         allocator: &mut GpuAllocator,
         resources: &ResourceStore,
         slot: usize,
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let Job { data, base, at } = self.job.as_mut().expect("the caller checked");
         let start = slot * self.limit;
         let mut used = 0;
@@ -510,15 +510,15 @@ impl Levels {
 }
 
 /// Finds room for the geometry and checks that everything else will fit.
-fn start(ctx: &VkContext, resources: &mut ResourceStore, mut data: Box<Prepared>) -> Result<Job, AngineError> {
+fn start(ctx: &VkContext, resources: &mut ResourceStore, mut data: Box<Prepared>) -> Result<Job, EngineError> {
     if data.arrays > 0 && !ctx.block_textures {
         let what = "level textures";
-        return Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, "BC data", "a GPU with BC textures"));
+        return Err(EngineError::new(error::INVALID_TEXTURE_DATA, what, "BC data", "a GPU with BC textures"));
     }
     let max_layers = ctx.phys_props.limits.max_image_array_layers;
     if let Some(a) = data.images.iter().find(|a| a.layers.len() > max_layers as usize) {
         let what = format!("{} textures of {}x{}", a.layers.len(), a.width, a.height);
-        return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "level textures", what, max_layers.to_string()));
+        return Err(EngineError::new(error::INVALID_TEXTURE_DATA, "level textures", what, max_layers.to_string()));
     }
     if data.light.is_some() {
         resources.check_light_room(data.images.len() - data.arrays - 3)?;
@@ -544,7 +544,7 @@ fn finish(
     resources: &mut ResourceStore,
     data: Prepared,
     images: &mut Vec<GpuImage>,
-) -> Result<Level, AngineError> {
+) -> Result<Level, EngineError> {
     let Prepared { meshes, arrays, places, light, baked, mut level, .. } = data;
     level.textures.extend(images.drain(..arrays).map(|image| resources.add_texture(image)));
     if let Some((zones, pages, layers)) = light {

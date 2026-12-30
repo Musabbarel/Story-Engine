@@ -1,18 +1,18 @@
 //! Physics example: falling crates, a door, a bullet, a sword and a walking character.
-//! Run: cargo run -p angine-engine --example physics
-use angine_engine::core::error::AngineError;
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{
+//! Run: cargo run -p story-engine --example physics
+use glam::{Vec2, Vec3};
+use story_engine::core::error::EngineError;
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{
     Bodies, BodiesConfig, BodyDesc, Character, CharacterConfig, CharacterInput, Filter, Hit, JointDesc, Layers,
     Material, Pose, Radians, Scene, Shape, StaticWorld, SurfaceId, Triangle,
 };
-use glam::{Vec2, Vec3};
 
 const ENEMY: Layers = Layers(1 << 1);
 const RUBBER: SurfaceId = SurfaceId(4);
 
-fn main() -> Result<(), AngineError> {
+fn main() -> Result<(), EngineError> {
     // Loading: the only part that allocates.
     let [a, b, c, d] = [(-20.0, -20.0), (-20.0, 20.0), (20.0, 20.0), (20.0, -20.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
     let world = StaticWorld::build(&[Triangle::new(a, b, c), Triangle::new(a, c, d)], &[]);

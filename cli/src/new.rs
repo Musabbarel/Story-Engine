@@ -1,9 +1,9 @@
-//! `angine new system NAME DIR`: writes a small working system file.
+//! `story-engine new system NAME DIR`: writes a small working system file.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use angine_engine::core::error::{self, AngineError};
+use story_engine::core::error::{self, EngineError};
 
 /// Also compiled, linted and tested as a module of this crate, see `tests`.
 const SYSTEM: &str = include_str!("../templates/system.rs");
@@ -15,7 +15,7 @@ const KEYWORDS: &[&str] = &[
     "try", "type", "typeof", "union", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
-fn check_name(name: &str) -> Result<(), AngineError> {
+fn check_name(name: &str) -> Result<(), EngineError> {
     let ok = name.len() <= 40
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
@@ -24,7 +24,7 @@ fn check_name(name: &str) -> Result<(), AngineError> {
         return Ok(());
     }
     let limit = "snake_case, a letter first, at most 40 characters, not a Rust keyword";
-    Err(AngineError::new(error::NEW_NAME_INVALID, "new system", format!("`{name}`"), limit))
+    Err(EngineError::new(error::NEW_NAME_INVALID, "new system", format!("`{name}`"), limit))
 }
 
 fn camel(name: &str) -> String {
@@ -41,7 +41,7 @@ fn render(name: &str) -> String {
 }
 
 /// Writes `dir/name.rs`, never over an existing file, and returns the lines to show.
-pub fn system(name: &str, dir: &Path) -> Result<String, AngineError> {
+pub fn system(name: &str, dir: &Path) -> Result<String, EngineError> {
     check_name(name)?;
     let path: PathBuf = dir.join(format!("{name}.rs"));
     let written = std::fs::create_dir_all(dir)
@@ -49,7 +49,7 @@ pub fn system(name: &str, dir: &Path) -> Result<String, AngineError> {
         .and_then(|mut f| f.write_all(render(name).as_bytes()));
     written.map_err(|e| {
         let at = path.display().to_string();
-        AngineError::new(error::NEW_FILE_FAILED, &at, e.to_string(), "a new file in a writable folder")
+        EngineError::new(error::NEW_FILE_FAILED, &at, e.to_string(), "a new file in a writable folder")
     })?;
     let system = format!("{}System", camel(name));
     Ok(format!(
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn writes_once_with_the_name_everywhere() {
-        let dir = std::env::temp_dir().join(format!("angine-new-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story-engine-new-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let said = system("door_timer", &dir).unwrap();
         assert!(said.contains("scheduler.add_system(door_timer::DoorTimerSystem)?;"), "{said}");

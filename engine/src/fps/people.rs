@@ -5,7 +5,7 @@ use glam::{Mat4, Quat, Vec3};
 use super::level::Rig;
 use super::sound::Cues;
 use crate::anim::{AnimEvent, LookAt, Palette, Player, Update};
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::event::EventQueue;
 use crate::npc::{NpcEvent, Npcs};
 
@@ -19,7 +19,7 @@ pub struct Person {
 }
 
 /// A `Person` per NPC, idle. The rig needs the action `idle`; `death` is played if it has one.
-pub fn people(npcs: &Npcs, rig: &Rig) -> Result<Vec<Person>, AngineError> {
+pub fn people(npcs: &Npcs, rig: &Rig) -> Result<Vec<Person>, EngineError> {
     let idle = rig
         .character
         .action("idle")

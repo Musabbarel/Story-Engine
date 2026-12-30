@@ -17,7 +17,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window};
 
 use crate::app::{Program, run_program};
 use crate::audio::{Audio, Bus};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::input::{
     ActionMap, GamepadPoller, InputConfig, InputSampler, RawEvent, Recorder, Replayer, StepInput, winit_edge,
 };
@@ -48,7 +48,7 @@ pub trait FirstPerson {
     /// Where the player's feet are, for the report.
     fn position(&self) -> glam::Vec3;
     /// Saves go here from now on.
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), AngineError>;
+    fn set_save_dir(&mut self, dir: &Path) -> Result<(), EngineError>;
     /// The player's "camera dip" setting.
     fn set_camera_effects(&mut self, on: bool);
     fn menu_choice(&self) -> Option<MenuChoice> {
@@ -60,12 +60,12 @@ pub trait FirstPerson {
     fn sounds(&mut self, audio: &mut Audio);
 
     /// Makes what drawing needs; may load in the background until `ready`.
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), AngineError>;
+    fn load(&mut self, renderer: &mut Renderer) -> Result<(), EngineError>;
     fn ready(&self) -> bool;
     /// The HUD's draw list; the runner draws the pause menu into it.
     fn ui(&mut self) -> &mut Ui<'static>;
     /// The scene at `alpha` between the last two steps, for a screen of `size` pixels.
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), AngineError>;
+    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), EngineError>;
     /// Draws what `prepare` built, under the UI. With `hud_fps` it writes the HUD first; without, the UI
     /// is the runner's menu.
     fn present(
@@ -74,7 +74,7 @@ pub trait FirstPerson {
         size: (u32, u32),
         hud_fps: Option<u32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError>;
+    ) -> Result<Outcome, EngineError>;
 }
 
 /// What names the program.
@@ -102,15 +102,15 @@ struct Options {
     screenshot: Option<PathBuf>,
 }
 
-fn options(binary: &str, mut args: impl Iterator<Item = String>) -> Result<Options, AngineError> {
+fn options(binary: &str, mut args: impl Iterator<Item = String>) -> Result<Options, EngineError> {
     let usage = format!(
         "{binary} [--record FILE] | --headless --frames N [--input FILE] [--size WxH] \
          [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]"
     );
-    let bad = |what: &str, got: String| AngineError::new(error::BAD_VALUE, what, got, &usage);
+    let bad = |what: &str, got: String| EngineError::new(error::BAD_VALUE, what, got, &usage);
     let mut o = Options::default();
     while let Some(a) = args.next() {
-        let mut value = || args.next().ok_or_else(|| AngineError::new(error::MISSING_VALUE, &a, "no value", &usage));
+        let mut value = || args.next().ok_or_else(|| EngineError::new(error::MISSING_VALUE, &a, "no value", &usage));
         let number = |v: String| v.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(|| bad(&a, v));
         match a.as_str() {
             "--headless" => o.headless = true,
@@ -125,7 +125,7 @@ fn options(binary: &str, mut args: impl Iterator<Item = String>) -> Result<Optio
             "--input" => o.input = Some(value()?.into()),
             "--record" => o.record = Some(value()?.into()),
             "--screenshot" => o.screenshot = Some(value()?.into()),
-            _ => return Err(AngineError::new(error::UNKNOWN_ARGUMENT, "argument", format!("`{a}`"), &usage)),
+            _ => return Err(EngineError::new(error::UNKNOWN_ARGUMENT, "argument", format!("`{a}`"), &usage)),
         }
     }
     let only_headless = o.bench || o.frames > 0 || o.at.is_some() || o.input.is_some() || o.screenshot.is_some();
@@ -157,7 +157,7 @@ struct Session<G> {
 }
 
 impl<G: FirstPerson> Session<G> {
-    fn new(game: G, record: Option<PathBuf>, store: Option<SaveStore<()>>) -> Result<Self, AngineError> {
+    fn new(game: G, record: Option<PathBuf>, store: Option<SaveStore<()>>) -> Result<Self, EngineError> {
         let map = game.action_map().clone();
         // The menu's keys, plus what closes it again.
         let menu_text = include_str!("../ui/menu.ron").replacen(
@@ -167,7 +167,7 @@ impl<G: FirstPerson> Session<G> {
         );
         let menu_map = ActionMap::from_ron_str(&menu_text, "menu.ron")?;
         let actions = MenuActions::bind(&menu_map).ok_or_else(|| {
-            AngineError::new(error::BAD_VALUE, "menu.ron", "an action is missing", "every menu action")
+            EngineError::new(error::BAD_VALUE, "menu.ron", "an action is missing", "every menu action")
         })?;
         let settings = store.as_ref().map_or_else(
             || Settings::new(InputConfig::default()),
@@ -335,7 +335,7 @@ impl<G: FirstPerson> Session<G> {
         alpha: f32,
         fps: u32,
         cursor: [f32; 2],
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         self.game.prepare(renderer, size, alpha)?;
         if self.paused {
             self.menu(cursor);
@@ -351,7 +351,7 @@ impl<G: FirstPerson> Session<G> {
         self.game.present(renderer, size, hud, &mut self.scopes)
     }
 
-    fn save_record(&self) -> Result<(), AngineError> {
+    fn save_record(&self) -> Result<(), EngineError> {
         match &self.record {
             Some((recorder, path)) => recorder.save(path, self.game.action_map()),
             None => Ok(()),
@@ -394,7 +394,7 @@ fn capture(window: &Window, on: bool) -> bool {
 }
 
 impl<G: FirstPerson> Program for Play<G> {
-    fn start(&mut self, window: &Window) -> Result<(), AngineError> {
+    fn start(&mut self, window: &Window) -> Result<(), EngineError> {
         let mut renderer = Renderer::new(window, &self.render)?;
         self.session.game.load(&mut renderer)?;
         let audio = Audio::open();
@@ -452,7 +452,7 @@ impl<G: FirstPerson> Program for Play<G> {
         }
     }
 
-    fn frame(&mut self, window: &Window) -> Result<bool, AngineError> {
+    fn frame(&mut self, window: &Window) -> Result<bool, EngineError> {
         let Some(r) = &mut self.running else { return Ok(true) };
         let session = &mut self.session;
         if let Some(pad) = &mut r.gamepad {
@@ -503,8 +503,8 @@ impl<G: FirstPerson> Program for Play<G> {
     }
 }
 
-fn play<G: FirstPerson>(about: &About, record: Option<PathBuf>, mut game: G) -> Result<(), Vec<AngineError>> {
-    let one = |e: AngineError| vec![e];
+fn play<G: FirstPerson>(about: &About, record: Option<PathBuf>, mut game: G) -> Result<(), Vec<EngineError>> {
+    let one = |e: EngineError| vec![e];
     let dir = data_dir(about.game_id).map_err(one)?;
     game.set_save_dir(&dir).map_err(one)?;
     let store = SaveStore::open_in(&dir, about.version).map_err(one)?;
@@ -530,9 +530,9 @@ impl MeanP99Max {
 fn headless<G: FirstPerson>(
     about: &About,
     o: Options,
-    load: impl FnOnce() -> Result<G, Vec<AngineError>>,
-) -> Result<(), Vec<AngineError>> {
-    let one = |e: AngineError| vec![e];
+    load: impl FnOnce() -> Result<G, Vec<EngineError>>,
+) -> Result<(), Vec<EngineError>> {
+    let one = |e: EngineError| vec![e];
     let start = Instant::now();
     let mut game = load()?;
     // Never the player's own saves.
@@ -632,7 +632,7 @@ fn headless<G: FirstPerson>(
 }
 
 /// The whole `main`: reads the arguments, then plays in a window or headless. `load` builds the game.
-pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Vec<AngineError>>) -> ExitCode {
+pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Vec<EngineError>>) -> ExitCode {
     let result = options(about.binary, std::env::args().skip(1))
         .map_err(|e| vec![e])
         .and_then(|o| if o.headless { headless(&about, o, load) } else { play(&about, o.record, load()?) });

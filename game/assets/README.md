@@ -1,6 +1,6 @@
 # Day yard
 
-Run `cargo run -p angine-pack --example test_assets` at the workspace root.
+Run `cargo run -p story-engine-pack --example test_assets` at the workspace root.
 The generator embeds eight 128² PNGs and a 32 × 4 item palette. Coordinates and sizes
 are XYZ metres, Y up, forward −Z. The 40 × 40 yard is centred at zero.
 
@@ -92,7 +92,7 @@ below are for character RON events, in seconds. GLB stores motion only.
 
 ## Vehicle corner
 
-Run `cargo run -p angine-pack --example vehicle_assets` from the workspace root.
+Run `cargo run -p story-engine-pack --example vehicle_assets` from the workspace root.
 Each GLB embeds a generated 128 × 128 palette. All coordinates below are XYZ
 metres relative to the vehicle pose, tile centre or basin centre. Right is +X,
 up +Y, forward −Z. Sizes include trim and mirrors unless stated otherwise.

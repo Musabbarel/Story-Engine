@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::decode::{PcmSource, Resampler};
 use super::ring::Producer;
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 
 /// Frames the ring can hold (per stereo frame two floats): about 0.7 s at 48 kHz.
 pub const RING_FRAMES: usize = 32768;
@@ -70,7 +70,7 @@ impl StreamLoader {
     }
 
     /// Decodes until the ring is full or the stream ended. Returns quickly when there is nothing to do.
-    pub fn pump(&mut self) -> Result<(), AngineError> {
+    pub fn pump(&mut self) -> Result<(), EngineError> {
         loop {
             if self.pend_pos < self.pend.len() {
                 self.pend_pos += self.ring.push_slice(&self.pend[self.pend_pos..]);

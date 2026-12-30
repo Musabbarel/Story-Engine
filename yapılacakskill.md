@@ -4,7 +4,7 @@ Durum: BAŞLANGIÇ SÜRÜMÜ. Motor henüz yazılmadı. `[PLAN]` etiketli bilgil
 
 ## 0. Bu dosyayı alan ajana
 
-Bu dosya, `ai-angine` motorunu kullanmayı ve ondan bir skill yazmayı anlatır. Skill bu projede yazılmaz; onu sen yazacaksın.
+Bu dosya, `story-engine` motorunu kullanmayı ve ondan bir skill yazmayı anlatır. Skill bu projede yazılmaz; onu sen yazacaksın.
 
 1. Bölüm 1-4'ü oku: motor nedir, nasıl kullanılır.
 2. Bölüm 5'i oku: optimizasyon bilgisi. Skill'in asıl içeriği budur.
@@ -30,11 +30,11 @@ Skill'e yalnızca `[VAR]` ve `[ÖLÇÜLDÜ]` bilgileri kesin ifadeyle yaz. Bu do
 ## 2. Motor nasıl kullanılır `[PLAN]`
 
 ```
-angine new scene/system/prop <ad>    şablon üret
-angine check                         veri, varlık ve bütçe hataları
-angine run --headless --frames 600   ekransız çalıştır, PNG + durum JSON'u al
-angine bench                         sistem başına süre ve önceki sonuçla fark
-angine explain <kod>                 hatanın nedeni ve düzeltilmiş örnek
+story-engine new scene/system/prop <ad>    şablon üret
+story-engine check                         veri, varlık ve bütçe hataları
+story-engine run --headless --frames 600   ekransız çalıştır, PNG + durum JSON'u al
+story-engine bench                         sistem başına süre ve önceki sonuçla fark
+story-engine explain <kod>                 hatanın nedeni ve düzeltilmiş örnek
 ```
 
 Çalışma sırası: `AGENTS.md` oku, ilgili `docs/ai/` sayfasını aç, şablon üret, yaz, `check`, `run`, `bench`.
@@ -63,7 +63,7 @@ Sıklık seçerken yukarıdan aşağı in, ilk yeterli olanda dur:
 - Vuruş ve ses anı animasyon olayıyla belirlenir, kodda sayaçla değil.
 - Tüm silahlar `Damage` olayı üretir. Hedef, silahın türünü bilmez.
 - Yeni araç: `VehicleModel` yaz; koltuk, kamera ve girdi hazırdır.
-- Animasyonu `angine preview` ile kare kare kontrol et.
+- Animasyonu `story-engine preview` ile kare kare kontrol et.
 
 ## 4. Bütçeler `[PLAN]`
 
@@ -140,7 +140,7 @@ Başlangıç bütçeleri `[PLAN]`, motor ölçümüyle güncellenecek:
 - Az malzeme: nesne başına 1, zorunluysa 2. Küçük eşyalar ortak doku kullanır.
 - Çarpışma için görünen mesh'i değil kutu, kapsül veya basit hull kullan.
 - Uzaktaki nesneye ayrı sade model (LOD) veya düz kart ver.
-- Dışa aktarmadan önce modifier'ları uygula, üçgen sayısını yaz, `angine check` çalıştır.
+- Dışa aktarmadan önce modifier'ları uygula, üçgen sayısını yaz, `story-engine check` çalıştır.
 
 ### Kullanıcı teknik adı verirse
 
@@ -177,11 +177,11 @@ Başlangıç bütçeleri `[PLAN]`, motor ölçümüyle güncellenecek:
   references/
     render.md  physics.md  memory.md  loading.md
     assets.md            az poligonlu model, doku, sahne kurma
-    ai-angine.md         yalnızca bu motorun komutları, API'si, bütçeleri
+    story-engine.md         yalnızca bu motorun komutları, API'si, bütçeleri
 ```
 
 - Üst bilgide `name` ve `description` olmalı. `description` skill'in ne zaman açılacağını söyler; iş akışını özetlemez.
-- Tetikleyici örnekleri: oyun yazma, oyun modeli veya Blender sahnesi yapma, low-poly, FPS düşük, takılma, kasma, optimize et, `angine`.
+- Tetikleyici örnekleri: oyun yazma, oyun modeli veya Blender sahnesi yapma, low-poly, FPS düşük, takılma, kasma, optimize et, `story-engine`.
 - `SKILL.md` en fazla 200 satır. Ayrıntı `references/` içinde kalır ve yalnızca gerekince okunur.
 - Her teknik: belirti, ölçme yolu, çözüm, ne zaman kullanılmaz.
 - Motor bilgisi genel bilgiden ayrı dosyada durur. Genel kısım motorsuz da işe yarar.

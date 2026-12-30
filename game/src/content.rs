@@ -3,15 +3,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use angine_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Names};
-use angine_engine::core::error::AngineError;
-use angine_engine::core::input::ActionMap;
-pub use angine_engine::fps::Rig;
-use angine_engine::fps::level::{fail, rig};
-use angine_engine::particles::Effect;
-use angine_engine::vehicle::VehicleSet;
-use angine_pack::Package;
 use serde::Deserialize;
+use story_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Names};
+use story_engine::core::error::EngineError;
+use story_engine::core::input::ActionMap;
+pub use story_engine::fps::Rig;
+use story_engine::fps::level::{fail, rig};
+use story_engine::particles::Effect;
+use story_engine::vehicle::VehicleSet;
+use story_engine_pack::Package;
 
 /// Item names, in slot order.
 pub const ITEMS: [&str; 4] = ["pistol", "sword", "cup", "grenade"];
@@ -81,22 +81,22 @@ pub struct Content {
     pub vehicles: VehicleSet,
 }
 
-fn package(path: &Path) -> Result<Package, Vec<AngineError>> {
-    let (package, report) = angine_pack::build(path, true);
+fn package(path: &Path) -> Result<Package, Vec<EngineError>> {
+    let (package, report) = story_engine_pack::build(path, true);
     package.filter(|_| report.ok()).ok_or(report.errors)
 }
 
-fn read(path: &Path) -> Result<String, Vec<AngineError>> {
+fn read(path: &Path) -> Result<String, Vec<EngineError>> {
     std::fs::read_to_string(path).map_err(|e| vec![fail(path.display().to_string(), e.to_string(), "a readable file")])
 }
 
-fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<AngineError>> {
+fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<EngineError>> {
     ron::from_str(&read(path)?).map_err(|e| vec![fail(path.display().to_string(), e.to_string(), "valid RON")])
 }
 
 impl Content {
     /// `level` is the packed `test_world.glb` when the caller has one (with baked light, say).
-    pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Vec<AngineError>> {
+    pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Vec<EngineError>> {
         let level = match level {
             Some(level) => level,
             None => package(&assets.join("test_world.glb"))?,
@@ -151,7 +151,7 @@ impl Content {
             *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)?);
         }
         let map = ActionMap::load(&data.join("input.ron")).map_err(|e| vec![e])?;
-        let names = angine_engine::vehicle::Names { models: &VEHICLES, sounds: &SOUNDS, parts: &PARTS };
+        let names = story_engine::vehicle::Names { models: &VEHICLES, sounds: &SOUNDS, parts: &PARTS };
         let vehicles = VehicleSet::load_dir(data.join("vehicles"), &names)?;
         let data = data.to_owned();
         Ok(Content { data, level, person, hands, items, explosives, stack, effects, materials, map, vehicles })

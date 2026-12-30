@@ -75,9 +75,9 @@ fn distance(a: &str, b: &str) -> usize {
     }
     *row.last().unwrap()
 }
-fn unknown<'a>(path: &str, name: &str, names: impl Iterator<Item = &'a str>) -> AngineError {
+fn unknown<'a>(path: &str, name: &str, names: impl Iterator<Item = &'a str>) -> EngineError {
     let hint = names.min_by_key(|n| distance(name, n)).unwrap_or("no names registered");
-    AngineError::new(ANIM_NAME, path, name, hint)
+    EngineError::new(ANIM_NAME, path, name, hint)
 }
 impl Character {
     pub fn action(&self, name: &str) -> Option<&Action> {
@@ -98,22 +98,22 @@ impl Character {
         }
         Some(ClipInfo { name: action, seconds: found.seconds(), markers })
     }
-    pub fn load(path: impl AsRef<Path>, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<AngineError>> {
+    pub fn load(path: impl AsRef<Path>, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<EngineError>> {
         let path = path.as_ref();
         let label = path.display().to_string();
         let text = std::fs::read_to_string(path)
-            .map_err(|e| vec![AngineError::new(ANIM_FILE, &label, e.to_string(), "readable RON")])?;
+            .map_err(|e| vec![EngineError::new(ANIM_FILE, &label, e.to_string(), "readable RON")])?;
         Self::parse(&label, &text, clips, events)
     }
-    pub fn parse(path: &str, text: &str, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(path: &str, text: &str, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<EngineError>> {
         let file: File = crate::core::data_ron()
             .from_str(text)
-            .map_err(|e| vec![AngineError::new(ANIM_FILE, path, e.to_string(), "character RON")])?;
+            .map_err(|e| vec![EngineError::new(ANIM_FILE, path, e.to_string(), "character RON")])?;
         let mut errors = Vec::new();
         let mut actions = Vec::<Action>::new();
         for (i, a) in file.actions.iter().enumerate() {
             let label = format!("{path} actions[{i}] {}", a.name);
-            let bad = |value: &str| AngineError::new(ANIM_ACTION, &label, value, ANIM_ACTION.fix);
+            let bad = |value: &str| EngineError::new(ANIM_ACTION, &label, value, ANIM_ACTION.fix);
             if a.name.trim().is_empty() || file.actions[..i].iter().any(|b| b.name == a.name) {
                 errors.push(bad("empty or duplicate name"))
             }
@@ -159,7 +159,7 @@ impl Character {
             }
         }
         if file.actions.is_empty() {
-            errors.push(AngineError::new(ANIM_ACTION, path, "0", "at least one action"))
+            errors.push(EngineError::new(ANIM_ACTION, path, "0", "at least one action"))
         }
         if errors.is_empty() { Ok(Self(actions)) } else { Err(errors) }
     }

@@ -12,7 +12,7 @@ publish = false
 opt-level = 3
 
 # Texture encoding and the package fuzz test are unusably slow unoptimized.
-[profile.dev.package.angine-pack]
+[profile.dev.package.story-engine-pack]
 opt-level = 2
 
 [profile.release]

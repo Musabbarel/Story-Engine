@@ -2,7 +2,7 @@
 
 use ash::{Device, vk};
 
-use crate::core::error::{AngineError, VkCtx};
+use crate::core::error::{EngineError, VkCtx};
 use crate::render::alloc::{GpuAllocator, GpuImage, ImageDesc, as_bytes};
 use crate::render::context::VkContext;
 use crate::render::grade::Grade;
@@ -92,7 +92,7 @@ pub(crate) struct InternalTargets {
 }
 
 impl InternalTargets {
-    pub fn new(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<Self, AngineError> {
+    pub fn new(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let extent = vk::Extent2D { width: size.0, height: size.1 };
         let hdr_use = vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE;
@@ -184,7 +184,7 @@ impl InternalTargets {
 }
 
 /// Square depth image, readable by shaders between frames.
-pub(crate) fn shadow_map(ctx: &VkContext, allocator: &mut GpuAllocator, size: u32) -> Result<GpuImage, AngineError> {
+pub(crate) fn shadow_map(ctx: &VkContext, allocator: &mut GpuAllocator, size: u32) -> Result<GpuImage, EngineError> {
     let usage = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
     let extent = vk::Extent2D { width: size, height: size };
     let desc = ImageDesc {
@@ -241,7 +241,7 @@ pub(crate) struct FrameRecord<'a> {
     pub particles: u32,
 }
 
-pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), AngineError> {
+pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), EngineError> {
     let cmd = r.cmd;
     let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
     let custom_shaders = r.pipelines.forward.len() - FORWARD_VARIANTS.len();

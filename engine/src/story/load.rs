@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::data::*;
-use crate::core::error::{self, AngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo};
 
 /// Name spaces. Ids are dense indexes inside one space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum Space {
 const SPACES: usize = 15;
 
 /// All problems found by one load (or save restore).
-pub struct StoryErrors(pub Vec<AngineError>);
+pub struct StoryErrors(pub Vec<EngineError>);
 
 impl fmt::Display for StoryErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -183,7 +183,7 @@ pub(crate) fn steps(seconds: f32) -> u32 {
 
 struct Loader {
     p: Program,
-    errors: Vec<AngineError>,
+    errors: Vec<EngineError>,
     /// "file: entry" of what is being compiled.
     at: String,
     /// Where each line key was first used.
@@ -192,7 +192,7 @@ struct Loader {
 
 impl Loader {
     fn err(&mut self, info: &'static ErrorInfo, measured: impl Into<String>, limit: impl Into<String>) {
-        self.errors.push(AngineError::new(info, self.at.clone(), measured, limit));
+        self.errors.push(EngineError::new(info, self.at.clone(), measured, limit));
     }
 
     fn declare(&mut self, s: Space, name: &str) -> u16 {
@@ -609,7 +609,7 @@ impl Loader {
     }
 
     /// Fills the language tables. Returns warnings (missing translations).
-    fn languages(&mut self, tables: Vec<(String, Table)>) -> Vec<AngineError> {
+    fn languages(&mut self, tables: Vec<(String, Table)>) -> Vec<EngineError> {
         // Keys no story file uses are kept too, so the game's own text comes from the same table.
         // They are not required: a missing one is a warning, in the fallback language as well.
         let count = self.p.names[Space::Line as usize].len();
@@ -665,7 +665,7 @@ impl Loader {
                 let known = tables[l].1.0.iter().map(|e| e.0.as_str());
                 let required = l == f && i < count;
                 let info = if required { error::STORY_MISSING_TEXT } else { error::STORY_MISSING_TRANSLATION };
-                let e = AngineError::new(
+                let e = EngineError::new(
                     info,
                     format!("{} (lang/{code}.ron)", self.line_use[i]),
                     format!("no text for `{key}`"),
@@ -678,11 +678,11 @@ impl Loader {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str, errors: &mut Vec<AngineError>) -> Option<T> {
+fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str, errors: &mut Vec<EngineError>) -> Option<T> {
     match crate::core::data_ron().from_str(text) {
         Ok(v) => Some(v),
         Err(e) => {
-            errors.push(AngineError::new(
+            errors.push(EngineError::new(
                 error::STORY_PARSE,
                 format!("{name}:{}", e.span),
                 e.code.to_string(),
@@ -694,7 +694,7 @@ fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str, errors: &mut Ve
 }
 
 /// Compiles `(file name, content)` pairs. Names `lang/<code>.ron` are language tables.
-pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<AngineError>), StoryErrors> {
+pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<EngineError>), StoryErrors> {
     let mut l = Loader { p: Program::default(), errors: Vec::new(), at: String::new(), line_use: Vec::new() };
     let mut files = Vec::new();
     let mut tables = Vec::new();
@@ -724,7 +724,7 @@ pub(crate) fn read_dir(dir: &Path) -> Result<Vec<(String, String)>, StoryErrors>
     for (sub, prefix) in [("", ""), ("lang", "lang/")] {
         let path = dir.join(sub);
         let fail = |p: &Path, e: std::io::Error| {
-            AngineError::new(error::STORY_FILE_UNREADABLE, p.display().to_string(), e.to_string(), "a readable story")
+            EngineError::new(error::STORY_FILE_UNREADABLE, p.display().to_string(), e.to_string(), "a readable story")
         };
         let entries = match fs::read_dir(&path) {
             Ok(e) => e,

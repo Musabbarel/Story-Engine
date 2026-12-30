@@ -1,14 +1,14 @@
 //! 8 explosions in one step among 128 awake bodies and 8 breakable objects.
-//! Run: cargo run --release -p angine-engine --example explosives_bench
+//! Run: cargo run --release -p story-engine --example explosives_bench
 use std::time::Instant;
 
-use angine_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, ExplosivesStats, NOBODY};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::fracture::{Definition, Fractures, Material, Record};
-use angine_engine::physics::{Bodies, BodiesConfig, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 use glam::Vec3;
+use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, ExplosivesStats, NOBODY};
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::pool::WhenFull;
+use story_engine::fracture::{Definition, Fractures, Material, Record};
+use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Pose, Shape, StaticWorld, Triangle};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

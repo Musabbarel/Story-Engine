@@ -1,8 +1,8 @@
 //! Gameplay system `example`: counts timers down 10 times a second. Replace the body with your own logic.
 //! Docs: docs/ai/systems.md.
 
-use angine_engine::core::pool::{Pool, WhenFull};
-use angine_engine::core::system::{Rate, StepContext, System, SystemSpec};
+use story_engine::core::pool::{Pool, WhenFull};
+use story_engine::core::system::{Rate, StepContext, System, SystemSpec};
 
 /// All five fields are mandatory. Ask in this order: is an event enough, is 10 Hz enough, is every step needed?
 pub const SPEC: SystemSpec = SystemSpec {
@@ -52,7 +52,7 @@ impl<W: AsMut<ExampleState>> System<W> for ExampleSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use angine_engine::core::system::Scheduler;
+    use story_engine::core::system::Scheduler;
 
     #[test]
     fn a_timer_finishes_once() {

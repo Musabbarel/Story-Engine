@@ -1,11 +1,11 @@
 //! CPU preview and benchmark. Run from workspace root with --release.
-use angine_engine::{
+use glam::Vec3;
+use std::{fs::File, time::Instant};
+use story_engine::{
     core::measure::{self, CountingAlloc},
     particles::{CAPACITY, Effect, Instance, Particles},
     render::Camera,
 };
-use glam::Vec3;
-use std::{fs::File, time::Instant};
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
 fn camera(eye: Vec3) -> Camera {

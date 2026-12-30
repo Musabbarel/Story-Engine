@@ -1,9 +1,9 @@
 mod common;
-use angine_pack::{
+use serde_json::json;
+use story_engine_pack::{
     Package,
     bake::{self, Settings},
 };
-use serde_json::json;
 #[test]
 fn glb_atlas_padding_threads_cache_and_corrupt_sections() {
     let mut g = common::Glb::default();
@@ -15,7 +15,7 @@ fn glb_atlas_padding_threads_cache_and_corrupt_sections() {
     let mut doc = g.json();
     doc["extensionsUsed"] = json!(["KHR_lights_punctual"]);
     doc["extensions"] = json!({"KHR_lights_punctual":{"lights":[{"type":"point","intensity":9}]}});
-    let path = std::env::temp_dir().join(format!("angine-bake-{}.glb", std::process::id()));
+    let path = std::env::temp_dir().join(format!("story-engine-bake-{}.glb", std::process::id()));
     std::fs::write(&path, g.bytes_of(&doc)).unwrap();
     let run = |threads, cache| {
         let (p, r) = bake::build(&path, Settings { threads, samples: 1, ..Settings::preview() }, cache);

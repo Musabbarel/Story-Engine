@@ -6,7 +6,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use super::{Damage, Explosive, ExplosiveSet, Flash, NOBODY, Shake};
-use crate::core::error::{AngineError, SAVED_STATE_INVALID};
+use crate::core::error::{EngineError, SAVED_STATE_INVALID};
 use crate::core::event::{EventQueue, PushOutcome};
 use crate::core::pool::{Handle, Pool, PoolSave, WhenFull};
 use crate::fracture::{DEBRIS, Fractures, Material};
@@ -470,9 +470,9 @@ impl Explosives {
     }
 
     /// After `Bodies::restore`, with the same kinds and capacity. An error changes nothing.
-    pub fn restore(&mut self, save: &ExplosivesSave, bodies: &Bodies) -> Result<(), AngineError> {
+    pub fn restore(&mut self, save: &ExplosivesSave, bodies: &Bodies) -> Result<(), EngineError> {
         let bad = |what: &str| {
-            AngineError::new(SAVED_STATE_INVALID, "Explosives", what, "a save with these explosives and bodies")
+            EngineError::new(SAVED_STATE_INVALID, "Explosives", what, "a save with these explosives and bodies")
         };
         let kinds = self.set.all();
         if !save.kinds.iter().eq(kinds.iter().map(|e| &e.name)) {

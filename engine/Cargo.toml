@@ -1,5 +1,5 @@
 [package]
-name = "angine-engine"
+name = "story-engine"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -69,7 +69,7 @@ AGENTS.md ──► ilgili docs/ai sayfası ──► kod / veri yaz
                                           │
    ┌──────────────────────────────────────┘
    ▼
-angine check ──► run --headless ──► bench ──► bütçe tuttu mu? ──evet──► bitti
+story-engine check ──► run --headless ──► bench ──► bütçe tuttu mu? ──evet──► bitti
    ▲                                               │ hayır
    └──────── explain <kod> ◄── düzelt ◄────────────┘
 ```
@@ -77,7 +77,7 @@ angine check ──► run --headless ──► bench ──► bütçe tuttu mu
 ## Ürünler
 
 ```
-ai-angine deposu: motor + angine CLI + AGENTS.md + docs/ai
+story-engine deposu: motor + story-engine CLI + AGENTS.md + docs/ai
 yapılacakskill.md ──► kullanıcı ──► başka proje ──► skill'i oradaki ajan yazar
 ```
 

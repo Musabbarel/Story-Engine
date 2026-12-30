@@ -18,7 +18,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::error::{self, AngineError};
+use super::error::{self, EngineError};
 
 pub const MAX_ACTIONS: usize = 64;
 pub const MAX_AXES: usize = 8;
@@ -154,13 +154,13 @@ pub struct ActionMap {
     axes: Vec<Vec<AxisSrc>>,
 }
 
-fn bad(info: &'static error::ErrorInfo, subject: String, measured: String, limit: &str) -> AngineError {
-    AngineError::new(info, subject, measured, limit)
+fn bad(info: &'static error::ErrorInfo, subject: String, measured: String, limit: &str) -> EngineError {
+    EngineError::new(info, subject, measured, limit)
 }
 
 impl ActionMap {
     /// Compiles a config. `origin` (usually the file name) is used in error messages.
-    pub fn from_config(cfg: &InputConfig, origin: &str) -> Result<Self, AngineError> {
+    pub fn from_config(cfg: &InputConfig, origin: &str) -> Result<Self, EngineError> {
         if cfg.actions.len() > MAX_ACTIONS {
             return Err(bad(
                 error::INPUT_TOO_MANY,
@@ -267,14 +267,14 @@ impl ActionMap {
     }
 
     /// Parses RON text. Syntax and schema errors report line and column.
-    pub fn from_ron_str(text: &str, origin: &str) -> Result<Self, AngineError> {
+    pub fn from_ron_str(text: &str, origin: &str) -> Result<Self, EngineError> {
         let cfg: InputConfig = crate::core::data_ron().from_str(text).map_err(|e| {
             bad(error::INPUT_FILE_INVALID, origin.into(), e.to_string(), "valid RON, see docs/ai/input.md")
         })?;
         Self::from_config(&cfg, origin)
     }
 
-    pub fn load(path: &Path) -> Result<Self, AngineError> {
+    pub fn load(path: &Path) -> Result<Self, EngineError> {
         let text = std::fs::read_to_string(path).map_err(|e| {
             bad(error::INPUT_FILE_UNREADABLE, path.display().to_string(), e.to_string(), "readable file")
         })?;
@@ -498,7 +498,7 @@ impl InputSampler {
 
 // ------------------------------------------------------ recording / replay
 
-const FORMAT: &str = "angine-input";
+const FORMAT: &str = "story-engine-input";
 const VERSION: u32 = 1;
 
 /// Fixed-capacity recorder. When full it keeps the earliest steps, drops later ones and counts them
@@ -555,7 +555,7 @@ impl Recorder {
         out
     }
 
-    pub fn save(&self, path: &Path, map: &ActionMap) -> Result<(), AngineError> {
+    pub fn save(&self, path: &Path, map: &ActionMap) -> Result<(), EngineError> {
         std::fs::write(path, self.to_text(map))
             .map_err(|e| bad(error::RECORDING_FILE_FAILED, path.display().to_string(), e.to_string(), "writable file"))
     }
@@ -568,7 +568,7 @@ pub struct Replayer {
 }
 
 impl Replayer {
-    pub fn load(path: &Path, map: &ActionMap) -> Result<Self, AngineError> {
+    pub fn load(path: &Path, map: &ActionMap) -> Result<Self, EngineError> {
         let text = std::fs::read_to_string(path).map_err(|e| {
             bad(error::RECORDING_FILE_FAILED, path.display().to_string(), e.to_string(), "readable file")
         })?;
@@ -576,7 +576,7 @@ impl Replayer {
     }
 
     /// Validates the header against `map`: same action and axis names, same step count.
-    pub fn from_text(text: &str, map: &ActionMap, origin: &str) -> Result<Self, AngineError> {
+    pub fn from_text(text: &str, map: &ActionMap, origin: &str) -> Result<Self, EngineError> {
         let inv = |m: String, l: &str| bad(error::RECORDING_INVALID, origin.into(), m, l);
         let mut lines = text.lines();
         let header: serde_json::Value = lines
@@ -586,11 +586,11 @@ impl Replayer {
         if header["format"] != FORMAT || header["version"] != VERSION {
             return Err(inv(
                 format!("format {} version {}", header["format"], header["version"]),
-                "angine-input version 1",
+                "story-engine-input version 1",
             ));
         }
         // Every header field must be present with the right type; nothing is silently skipped.
-        let names = |key: &str| -> Result<Vec<String>, AngineError> {
+        let names = |key: &str| -> Result<Vec<String>, EngineError> {
             header[key]
                 .as_array()
                 .and_then(|a| a.iter().map(|v| v.as_str().map(String::from)).collect())
@@ -834,7 +834,7 @@ pub struct GamepadPoller {
 }
 
 impl GamepadPoller {
-    pub fn new() -> Result<Self, AngineError> {
+    pub fn new() -> Result<Self, EngineError> {
         let gilrs = gilrs::Gilrs::new()
             .map_err(|e| bad(error::GAMEPAD_UNAVAILABLE, "gilrs".into(), e.to_string(), "backend starts"))?;
         Ok(Self { gilrs })
@@ -873,7 +873,7 @@ mod tests {
         ActionMap::from_ron_str(RON, "test.ron").unwrap()
     }
 
-    fn code(r: Result<ActionMap, AngineError>) -> &'static str {
+    fn code(r: Result<ActionMap, EngineError>) -> &'static str {
         r.unwrap_err().info.code
     }
 
@@ -1050,7 +1050,7 @@ mod tests {
         let step = StepInput { held: 3, pressed: 1, released: 0, axes: [0.1, 1e-7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] };
         assert!(rec.record(step) && rec.record(step) && !rec.record(step));
         assert_eq!((rec.len(), rec.lost()), (2, 1));
-        let path = std::env::temp_dir().join(format!("angine-rec-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("story-engine-rec-{}.txt", std::process::id()));
         rec.save(&path, &m).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.lines().next().unwrap().contains("\"truncated\":true"));

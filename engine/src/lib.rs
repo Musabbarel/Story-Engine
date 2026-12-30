@@ -1,4 +1,4 @@
-//! Angine engine.
+//! Story Engine engine.
 
 pub mod anim;
 pub mod app;

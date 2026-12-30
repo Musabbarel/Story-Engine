@@ -398,7 +398,7 @@ fn wav_bytes(tag: u16, bits: u16, channels: u16, rate: u32, data: &[u8]) -> Vec<
     v
 }
 
-fn code(r: Result<Decoded, AngineError>) -> &'static str {
+fn code(r: Result<Decoded, EngineError>) -> &'static str {
     r.unwrap_err().info.code
 }
 
@@ -463,13 +463,13 @@ impl PcmSource for VecSource {
     fn channels(&self) -> usize {
         2
     }
-    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, AngineError> {
+    fn read(&mut self, out: &mut Vec<f32>) -> Result<usize, EngineError> {
         let n = (self.data.len() / 2 - self.pos).min(100);
         out.extend_from_slice(&self.data[self.pos * 2..(self.pos + n) * 2]);
         self.pos += n;
         Ok(n)
     }
-    fn rewind(&mut self) -> Result<(), AngineError> {
+    fn rewind(&mut self) -> Result<(), EngineError> {
         self.pos = 0;
         Ok(())
     }
@@ -513,7 +513,7 @@ fn stream_equals_fully_decoded_audio() {
     let mut a = offline();
     let whole = a.load_bytes(OGG, "fixture").unwrap();
     assert_eq!(whole.channels(), 2);
-    let dir = std::env::temp_dir().join(format!("angine-audio-{}.ogg", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-audio-{}.ogg", std::process::id()));
     std::fs::write(&dir, OGG).unwrap();
     a.stream_file(&dir, PlayOptions::default()).unwrap();
     let streamed = a.render(whole.frames() + 200).unwrap();

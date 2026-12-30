@@ -1,4 +1,4 @@
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -87,13 +87,13 @@ fn curve_ok<T>(v: &[(f32, T)]) -> bool {
     (1..=4).contains(&v.len()) && v.iter().all(|k| (0.0..=1.).contains(&k.0)) && v.windows(2).all(|p| p[0].0 < p[1].0)
 }
 impl Effect {
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<AngineError>> {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<EngineError>> {
         let name = path.as_ref().display().to_string();
         let s = std::fs::read_to_string(&path)
-            .map_err(|e| vec![AngineError::new(error::PARTICLE_DATA, &name, e.to_string(), "readable RON")])?;
+            .map_err(|e| vec![EngineError::new(error::PARTICLE_DATA, &name, e.to_string(), "readable RON")])?;
         Self::parse(&name, &s)
     }
-    pub fn parse(name: &str, s: &str) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(name: &str, s: &str) -> Result<Self, Vec<EngineError>> {
         let e: Self = crate::core::data_ron().from_str(s).map_err(|err| {
             use ron::error::Error::*;
             let nearest = match &err.code {
@@ -102,12 +102,12 @@ impl Effect {
                 }
                 _ => None,
             };
-            vec![AngineError::new(error::PARTICLE_DATA, name, err.to_string(), nearest.unwrap_or("valid effect RON"))]
+            vec![EngineError::new(error::PARTICLE_DATA, name, err.to_string(), nearest.unwrap_or("valid effect RON"))]
         })?;
         let mut errors = vec![];
         let mut check = |ok: bool, field: &str, limit: &str| {
             if !ok {
-                errors.push(AngineError::new(error::PARTICLE_VALUE, name, field, limit))
+                errors.push(EngineError::new(error::PARTICLE_VALUE, name, field, limit))
             }
         };
         let positive = |v: f32| v.is_finite() && v > 0.;

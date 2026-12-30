@@ -52,10 +52,10 @@ queue.stats() -> EventStats                    // capacity, pending, peak, pushe
 
 // Scheduler<W>: deterministic registration order.
 Scheduler::<W>::new() -> Scheduler<W>                                 // empty; also Default
-sched.add_system(sys) -> Result<(), AngineError>                     // E0300..E0302
-sched.add_event_system(&mut world, sys) -> Result<Subscriber<E>, AngineError>
-sched.apply_budgets(path: Option<&Path>) -> Result<(), AngineError>  // E0303..E0306
-sched.load_budgets_str(ron_text, source) -> Result<(), AngineError>
+sched.add_system(sys) -> Result<(), EngineError>                     // E0300..E0302
+sched.add_event_system(&mut world, sys) -> Result<Subscriber<E>, EngineError>
+sched.apply_budgets(path: Option<&Path>) -> Result<(), EngineError>  // E0303..E0306
+sched.load_budgets_str(ron_text, source) -> Result<(), EngineError>
 sched.step(&mut world)                                               // zero heap allocations
 sched.timings() / sched.timing_by_name(name) / sched.budget_deviations() / sched.format_report()
 ```
@@ -169,16 +169,16 @@ budget deviations (1):
 | E0305 | budget_unknown_system | `budgets.ron` names a system that is not registered | use a registered name (listed in the error) or delete the entry |
 | E0306 | budget_value_invalid | a budget is zero, negative, or above `u32::MAX` | integer microseconds >= 1 (a 60 Hz step is 16667 us) |
 
-`angine explain E0305` prints the same cause and fix.
+`story-engine explain E0305` prints the same cause and fix.
 
-## Complete Example (compiled: `cargo run -p angine-engine --example systems`)
+## Complete Example (compiled: `cargo run -p story-engine --example systems`)
 
 ```rust
-//! Run: cargo run -p angine-engine --example systems
-use angine_engine::core::event::{EventQueue, Subscriber};
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_engine::core::pool::{Pool, WhenFull};
-use angine_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
+//! Run: cargo run -p story-engine --example systems
+use story_engine::core::event::{EventQueue, Subscriber};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::core::pool::{Pool, WhenFull};
+use story_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

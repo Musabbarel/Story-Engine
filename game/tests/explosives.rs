@@ -2,12 +2,12 @@
 
 mod common;
 
-use angine_engine::combat::Charge;
-use angine_engine::core::input::{Key, MouseButton, RawEvent, Recorder};
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_game::world::{CRATES, Toss};
 use common::Driver;
 use glam::{Vec3, vec3};
+use story_engine::combat::Charge;
+use story_engine::core::input::{Key, MouseButton, RawEvent, Recorder};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine_game::world::{CRATES, Toss};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

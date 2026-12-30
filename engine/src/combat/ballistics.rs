@@ -79,10 +79,10 @@ impl Ballistics {
             rng: self.rng.state(),
         }
     }
-    pub fn restore(&mut self, s: &BallisticsSave) -> Result<(), crate::core::error::AngineError> {
-        use crate::core::error::{AngineError, SAVED_STATE_INVALID};
+    pub fn restore(&mut self, s: &BallisticsSave) -> Result<(), crate::core::error::EngineError> {
+        use crate::core::error::{EngineError, SAVED_STATE_INVALID};
         let bad = || {
-            AngineError::new(
+            EngineError::new(
                 SAVED_STATE_INVALID,
                 "Ballistics",
                 "pools or motion",

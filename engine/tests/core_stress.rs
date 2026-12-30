@@ -1,18 +1,18 @@
-//! Independent stress and edge-case tests for angine-engine core (F1).
+//! Independent stress and edge-case tests for story-engine core (F1).
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use angine_engine::core::arena::{FrameArena, ZoneArena};
-use angine_engine::core::event::{EventQueue, PushOutcome, Subscriber};
-use angine_engine::core::input::{
+use story_engine::core::arena::{FrameArena, ZoneArena};
+use story_engine::core::event::{EventQueue, PushOutcome, Subscriber};
+use story_engine::core::input::{
     ActionMap, AxisBinding, Button, InputConfig, InputSampler, Key, MAX_ACTIONS, MAX_AXES, MouseButton, PadAxis,
     PadButton, RawEvent, Recorder, Replayer, StepInput,
 };
-use angine_engine::core::pool::{Handle, Pool, WhenFull};
-use angine_engine::core::step::{FixedStep, MAX_STEPS_PER_FRAME, STEP_HZ};
-use angine_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
+use story_engine::core::pool::{Handle, Pool, WhenFull};
+use story_engine::core::step::{FixedStep, MAX_STEPS_PER_FRAME, STEP_HZ};
+use story_engine::core::system::{EventSystem, Rate, Scheduler, StepContext, System, SystemSpec};
 
 struct Rng(u64);
 
@@ -672,7 +672,7 @@ fn input_mouse_motion_overflow_breaks_recording_roundtrip() {
 fn input_replayer_rejects_non_string_action_names_in_header() {
     // Probes header["actions"] containing non-string elements being silently filtered out.
     let map = ActionMap::from_ron_str("(actions: { \"jump\": [Key(Space)] })", "m.ron").unwrap();
-    let malformed = r#"{"format":"angine-input","version":1,"actions":["jump",123,null],"axes":[],"steps":0,"lost_steps":0,"truncated":false}"#;
+    let malformed = r#"{"format":"story-engine-input","version":1,"actions":["jump",123,null],"axes":[],"steps":0,"lost_steps":0,"truncated":false}"#;
     let err = Replayer::from_text(malformed, &map, "bad_hdr.json");
     assert!(err.is_err(), "header with non-string action entries must be rejected with E0208");
 }

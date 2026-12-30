@@ -1,8 +1,8 @@
-//! Built-in scenes: the sample courtyard for `angine run` and the stress grid for `angine bench`.
+//! Built-in scenes: the sample courtyard for `story-engine run` and the stress grid for `story-engine bench`.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::{
     Camera, DrawItem, DrawList, MaterialDesc, MaterialHandle, MeshHandle, Renderer, Texture, TextureArrayDesc,
     TextureData, Vertex,
@@ -98,7 +98,7 @@ pub fn build_curved_patch_mesh(tri_count: u32) -> (Vec<Vertex>, Vec<u32>) {
     (verts, indices)
 }
 
-/// Built-in low-poly night courtyard sample scene for `angine run --headless`.
+/// Built-in low-poly night courtyard sample scene for `story-engine run --headless`.
 pub struct SampleScene {
     box_unit: MeshHandle,
     ground_mesh: MeshHandle,
@@ -114,7 +114,7 @@ impl SampleScene {
     /// `DrawList` capacity that `populate` needs.
     pub const MAX_DRAWS: usize = 14;
 
-    pub fn build(renderer: &mut Renderer) -> Result<Self, AngineError> {
+    pub fn build(renderer: &mut Renderer) -> Result<Self, EngineError> {
         let tex_bytes = generate_sample_textures_64x64x4();
         let tex_array = renderer.create_texture_array(&TextureArrayDesc {
             width: 64,
@@ -173,7 +173,7 @@ impl SampleScene {
     }
 
     /// Populates `draws` for `frame_index` without allocating.
-    pub fn populate(&self, frame_index: u32, draws: &mut DrawList) -> Result<(), AngineError> {
+    pub fn populate(&self, frame_index: u32, draws: &mut DrawList) -> Result<(), EngineError> {
         draws.clear();
 
         // 1. Tiled cobblestone ground plane.
@@ -339,9 +339,9 @@ impl StressScene {
         Camera::perspective(eye, center, Vec3::Y, 55f32.to_radians(), aspect, 0.5, 120.0)
     }
 
-    pub fn build(renderer: &mut Renderer, triangles: u32, draw_calls: u32) -> Result<Self, AngineError> {
+    pub fn build(renderer: &mut Renderer, triangles: u32, draw_calls: u32) -> Result<Self, EngineError> {
         if draw_calls == 0 || triangles < draw_calls {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::BAD_VALUE,
                 "--triangles / --draws",
                 format!("triangles={triangles}, draws={draw_calls}"),
@@ -396,7 +396,7 @@ impl StressScene {
             let hue = (i as f32 * 0.618_034).fract();
             let mat = renderer.create_material(&MaterialDesc {
                 texture: Some(Texture { array: tex, layer }),
-                // For `angine run`, whose camera goes around the back.
+                // For `story-engine run`, whose camera goes around the back.
                 double_sided: true,
                 base_color: [0.55 + 0.45 * hue, 0.60 + 0.35 * (1.0 - hue), 0.75],
                 ..MaterialDesc::default()

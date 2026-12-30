@@ -2,11 +2,11 @@
 
 mod common;
 
-use angine_engine::core::input::{Key, RawEvent, Recorder, StepInput};
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_game::{Game, LOOK, Place};
 use common::Driver;
 use glam::{Vec2, Vec3};
+use story_engine::core::input::{Key, RawEvent, Recorder, StepInput};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine_game::{Game, LOOK, Place};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

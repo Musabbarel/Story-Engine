@@ -3,7 +3,7 @@
 use glam::{Mat3, Vec3};
 
 use super::shape::{Layers, Pose, Shape, SurfaceId};
-use crate::core::error::{AngineError, BODY_INVALID};
+use crate::core::error::{BODY_INVALID, EngineError};
 
 pub const MAX_PARTS: usize = 4;
 
@@ -44,10 +44,10 @@ pub struct BodyDesc {
 
 impl BodyDesc {
     /// `density` in kg per cubic metre: wood 650, brick 1800, concrete 2400, steel 7800.
-    pub fn dynamic(shape: Shape, density: f32, pose: Pose) -> Result<Self, AngineError> {
+    pub fn dynamic(shape: Shape, density: f32, pose: Pose) -> Result<Self, EngineError> {
         if !(density.is_finite() && density >= 1.0) {
             let limit = "finite and >= 1 kg/m3";
-            return Err(AngineError::new(BODY_INVALID, "density", format!("{density} kg/m3"), limit));
+            return Err(EngineError::new(BODY_INVALID, "density", format!("{density} kg/m3"), limit));
         }
         Ok(Self { motion: Motion::Dynamic, density, ..Self::fixed(shape, pose) })
     }
@@ -73,10 +73,10 @@ impl BodyDesc {
         }
     }
     /// Adds a shape at `place` relative to the body. At most four shapes in total.
-    pub fn with(mut self, shape: Shape, place: Pose) -> Result<Self, AngineError> {
+    pub fn with(mut self, shape: Shape, place: Pose) -> Result<Self, EngineError> {
         match self.parts.iter_mut().find(|p| p.is_none()) {
             Some(slot) => *slot = Some((shape, place)),
-            None => return Err(AngineError::new(BODY_INVALID, "BodyDesc::with", "5 shapes", "4 shapes per body")),
+            None => return Err(EngineError::new(BODY_INVALID, "BodyDesc::with", "5 shapes", "4 shapes per body")),
         }
         Ok(self)
     }

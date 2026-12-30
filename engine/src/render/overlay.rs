@@ -4,7 +4,7 @@ use std::mem::offset_of;
 
 use ash::{Device, vk};
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, EngineError, VkCtx};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, Staging, as_bytes};
 use crate::render::context::VkContext;
@@ -47,7 +47,7 @@ impl UiPass {
         staging: &mut Staging,
         set_layout: vk::DescriptorSetLayout,
         max_quads: usize,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let bytes = (max_quads.max(1) * (QUAD_VERTICES + QUAD_INDICES) * FRAMES_IN_FLIGHT) as u64;
         let usage = vk::BufferUsageFlags::VERTEX_BUFFER | vk::BufferUsageFlags::INDEX_BUFFER;
@@ -95,17 +95,17 @@ impl UiPass {
         staging: &mut Staging,
         font: &Font<'_>,
         images: &[Image<'_>],
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         if images.len() >= MAX_TEXTURES {
             let (n, limit) = (images.len().to_string(), (MAX_TEXTURES - 1).to_string());
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "ui images", n, limit));
+            return Err(EngineError::new(error::RESOURCE_POOL_FULL, "ui images", n, limit));
         }
         for (i, image) in images.iter().enumerate() {
             let expected = image.width * image.height * 4;
             if expected == 0 || image.rgba.len() != expected {
                 let measured = format!("{}x{}, {} bytes", image.width, image.height, image.rgba.len());
                 let what = format!("ui image {}", i + 1);
-                return Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, measured, "width * height * 4 bytes"));
+                return Err(EngineError::new(error::INVALID_TEXTURE_DATA, what, measured, "width * height * 4 bytes"));
             }
         }
         ctx.wait_idle()?;
@@ -124,11 +124,11 @@ impl UiPass {
     }
 
     /// E0404 when `ui` does not fit. Call before anything of the frame is acquired.
-    pub fn check(&self, ui: &Ui<'_>) -> Result<(), AngineError> {
+    pub fn check(&self, ui: &Ui<'_>) -> Result<(), EngineError> {
         let quads = ui.vertices().len() / 4;
         if quads > self.max_quads {
             let limit = format!("{} (RenderConfig::max_ui_quads)", self.max_quads);
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "ui quads", quads.to_string(), limit));
+            return Err(EngineError::new(error::RESOURCE_POOL_FULL, "ui quads", quads.to_string(), limit));
         }
         Ok(())
     }
@@ -201,11 +201,11 @@ fn upload(
     (width, height): (usize, usize),
     coverage: bool,
     data: &[u8],
-) -> Result<GpuImage, AngineError> {
+) -> Result<GpuImage, EngineError> {
     let side = ctx.phys_props.limits.max_image_dimension2_d as usize;
     if width > side || height > side {
         let (measured, limit) = (format!("{width}x{height}"), format!("{side} per side"));
-        return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "ui texture", measured, limit));
+        return Err(EngineError::new(error::INVALID_TEXTURE_DATA, "ui texture", measured, limit));
     }
     let one = vk::ComponentSwizzle::ONE;
     let (format, swizzle) = if coverage {

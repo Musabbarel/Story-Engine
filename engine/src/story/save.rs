@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::load::{Space, StoryErrors};
 use super::run::{Phase, Running, Story, StoryEvent, Track, Wait};
 use super::subtitle::Entry;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 
 pub const SAVE_VERSION: u32 = 2;
 
@@ -232,7 +232,7 @@ impl Story {
     /// in the data keep their defaults.
     pub fn load(&mut self, s: &SaveState) -> Result<(), StoryErrors> {
         if s.version != SAVE_VERSION {
-            return Err(StoryErrors(vec![AngineError::new(
+            return Err(StoryErrors(vec![EngineError::new(
                 error::STORY_SAVE_VERSION,
                 "save",
                 format!("version {}", s.version),
@@ -242,7 +242,7 @@ impl Story {
         if s.now > i64::MAX as u64
             || s.triggers.iter().any(|t| t.cooldown > i64::MAX as u64 || t.timer.is_some_and(|d| d > i64::MAX as u64))
         {
-            return Err(StoryErrors(vec![AngineError::new(
+            return Err(StoryErrors(vec![EngineError::new(
                 error::STORY_SAVE_MISMATCH,
                 "save",
                 "now, cooldown, timer",
@@ -261,9 +261,9 @@ impl Story {
 
     fn apply(&mut self, s: &SaveState) -> Result<(), StoryErrors> {
         let p = self.p.clone();
-        let mut bad: Vec<AngineError> = Vec::new();
-        let miss = |bad: &mut Vec<AngineError>, what: String| {
-            bad.push(AngineError::new(
+        let mut bad: Vec<EngineError> = Vec::new();
+        let miss = |bad: &mut Vec<EngineError>, what: String| {
+            bad.push(EngineError::new(
                 error::STORY_SAVE_MISMATCH,
                 "save",
                 what,
@@ -271,7 +271,7 @@ impl Story {
             ));
         };
         // None when the name was removed on purpose or is an error.
-        let find = |bad: &mut Vec<AngineError>, space: Space, name: &str| -> Option<u16> {
+        let find = |bad: &mut Vec<EngineError>, space: Space, name: &str| -> Option<u16> {
             let name = p.renamed.iter().find(|r| r.0 == name).map_or(name, |r| r.1.as_str());
             let id = p.find(space, name);
             if id.is_none() && !p.removed.iter().any(|r| r == name) {
@@ -279,7 +279,7 @@ impl Story {
             }
             id
         };
-        let node_of = |bad: &mut Vec<AngineError>, d: u16, node: &str| -> Option<u32> {
+        let node_of = |bad: &mut Vec<EngineError>, d: u16, node: &str| -> Option<u32> {
             let found = p.dialogues[usize::from(d)].nodes.clone().find(|&i| p.node_names[i as usize] == node);
             if found.is_none() && !p.removed.iter().any(|r| r == node) {
                 miss(bad, format!("unknown node `{node}`"));
@@ -381,7 +381,7 @@ impl Story {
                 self.pending.push_back(i);
             }
         }
-        let line = |bad: &mut Vec<AngineError>, l: &SavedLine| -> Option<Entry> {
+        let line = |bad: &mut Vec<EngineError>, l: &SavedLine| -> Option<Entry> {
             Some(Entry {
                 token: l.token,
                 actor: l.actor.as_ref().and_then(|a| find(bad, Space::Actor, a)),

@@ -2,7 +2,7 @@
 
 use ash::{Device, vk};
 
-use crate::core::error::{AngineError, VkCtx};
+use crate::core::error::{EngineError, VkCtx};
 use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::GpuBuffer;
 use crate::render::context::VkContext;
@@ -60,7 +60,7 @@ impl SceneBindings {
         shadow_view: vk::ImageView,
         shadow_format: vk::Format,
         depth_view: vk::ImageView,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let texture_count = resources.texture_views.len() as u32;
         let slots = FRAMES_IN_FLIGHT as u32;

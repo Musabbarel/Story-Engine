@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::input::{ActionMap, StepInput};
 use crate::physics::{Bodies, Character, CharacterConfig, CharacterInput, StaticWorld};
 
@@ -62,7 +62,7 @@ pub struct Walker {
 
 impl Walker {
     /// Stands at `feet`, looking along -Z.
-    pub fn new(feet: Vec3, walk_speed: f32, run_speed: f32, bodies: &mut Bodies) -> Result<Walker, AngineError> {
+    pub fn new(feet: Vec3, walk_speed: f32, run_speed: f32, bodies: &mut Bodies) -> Result<Walker, EngineError> {
         let config = CharacterConfig { walk_speed, ..CharacterConfig::default() };
         let player = Character::new(config, feet, bodies)?;
         Ok(Walker { player, previous_feet: feet, yaw: 0.0, pitch: 0.0, walked: 0.0, walk_speed, run_speed })

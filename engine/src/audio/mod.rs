@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use decode::{Decoded, OggSource, PcmSource, decode_any, resample};
 use device::{CpalDriver, MixerCell, NullDriver};
 pub use mixer::{BLOCK, BUSES, Bus, LIMITER_KNEE, Spatial, VOICES, distance_gain, pan_gains, soft_limit};
@@ -164,11 +164,11 @@ pub struct Audio {
     info: OutputInfo,
 }
 
-fn invalid(what: &str, measured: impl Into<String>, limit: &str) -> AngineError {
-    AngineError::new(error::AUDIO_INVALID_ARGUMENT, what, measured, limit)
+fn invalid(what: &str, measured: impl Into<String>, limit: &str) -> EngineError {
+    EngineError::new(error::AUDIO_INVALID_ARGUMENT, what, measured, limit)
 }
 
-fn check(what: &str, v: f32, lo: f32, hi: f32) -> Result<(), AngineError> {
+fn check(what: &str, v: f32, lo: f32, hi: f32) -> Result<(), EngineError> {
     if v.is_finite() && (lo..=hi).contains(&v) {
         Ok(())
     } else {
@@ -176,11 +176,11 @@ fn check(what: &str, v: f32, lo: f32, hi: f32) -> Result<(), AngineError> {
     }
 }
 
-fn check_pos(what: &str, p: [f32; 3]) -> Result<(), AngineError> {
+fn check_pos(what: &str, p: [f32; 3]) -> Result<(), EngineError> {
     if p.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(invalid(what, format!("{p:?}"), "finite numbers")) }
 }
 
-fn validate(o: &PlayOptions) -> Result<(), AngineError> {
+fn validate(o: &PlayOptions) -> Result<(), EngineError> {
     check("volume", o.volume, 0.0, 16.0)?;
     check("pitch", o.pitch, 0.05, 8.0)?;
     check("pan", o.pan, -1.0, 1.0)?;
@@ -281,15 +281,15 @@ impl Audio {
 
     // ----------------------------------------------------------- loading
 
-    pub fn load(&self, path: &Path) -> Result<Sound, AngineError> {
+    pub fn load(&self, path: &Path) -> Result<Sound, EngineError> {
         let bytes = std::fs::read(path).map_err(|e| {
-            AngineError::new(error::AUDIO_FILE_UNREADABLE, path.display().to_string(), e.to_string(), "readable file")
+            EngineError::new(error::AUDIO_FILE_UNREADABLE, path.display().to_string(), e.to_string(), "readable file")
         })?;
         self.load_bytes(&bytes, &path.display().to_string())
     }
 
     /// Decodes WAV or Ogg Vorbis (detected by content) and resamples to the output rate.
-    pub fn load_bytes(&self, bytes: &[u8], origin: &str) -> Result<Sound, AngineError> {
+    pub fn load_bytes(&self, bytes: &[u8], origin: &str) -> Result<Sound, EngineError> {
         Ok(self.sound_from_decoded(decode_any(bytes, origin)?))
     }
 
@@ -305,10 +305,10 @@ impl Audio {
 
     // ----------------------------------------------------------- playing
 
-    fn send(&mut self, c: Command) -> Result<(), AngineError> {
+    fn send(&mut self, c: Command) -> Result<(), EngineError> {
         self.cmd.push(c).map_err(|_| {
             self.commands_dropped += 1;
-            AngineError::new(
+            EngineError::new(
                 error::AUDIO_QUEUE_FULL,
                 "audio command",
                 format!("{COMMAND_QUEUE} commands queued"),
@@ -330,7 +330,7 @@ impl Audio {
         }
     }
 
-    fn start(&mut self, src: Src, o: &PlayOptions) -> Result<VoiceHandle, AngineError> {
+    fn start(&mut self, src: Src, o: &PlayOptions) -> Result<VoiceHandle, EngineError> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(Command::Play(PlayCmd { id, src, params: Self::params(o) }))?;
@@ -339,24 +339,24 @@ impl Audio {
 
     /// Starts a sound. The handle is valid at once; the voice becomes audible within one 64-frame block.
     /// If all 32 voices are busy and this sound ranks lowest, it is not played (`stats().rejected_lowest`).
-    pub fn play(&mut self, sound: &Sound, opts: PlayOptions) -> Result<VoiceHandle, AngineError> {
+    pub fn play(&mut self, sound: &Sound, opts: PlayOptions) -> Result<VoiceHandle, EngineError> {
         validate(&opts)?;
         self.start(Src::Mem(sound.0.clone()), &opts)
     }
 
     /// Streams an Ogg Vorbis file (music, speech). `opts.looping` loops it seamlessly.
-    pub fn stream_file(&mut self, path: &Path, opts: PlayOptions) -> Result<VoiceHandle, AngineError> {
+    pub fn stream_file(&mut self, path: &Path, opts: PlayOptions) -> Result<VoiceHandle, EngineError> {
         self.stream_source(Box::new(OggSource::open(path)?), opts)
     }
 
     /// Streams any `PcmSource`. The ring is pre-filled before this returns, so playback starts without an underrun.
-    pub fn stream_source(&mut self, source: Box<dyn PcmSource>, opts: PlayOptions) -> Result<VoiceHandle, AngineError> {
+    pub fn stream_source(&mut self, source: Box<dyn PcmSource>, opts: PlayOptions) -> Result<VoiceHandle, EngineError> {
         validate(&opts)?;
         let (tx, rx) = ring::channel::<f32>(RING_FRAMES * 2);
         let shared = Arc::new(StreamShared::default());
         let mut loader = StreamLoader::new(source, self.rate, opts.looping, tx, shared.clone());
         loader.pump().map_err(|e| {
-            AngineError::new(error::AUDIO_STREAM_FAILED, e.subject.clone(), e.measured.clone(), "decodable stream")
+            EngineError::new(error::AUDIO_STREAM_FAILED, e.subject.clone(), e.measured.clone(), "decodable stream")
         })?;
         let mut thread = None;
         match &mut self.backend {
@@ -378,49 +378,49 @@ impl Audio {
         self.start(Src::Stream(StreamVoice { ring: rx, shared, thread }), &opts)
     }
 
-    pub fn stop(&mut self, h: VoiceHandle) -> Result<(), AngineError> {
+    pub fn stop(&mut self, h: VoiceHandle) -> Result<(), EngineError> {
         self.send(Command::Stop { id: h.0 })
     }
 
-    pub fn stop_all(&mut self) -> Result<(), AngineError> {
+    pub fn stop_all(&mut self) -> Result<(), EngineError> {
         self.send(Command::StopAll)
     }
 
-    pub fn set_volume(&mut self, h: VoiceHandle, volume: f32) -> Result<(), AngineError> {
+    pub fn set_volume(&mut self, h: VoiceHandle, volume: f32) -> Result<(), EngineError> {
         check("volume", volume, 0.0, 16.0)?;
         self.send(Command::SetVolume { id: h.0, volume })
     }
 
-    pub fn set_pitch(&mut self, h: VoiceHandle, pitch: f32) -> Result<(), AngineError> {
+    pub fn set_pitch(&mut self, h: VoiceHandle, pitch: f32) -> Result<(), EngineError> {
         check("pitch", pitch, 0.05, 8.0)?;
         self.send(Command::SetPitch { id: h.0, pitch })
     }
 
-    pub fn set_pan(&mut self, h: VoiceHandle, pan: f32) -> Result<(), AngineError> {
+    pub fn set_pan(&mut self, h: VoiceHandle, pan: f32) -> Result<(), EngineError> {
         check("pan", pan, -1.0, 1.0)?;
         self.send(Command::SetPan { id: h.0, pan })
     }
 
     /// Moves a 3D voice (ignored for voices started without `spatial`).
-    pub fn set_position(&mut self, h: VoiceHandle, position: [f32; 3]) -> Result<(), AngineError> {
+    pub fn set_position(&mut self, h: VoiceHandle, position: [f32; 3]) -> Result<(), EngineError> {
         check_pos("position", position)?;
         self.send(Command::SetPosition { id: h.0, position })
     }
 
     /// 0 = open air, 1 = fully muffled (low-pass to about 500 Hz). Set by the game from its own occlusion test.
-    pub fn set_occlusion(&mut self, h: VoiceHandle, amount: f32) -> Result<(), AngineError> {
+    pub fn set_occlusion(&mut self, h: VoiceHandle, amount: f32) -> Result<(), EngineError> {
         check("occlusion", amount, 0.0, 1.0)?;
         self.send(Command::SetOcclusion { id: h.0, amount })
     }
 
     /// Smooth (about 20 ms) bus volume. `Bus::Master` scales everything.
-    pub fn set_bus_volume(&mut self, bus: Bus, volume: f32) -> Result<(), AngineError> {
+    pub fn set_bus_volume(&mut self, bus: Bus, volume: f32) -> Result<(), EngineError> {
         check("bus volume", volume, 0.0, 4.0)?;
         self.send(Command::SetBusVolume { bus, volume })
     }
 
     /// Listener position and orientation (right = forward x up). Default: origin, forward -Z, up +Y.
-    pub fn set_listener(&mut self, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> Result<(), AngineError> {
+    pub fn set_listener(&mut self, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> Result<(), EngineError> {
         check_pos("listener position", position)?;
         check_pos("listener forward", forward)?;
         check_pos("listener up", up)?;
@@ -470,7 +470,7 @@ impl Audio {
         if let Backend::Device(d) = &self.backend
             && d.lost.load(Relaxed)
         {
-            let note = AngineError::new(error::AUDIO_DEVICE_LOST, d.name.clone(), "stream error", "running stream")
+            let note = EngineError::new(error::AUDIO_DEVICE_LOST, d.name.clone(), "stream error", "running stream")
                 .to_string();
             self.backend = Backend::Gone; // drops the cpal stream
             self.backend = Backend::Null(NullDriver::start(self.cell.clone(), self.rate));
@@ -481,9 +481,9 @@ impl Audio {
 
     /// Offline only: mixes `out.len() / 2` stereo frames into `out`. Pre-fills streams first so the
     /// result never depends on thread timing. Does not allocate once streams are playing.
-    pub fn render_into(&mut self, out: &mut [f32]) -> Result<(), AngineError> {
+    pub fn render_into(&mut self, out: &mut [f32]) -> Result<(), EngineError> {
         let Backend::Offline(loaders) = &mut self.backend else {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::AUDIO_INVALID_ARGUMENT,
                 "render_into",
                 format!("{:?} output", self.info.kind),
@@ -501,7 +501,7 @@ impl Audio {
     }
 
     /// Offline only: renders `frames` stereo frames to a new buffer.
-    pub fn render(&mut self, frames: usize) -> Result<Vec<f32>, AngineError> {
+    pub fn render(&mut self, frames: usize) -> Result<Vec<f32>, EngineError> {
         let mut out = vec![0.0; frames * 2];
         self.render_into(&mut out)?;
         Ok(out)

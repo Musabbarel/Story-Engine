@@ -55,7 +55,7 @@ Dış kütüphane yalnızca: pencere (`winit`), Vulkan bağlama (`ash`), matemat
 - `engine/`: modüller `core`, `render`, `physics`, `fracture`, `audio`, `story`
 - `pack/`: varlık paketleyici, lightmap pişirici, kırma aracı. Oyuncuya gitmez.
 - `game/`: örnek oyun
-- `cli/`: ajanın kullandığı tek komut, `angine`
+- `cli/`: ajanın kullandığı tek komut, `story-engine`
 - `AGENTS.md`, `docs/ai/`: ajan dokümanı
 - `yapılacakskill.md`: başka projede skill yazacak ajana devir dosyası
 - `bench/`: sabit test sahneleri
@@ -218,23 +218,23 @@ Ajan yeni sistem eklerken şunları bildirmek zorundadır. Eksikse derlenmez.
 | `capacity` | 64 | Bellek yüklemede ayrılır |
 | `when_full` | `RecycleOldest` | Dolma davranışı belirsiz kalmaz |
 
-- `angine new system <ad>` bu alanlarla, testiyle ve bench sahnesiyle şablon üretir.
+- `story-engine new system <ad>` bu alanlarla, testiyle ve bench sahnesiyle şablon üretir.
 - Ajanın karar sırası: olay yeterli mi, 10 Hz yeterli mi, yakındakiler yeterli mi, gerçekten her kare mi?
-- Bütçe değişikliği `budgets.ron` içinde yapılır. `angine check` varsayılandan sapmaları her raporda listeler; ajan sınırı sessizce yükseltemez.
+- Bütçe değişikliği `budgets.ron` içinde yapılır. `story-engine check` varsayılandan sapmaları her raporda listeler; ajan sınırı sessizce yükseltemez.
 
 ### 8.3 Geri bildirim döngüsü
 
 ```
-yaz ► angine check ► angine run --headless ► angine bench ► raporu oku ► düzelt
+yaz ► story-engine check ► story-engine run --headless ► story-engine bench ► raporu oku ► düzelt
 ```
 
 | Komut | Çıktı |
 |---|---|
-| `angine new scene/system/prop <ad>` | Çalışan şablon |
-| `angine check` | Varlık, veri, bütçe, eksik referans hataları |
-| `angine run --headless --input kayit.ron --frames 600` | Durum JSON'u, istenen karelerin PNG'si |
-| `angine bench` | Sistem başına süre, çizim, üçgen, ayırma, önceki sonuçla fark |
-| `angine explain <kod>` | Hatanın nedeni ve düzeltilmiş örnek |
+| `story-engine new scene/system/prop <ad>` | Çalışan şablon |
+| `story-engine check` | Varlık, veri, bütçe, eksik referans hataları |
+| `story-engine run --headless --input kayit.ron --frames 600` | Durum JSON'u, istenen karelerin PNG'si |
+| `story-engine bench` | Sistem başına süre, çizim, üçgen, ayırma, önceki sonuçla fark |
+| `story-engine explain <kod>` | Hatanın nedeni ve düzeltilmiş örnek |
 
 - Tüm komutlarda `--json`. Başarısızlıkta çıkış kodu 1.
 - Aynı girdi kaydı aynı makinede aynı oyun durumunu üretir.
@@ -296,7 +296,7 @@ game/src/systems/                                            özel Rust sistemle
 3. `characters/*.ron` klipleri eyleme bağlar: `idle`, `walk`, `talk`, `hit`.
 4. Animasyon olayı veridir: `(time: 0.18, event: "hit_start")`. Vuruş, adım sesi ve kovan atma buradan tetiklenir.
 5. Bağlama noktası (`hand_r`, `hip`, `head`) eşyayı kemiğe takar.
-6. `angine preview <karakter> --clip walk` ekransız kareleri PNG yapar; ajan sonucu görür.
+6. `story-engine preview <karakter> --clip walk` ekransız kareleri PNG yapar; ajan sonucu görür.
 7. İnsan dışı iskelet serbesttir, kendi klibini getirir. İskeletler arası animasyon çevirme ilk sürümde yoktur.
 
 Animasyon kaynağı: Blender'da elle, Blender script'iyle, lisansı uygun hazır klip veya basit prosedürel hareket. Motor animasyon üretmez.
@@ -360,7 +360,7 @@ Toplam havuz 10 alt ajan, aynı anda en fazla 5.
 F1'den itibaren her fazın ortak teslimi:
 
 - [ ] Fazın `docs/ai/` sayfası ve CI'da çalışan en az bir tarif. (Sonnet)
-- [ ] Yeni hata kodları ve `angine explain` metinleri. (Sonnet)
+- [ ] Yeni hata kodları ve `story-engine explain` metinleri. (Sonnet)
 - [ ] `yapılacakskill.md` güncellemesi. (Ana ajan)
 - [ ] Ajan testi: motoru tanımayan temiz bağlamlı ajan, yalnızca dokümanla fazın özelliğini kullanır. Takıldığı yer API veya doküman hatası sayılır. (Neon)
 
@@ -371,10 +371,10 @@ F1'den itibaren her fazın ortak teslimi:
 - Motoru değiştiren veya geliştiren, bununla oyun dağıtırsa motor kısmını aynı lisansla açık yayınlar. Örnek: ışın izleme ekleyen motor kodunu açar, oyununu açmaz.
 - [x] Mevcut lisans metinlerini doğrula. (Haiku)
 - [x] Lisans metni: kullanıcı yazdı (Story Engine License 1.0, `LICENSE` + `LISANS-OZETI.md`), 2026-12-30'da eklendi, depo aynı gün herkese açıldı. Hukukçu kontrolü yapılmadı. Örnek içerik istisnası (CC0) aynı gün kullanıcı onayıyla eklendi.
-- [ ] Lisans madde 4: "Made with Story Engine" yazısı oyun sonunda ve yapımcılar bölümünde gösterilir (açılış şartı kalktı). Hazır bitiş ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
+- [ ] Lisans madde 4: "Made with Story Engine" yazısı oyun sonunda ve yapımcılar bölümünde gösterilir (açılış şartı kalktı). Hazır bitiş ekranı ve "Yapımcılar" satırı motorla gelir; `story-engine check` eksikse uyarır. (Sonnet)
 - [ ] Bağımlılık lisans listesi oyun paketine otomatik eklenir. (Sonnet)
 
-- Erteleme (kullanıcı): yapımcı adı, logo ve yeni motor adı motor bitince belirlenecek. "angine" geçici addır; adlar tek yerde toplanıp F10'da değiştirilecek.
+- Erteleme (kullanıcı): yapımcı adı, logo ve yeni motor adı motor bitince belirlenecek. "story-engine" geçici addır; adlar tek yerde toplanıp F10'da değiştirilecek.
 - Metin araştırması: MPL-2.0 oyunu kapalı bırakır ama yeni motor dosyasını açtırmaz (1.10). CPAL-1.0 açılışta ad göstermeyi şart koşabilir (14) ama aynı dosya boşluğu var (1.9B). MPL 10.3 adı değiştirilmiş türev lisansa izin verir.
 - Yön: MPL-2.0'dan yeniden adlandırılmış özel lisans + "motora eklenen yeni dosya da motordur" maddesi + CPAL benzeri açılış gösterimi. Hukukçu kontrolü şart.
 
@@ -388,9 +388,9 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 - [~] F8: kırılabilir cam, sandık, duvar. (Sonnet)
 - [~] F9: ses alanı, kayıt noktası. (Sonnet)
 - [x] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
-- [x] `angine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
+- [x] `story-engine run --scene ...`: pencerede dönen kamera, özellikleri tuşla açıp kapatma. Kullanıcı 3B testleri izlemek istiyor; her 3B iş pencerede de gösterilir. (Opus)
 - Simülasyon ve varlıklar (2026-12-29): ekransız GEÇTİ; 12 oyun testi, adım ortalama 0,072 ms, %1 0,27 ms (yük 14), ayırma 0. Kalan: çizime ve pencereye bağlama (F2d sonrası), sesleri dinleme. Kayıt şimdilik girdiyi yeniden oynatır (en çok 30 dakika).
-- Oynanabilir sürüm (2026-12-30): `cargo run --release -p angine-game`. 456 test GEÇTİ. 68 s yürüyüş, yük 26: GPU %1 720p 3,6-3,7 ms, 1080p 4,2 ms; kare %1 18,6-21,6 ms (sınır 16,67: yük altında TUTMUYOR, boş makinede ölçülecek). Kalan: gerçek pencerede deneme (fare, ses, gamepad), saydam cam.
+- Oynanabilir sürüm (2026-12-30): `cargo run --release -p story-engine-game`. 456 test GEÇTİ. 68 s yürüyüş, yük 26: GPU %1 720p 3,6-3,7 ms, 1080p 4,2 ms; kare %1 18,6-21,6 ms (sınır 16,67: yük altında TUTMUYOR, boş makinede ölçülecek). Kalan: gerçek pencerede deneme (fare, ses, gamepad), saydam cam.
 - Kabul: kullanıcı tek komutla açar, tuş listesi ekranda görünür.
 
 ### Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30)
@@ -415,7 +415,7 @@ G2 Kare hızı (Sonnet; ölçüm overseer):
 
 G3 Patlayıcı sistemi (tasarım ve çekirdek Opus veya Carbon, oyuna bağlama Sonnet; `engine/src/combat/explosion.rs`, `docs/ai/explosives.md`, `engine/examples/explosives.rs`):
 
-- [x] Veri: `game/data/explosives/*.ron`: iç ve dış yarıçap, hasar, itme, azalma eğrisi, fitil süresi, tetik (süre, çarpma, hasar alma, hikaye olayı), parçacık, ses, ışık parlaması, kamera sarsıntısı. Hatalı alan kodlu hata verir, `angine check` denetler.
+- [x] Veri: `game/data/explosives/*.ron`: iç ve dış yarıçap, hasar, itme, azalma eğrisi, fitil süresi, tetik (süre, çarpma, hasar alma, hikaye olayı), parçacık, ses, ışık parlaması, kamera sarsıntısı. Hatalı alan kodlu hata verir, `story-engine check` denetler.
 - [x] Motor tarafı (2026-12-30, Opus): commit edildi, 497 test GEÇTİ. 8 bomba + 128 uyanık cisim + 8 kırılan panel aynı adımda, yük 3: patlama ortalama 1,30, %1 2,12, en kötü 3,30 ms; fizik ve kırılma dahil en kötü 4,3 ms; ayırma 0. Eksik: durağan pencere camı duvar gibi korur; aynı adımdaki ikinci patlama yeni kopan parçayı itmez. Bağımsız test ve oyuna bağlama bitti.
 - [x] Etki: yarıçaptaki hedefler sabit kapasiteli sorguyla bulunur; duvar arkası ışınla kontrol edilir ve korunur; aynı `Damage` olayı üretilir (NPC, sandık, cam patlayıcıyı ayrıca bilmez); cisimler ve oyuncu itilir; kırılabilir nesne F8 yolundan kırılır, parçalar merkezden dışa savrulur.
 - [x] Zincirleme: patlayan varil yanındakini patlatır; adım başına üst sınır, kalanı sonraki adıma kalır. Sıra belirlidir, kayıt ve oynatma bit düzeyinde aynı.
@@ -431,8 +431,8 @@ G4 FPV kolları (varlık Astra, bağlama Sonnet; `pack/examples/test_assets.rs`,
 
 G5 Motorla gelen başlangıç oyunu (Sonnet; F3b ve F10 ile):
 
-- [ ] Hareket, çömelme, kamera, el ve eşya yuvaları, taşıma, kapı, HUD, menü, patlayıcı bugün `game/` içinde yapıştırıcı kodla bağlı. Yeniden kullanılacak kısmı motora al, kalanını `angine new game <ad>` şablonu yap: komut çalışan bir birinci şahıs oyunu üretir.
-- [ ] Kabul: boş klasörde `angine new game deneme` + derleme, elle değişiklik olmadan yürüme, zıplama, çömelme, tekerlek, silah, kırma, patlama ve kayıtla açılır. Başlangıç varlıkları kendi ürettiğimiz dosyalardır.
+- [ ] Hareket, çömelme, kamera, el ve eşya yuvaları, taşıma, kapı, HUD, menü, patlayıcı bugün `game/` içinde yapıştırıcı kodla bağlı. Yeniden kullanılacak kısmı motora al, kalanını `story-engine new game <ad>` şablonu yap: komut çalışan bir birinci şahıs oyunu üretir.
+- [ ] Kabul: boş klasörde `story-engine new game deneme` + derleme, elle değişiklik olmadan yürüme, zıplama, çömelme, tekerlek, silah, kırma, patlama ve kayıtla açılır. Başlangıç varlıkları kendi ürettiğimiz dosyalardır.
 
 G7 İkinci deneme (kullanıcı, 2026-12-30 09:41, 14 dakika, kayıt `target/oynanis/kullanici-1230-0941.rec`):
 
@@ -447,7 +447,7 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 
 - [x] Rust araç zincirini kur. (Sonnet)
 - [x] Workspace: `engine`, `pack`, `game`, `bench`, `cli`. (Sonnet)
-- [x] `angine` komut iskeleti, `--json`, sabit hata biçimi. (Sonnet)
+- [x] `story-engine` komut iskeleti, `--json`, sabit hata biçimi. (Sonnet)
 - [x] `AGENTS.md` ilk sürümü. (Sonnet)
 - [x] CPU kapsam zamanlayıcısı, GPU timestamp sorgusu, JSON çıktı. (Sonnet)
 - [x] Heap sayan allocator: kare içi ayırmayı raporlar. (Sonnet)
@@ -496,7 +496,7 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - [~] Karakter içe aktarma: iskelet, klip, `humanoid` kemik adı denetimi. (Sonnet)
 - [x] Yükleyici thread, kare başına GPU yükleme sınırı. (Carbon)
 - Kabul: örnek sokak yüklenirken hiçbir kare 16,67 ms'yi aşmaz.
-- F3b-1 (2026-12-29): `angine pack` ve `angine check` GEÇTİ. Kalan: `budgets.ron` değerleri yalnızca oyunda denetlenir; araç dosyaları F7 ile eklenecek; `--bake final` ve ışık önbelleği komutla denenmedi.
+- F3b-1 (2026-12-29): `story-engine pack` ve `story-engine check` GEÇTİ. Kalan: `budgets.ron` değerleri yalnızca oyunda denetlenir; araç dosyaları F7 ile eklenecek; `--bake final` ve ışık önbelleği komutla denenmedi.
 - F3b-2 (2026-12-29): GEÇTİ. Örnek: 26 üçgenden 8.360 üçgen, 1.585 kopya. Sınır: kırılabilir ve iskeletli mesh'te geometrik displacement yok; gerçek Blender dışa aktarımıyla denenmedi.
 - F3a (2026-12-29): GEÇTİ. 100k üçgen + 50 doku: paketleme 1,4-4,2 s, yükleme 10-28 ms (makine yüklüyken), 120.000 bozuk dosya denemesinde çökme yok. Kalan F3b: CLI komutları, yükleyici thread, displacement, serpiştirme, gerçek kemik adları.
 
@@ -532,7 +532,7 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 
 - [x] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
 - [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
-- [ ] `angine preview` komutu. (Sonnet)
+- [ ] `story-engine preview` komutu. (Sonnet)
 - [x] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
 - [ ] Tabanca, tüfek ve kılıcı yalnızca RON + varlıkla ekleme testi. (Neon)
 - [~] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)
@@ -591,22 +591,22 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - [ ] Linux ve Windows paketi. (Sonnet)
 - Kabul: örnek oyun ve ajanın yazdığı oyun bölüm 4 bütçelerini tutar. Ajan motor kaynak kodunu okumadan bitirir.
 
-- F10 parçaları (2026-12-30): `angine explain --markdown`, `angine new system`, `costs` örneği commit edildi, 497 test GEÇTİ. `new scene` ve `new prop` yok (sahne biçimi yok).
+- F10 parçaları (2026-12-30): `story-engine explain --markdown`, `story-engine new system`, `costs` örneği commit edildi, 497 test GEÇTİ. `new scene` ve `new prop` yok (sahne biçimi yok).
 - Sakin makine ölçümü (2026-12-30 03:58, yük 1): gece sahnesi hepsi açık 1080p kare %1 16,67 ms, en kötü 16,84; GPU %1 4,5-5,1 ms, ortalama 2,0-2,8. Kullanıcı kaydı 720p: kare %1 17,7 ms, en kötü 28 ms; en kötü adım 21 ms. Gece sahnesi 60 FPS TUTUYOR, oyunda tek tük uzun simülasyon adımı var (G2).
 
 ### F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30)
 
-Oyun yapmak isteyen kişi ajana yalnızca bu zip'i ve hikayesini verir; ajan aradığı her şeyi içinde bulur. Sıra: G5 (`angine new game`), F10 örnek oyun, sonra bu paket.
+Oyun yapmak isteyen kişi ajana yalnızca bu zip'i ve hikayesini verir; ajan aradığı her şeyi içinde bulur. Sıra: G5 (`story-engine new game`), F10 örnek oyun, sonra bu paket.
 
 - [ ] İçerik: motor (Linux + Windows), temel asset paketi, ajan bilgi dosyaları, küçük çalışan örnek oyun. Tek komutla üretilir, sürüm numarası taşır.
 - [ ] En baştaki README kurulması gerekenleri yazar (Rust, `glslc`/shaderc, Vulkan 1.3 sürücüsü; Windows ve Linux için ayrı ayrı, kopyalanacak komutlarla). Temiz makinede denenir. (Sonnet)
 - [ ] Ajan bilgisi: kısa giriş dosyası + konu başına sayfa. Tek dev dosya yok; giriş dosyası konu listesinden doğru sayfaya gönderir. (Sonnet)
 - [ ] Temel assetler: yalnızca en temel eşya, ekipman, duvar, zemin, kapı, pencere, mobilya, insan, eller. Amaç örnek olmak ve hızlıca oynanabilir demo kurmak; hikayeye özel modeli ajan kendisi yapar. (Astra)
-- [ ] Katalog: her asset için ad, resim, ölçü, üçgen sayısı, yuva/düğüm adları, etiket; metin olarak aranabilir. Resimler `angine preview` ile üretilir. (Sonnet)
-- [ ] Yeni asset yapma rehberi: aynı tarz, ölçü ve bütçe, üretici örneği, `angine check` + `angine preview` ile denetim. (Astra)
+- [ ] Katalog: her asset için ad, resim, ölçü, üçgen sayısı, yuva/düğüm adları, etiket; metin olarak aranabilir. Resimler `story-engine preview` ile üretilir. (Sonnet)
+- [ ] Yeni asset yapma rehberi: aynı tarz, ölçü ve bütçe, üretici örneği, `story-engine check` + `story-engine preview` ile denetim. (Astra)
 - [x] Assetler, örnek oyunlar ve şablonlar motor lisansından ayrı: CC0 1.0 (kullanıcı kararı, 2026-12-30; `LICENSE` bölüm 1 "Sample Material", `licenses/CC0-1.0.txt`). Pakete giren her dosya kendi üretimimiz olmalı; başkasının dosyası varsa ayrıca işaretlenir.
 - [ ] Kabul: motoru tanımayan temiz bağlamlı ajan, yalnızca zip ve kısa bir hikayeyle oynanabilir demo yapar; takıldığı her yer paket hatası sayılır.
-- [ ] Depoda yalnızca motor ve ajanlara motoru anlatan `.md` dosyaları kalır; assetler ve toplu zip web sitesinde durur (kullanıcı kararı, 2026-12-30). Taşınacak: `game/`, `sample/`, plan ve kayıt dosyaları (`yapılacaklar.md`, `şema.md`, `anlık.md`, `logbook.md`). Önce karar: `angine-game` ve `pack` testleri `game/assets` kullanıyor; taşımadan önce motor testleri kendi küçük üretilmiş verisiyle çalışmalı. Geliştirme deposu özel (private) olabilir.
+- [ ] Depoda yalnızca motor ve ajanlara motoru anlatan `.md` dosyaları kalır; assetler ve toplu zip web sitesinde durur (kullanıcı kararı, 2026-12-30). Taşınacak: `game/`, `sample/`, plan ve kayıt dosyaları (`yapılacaklar.md`, `şema.md`, `anlık.md`, `logbook.md`). Önce karar: `story-engine-game` ve `pack` testleri `game/assets` kullanıyor; taşımadan önce motor testleri kendi küçük üretilmiş verisiyle çalışmalı. Geliştirme deposu özel (private) olabilir.
 - [ ] Web sitesi: zip ve asset indirme, sürüm listesi. Paket bittikten sonra planlanır.
 
 ### F11 Devir teslim
@@ -633,7 +633,7 @@ Kullanıcı kararı (2026-12-29): en sonda yapılır, F11 bitmeden başlamaz.
 | Lightmap hikayede ışık değişimini kısıtlar | Bölge başına 2 ayrı katman, gerisi dinamik ışık |
 | Eski GPU Vulkan 1.3 desteklemez | F10'da gerçek cihaz listesi çıkar, açılışta anlaşılır hata |
 | Windows'ta sorun geç çıkar | F2 sonunda Windows derlemesi denenir. Test makinesi henüz belli değil |
-| AI'ın ürettiği animasyon kötü görünür | Ortak iskelet, hazır klip desteği, `angine preview` ile görsel kontrol |
+| AI'ın ürettiği animasyon kötü görünür | Ortak iskelet, hazır klip desteği, `story-engine preview` ile görsel kontrol |
 | Efektler üst üste binip bütçeyi aşar | Hepsi seçmeli, ayrı ölçülür, birlikte test edilir |
 | Kitler motoru şişirir | İlk sürümde yalnızca 4 kit; kullanılmayan derlenmez |
 | Doküman koddan geri kalır | API, maliyet ve hata sayfaları üretilir; tarifler CI'da çalışır |

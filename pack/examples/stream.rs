@@ -1,6 +1,6 @@
 //! Loads a town of 100k triangles and 50 textures into the running night street and measures every frame. CPU work
 //! leaves out waiting for the GPU, and for a core when other programs keep all of them busy.
-//! Run: `cargo run --release -p angine-pack --example stream`
+//! Run: `cargo run --release -p story-engine-pack --example stream`
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -8,12 +8,12 @@ mod common;
 use std::io::Read;
 use std::time::Instant;
 
-use angine_engine::core::measure::{self, CountingAlloc, Scope, Scopes};
-use angine_engine::core::pacing::{Pacer, TARGET_FPS};
-use angine_engine::render::night::{NightFeatures, NightScene};
-use angine_engine::render::{DrawList, Renderer};
-use angine_pack::pack;
 use serde_json::json;
+use story_engine::core::measure::{self, CountingAlloc, Scope, Scopes};
+use story_engine::core::pacing::{Pacer, TARGET_FPS};
+use story_engine::render::night::{NightFeatures, NightScene};
+use story_engine::render::{DrawList, Renderer};
+use story_engine_pack::pack;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         g.node(json!({"name": format!("house{i}"), "mesh": mesh, "translation": [i * 2, 0, 0],
             "extras": {"kind": "building"}}));
     }
-    let dir = std::env::temp_dir().join(format!("angine-stream-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-stream-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let (input, output) = (dir.join("town.glb"), dir.join("town.pak"));
     std::fs::write(&input, g.bytes())?;

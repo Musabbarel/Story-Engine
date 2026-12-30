@@ -5,7 +5,7 @@ use std::ptr;
 
 use ash::{Device, vk};
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, EngineError, VkCtx};
 use crate::render::context::VkContext;
 use crate::render::pass::{color_range, image_barrier};
 
@@ -205,7 +205,7 @@ impl GpuAllocator {
         usage: vk::BufferUsageFlags,
         kind: MemoryKind,
         label: &str,
-    ) -> Result<GpuBuffer, AngineError> {
+    ) -> Result<GpuBuffer, EngineError> {
         let bci = vk::BufferCreateInfo::default().size(size).usage(usage).sharing_mode(vk::SharingMode::EXCLUSIVE);
         // SAFETY: valid device and BufferCreateInfo (`size > 0` checked by callers).
         let raw = unsafe { device.create_buffer(&bci, None) }.ctx("vkCreateBuffer")?;
@@ -237,7 +237,7 @@ impl GpuAllocator {
         self.free(buf.memory);
     }
 
-    pub fn create_image(&mut self, device: &Device, d: &ImageDesc<'_>) -> Result<GpuImage, AngineError> {
+    pub fn create_image(&mut self, device: &Device, d: &ImageDesc<'_>) -> Result<GpuImage, EngineError> {
         let ImageDesc { extent, layers, mips, format, .. } = *d;
         let cube = d.view_type == vk::ImageViewType::CUBE;
         // A 3D image has as many slices as it is wide.
@@ -314,9 +314,9 @@ impl GpuAllocator {
         kind: MemoryKind,
         linear: bool,
         label: &str,
-    ) -> Result<GpuAlloc, AngineError> {
+    ) -> Result<GpuAlloc, EngineError> {
         let mem_type = self.find_memory_type(req.memory_type_bits, kind).ok_or_else(|| {
-            AngineError::new(
+            EngineError::new(
                 error::GPU_OUT_OF_MEMORY,
                 label,
                 format!("type_bits={:#x} kind={kind:?}", req.memory_type_bits),
@@ -348,7 +348,7 @@ impl GpuAllocator {
         let mai = vk::MemoryAllocateInfo::default().allocation_size(slab_size).memory_type_index(mem_type);
         // SAFETY: `mem_type` is a valid index from `self.mem_props`, and `slab_size >= req.size > 0`.
         let memory = unsafe { device.allocate_memory(&mai, None) }.map_err(|r| {
-            AngineError::new(
+            EngineError::new(
                 error::GPU_OUT_OF_MEMORY,
                 label,
                 format!("vkAllocateMemory({slab_size} B): {r:?}"),
@@ -363,7 +363,7 @@ impl GpuAllocator {
                 Err(r) => {
                     // SAFETY: `memory` was just allocated and is unused.
                     unsafe { device.free_memory(memory, None) };
-                    return Err(AngineError::vulkan("vkMapMemory", r));
+                    return Err(EngineError::vulkan("vkMapMemory", r));
                 }
             }
         } else {
@@ -439,11 +439,11 @@ pub(crate) struct Staging {
 }
 
 impl Staging {
-    pub fn new(device: &Device, allocator: &mut GpuAllocator) -> Result<Self, AngineError> {
+    pub fn new(device: &Device, allocator: &mut GpuAllocator) -> Result<Self, EngineError> {
         Self::with_size(device, allocator, STAGING_BYTES)
     }
 
-    fn with_size(device: &Device, allocator: &mut GpuAllocator, size: u64) -> Result<Self, AngineError> {
+    fn with_size(device: &Device, allocator: &mut GpuAllocator, size: u64) -> Result<Self, EngineError> {
         let usage = vk::BufferUsageFlags::TRANSFER_SRC;
         Ok(Self { buf: allocator.create_buffer(device, size, usage, MemoryKind::Upload, "staging")? })
     }
@@ -462,7 +462,7 @@ impl Staging {
         dst: vk::Buffer,
         dst_offset: u64,
         data: &[u8],
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let mut at = dst_offset;
         for chunk in data.chunks(self.buf.size as usize) {
             self.fill(chunk);
@@ -490,7 +490,7 @@ impl Staging {
         dst: &GpuImage,
         data: &[u8],
         regions: &[vk::BufferImageCopy],
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         if data.len() as u64 > self.buf.size {
             let bigger = Self::with_size(&ctx.device, allocator, (data.len() as u64).next_power_of_two())?;
             allocator.destroy_buffer(&ctx.device, &std::mem::replace(self, bigger).buf);

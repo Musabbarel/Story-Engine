@@ -1,11 +1,11 @@
 //! Step time with 500 triggers (450 idle), 200 interactables, one dialogue and one sequence.
-//! Run: `cargo run --release -p angine-engine --example story_bench`
+//! Run: `cargo run --release -p story-engine --example story_bench`
 
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_engine::story::{Input, Space, Story};
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::story::{Input, Space, Story};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

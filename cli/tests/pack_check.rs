@@ -1,4 +1,4 @@
-//! `angine pack` and `angine check` run as processes, the way agents run them.
+//! `story-engine pack` and `story-engine check` run as processes, the way agents run them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::process::Command;
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("angine-cli-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("story-engine-cli-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Tmp(dir)
@@ -25,8 +25,8 @@ impl Drop for Tmp {
     }
 }
 
-fn angine(args: &[&str]) -> (i32, String, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_angine")).args(args).output().unwrap();
+fn story_engine(args: &[&str]) -> (i32, String, String) {
+    let o = Command::new(env!("CARGO_BIN_EXE_story-engine")).args(args).output().unwrap();
     let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
     (o.status.code().unwrap(), text(o.stdout), text(o.stderr))
 }
@@ -61,7 +61,8 @@ fn triangle(t: &Tmp) -> PathBuf {
 fn pack_writes_a_package_and_reports_it() {
     let t = Tmp::new("pack");
     let (input, out) = (triangle(&t), t.0.join("tri.pak"));
-    let (code, stdout, stderr) = angine(&["pack", input.to_str().unwrap(), "--out", out.to_str().unwrap(), "--json"]);
+    let (code, stdout, stderr) =
+        story_engine(&["pack", input.to_str().unwrap(), "--out", out.to_str().unwrap(), "--json"]);
     assert_eq!(code, 0, "{stderr}");
     let v = json(&stdout);
     assert_eq!(v["ok"], true);
@@ -70,7 +71,7 @@ fn pack_writes_a_package_and_reports_it() {
     assert!(v["seconds"].is_number());
 
     let args = ["pack", input.to_str().unwrap(), "--out", out.to_str().unwrap(), "--bake", "preview"];
-    let (code, stdout, stderr) = angine(&args);
+    let (code, stdout, stderr) = story_engine(&args);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("triangles 1"), "{stdout}");
 }
@@ -80,12 +81,12 @@ fn pack_failure_writes_nothing_and_keeps_the_old_package() {
     let t = Tmp::new("packbad");
     let bad = t.write("bad.glb", b"not a glb");
     let out = t.write("old.pak", b"old package");
-    let (code, stdout, stderr) = angine(&["pack", bad.to_str().unwrap(), "--out", out.to_str().unwrap()]);
+    let (code, stdout, stderr) = story_engine(&["pack", bad.to_str().unwrap(), "--out", out.to_str().unwrap()]);
     assert_eq!((code, stdout.as_str()), (1, ""), "{stderr}");
     assert_fixed_format(&stderr, "E0701");
     assert_eq!(fs::read(&out).unwrap(), b"old package");
     assert_eq!(fs::read_dir(&t.0).unwrap().count(), 2, "no temporary file left");
-    let (code, stdout, _) = angine(&["pack", bad.to_str().unwrap(), "--out", out.to_str().unwrap(), "--json"]);
+    let (code, stdout, _) = story_engine(&["pack", bad.to_str().unwrap(), "--out", out.to_str().unwrap(), "--json"]);
     assert_eq!((code, &json(&stdout)["ok"]), (1, &serde_json::Value::Bool(false)));
 }
 
@@ -96,7 +97,7 @@ fn misspelled_flags_name_the_closest_one() {
         (&["pack", "a.glb", "--out", "a.pak", "--bkae", "final"], "did you mean `--bake`?"),
         (&["check", "x", "--jsno"], "did you mean `--json`?"),
     ] {
-        let (code, _, stderr) = angine(args);
+        let (code, _, stderr) = story_engine(args);
         assert_eq!(code, 1);
         assert_fixed_format(&stderr, "E0002");
         assert!(stderr.contains(hint), "{stderr}");
@@ -107,7 +108,7 @@ fn misspelled_flags_name_the_closest_one() {
 fn the_example_data_is_clean() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/examples");
     let menu = root.join("../src/ui/menu.ron");
-    let (code, stdout, stderr) = angine(&["check", root.to_str().unwrap(), menu.to_str().unwrap(), "--json"]);
+    let (code, stdout, stderr) = story_engine(&["check", root.to_str().unwrap(), menu.to_str().unwrap(), "--json"]);
     assert_eq!((code, stderr.as_str()), (0, ""), "{stdout}");
     let v = json(&stdout);
     assert_eq!(v["warnings"].as_array().unwrap().len(), 0, "{stdout}");
@@ -139,7 +140,7 @@ fn every_problem_of_every_kind_is_reported_at_once() {
     t.write("budgets.ron", "{ \"ai\": }");
     t.write("input.ron", "(actions: { \"jump\": [] })");
     t.write("mystery.ron", "()");
-    let (code, stdout, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, stdout, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1, "{stdout}");
     for code in ["E0701", "E1001", "E1052", "E0304", "E0203", "E0562", "E0563", "E1103"] {
         if code != "E1001" {
@@ -174,23 +175,23 @@ fn character_names_are_cross_checked_when_character_files_exist() {
     );
     t.write("npcs/points.ron", "(points: [(name: \"a\", at: (0, 0, 0))])");
     t.write("npcs/n.ron", "(character: \"gaurd\", start: \"a\")");
-    let (code, _, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, _, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert_fixed_format(&stderr, "E1052");
     assert!(stderr.contains("did you mean `guard`?"), "{stderr}");
     t.write("npcs/n.ron", "(character: \"guard\", start: \"a\")");
-    let (code, stdout, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, stdout, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 0, "{stderr}{stdout}");
 }
 
 #[test]
 fn a_missing_path_and_an_unknown_file_named_directly_are_errors() {
     let t = Tmp::new("path");
-    let (code, _, stderr) = angine(&["check", t.0.join("none").to_str().unwrap()]);
+    let (code, _, stderr) = story_engine(&["check", t.0.join("none").to_str().unwrap()]);
     assert_eq!(code, 1);
     assert_fixed_format(&stderr, "E1201");
     let file = t.write("mystery.ron", "()");
-    let (code, _, stderr) = angine(&["check", file.to_str().unwrap()]);
+    let (code, _, stderr) = story_engine(&["check", file.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert_fixed_format(&stderr, "E1200");
 }
@@ -219,13 +220,13 @@ fn clip_names_are_cross_checked_against_model_animations() {
     t.write("tri.gltf", v.to_string());
     let ok = r#"(actions: [(name: "hi", clip: "wave", events: [(time: 0.5, event: "step")])])"#;
     t.write("characters/a.ron", ok);
-    let (code, stdout, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, stdout, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 0, "{stderr}{stdout}");
     t.write("characters/a.ron", ok.replace("wave", "wvae"));
-    let (code, _, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, _, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert!(stderr.contains("wvae") && stderr.contains("wave"), "{stderr}");
     t.write("characters/a.ron", ok.replace("0.5", "2.0"));
-    let (code, _, stderr) = angine(&["check", t.0.to_str().unwrap()]);
+    let (code, _, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1, "event after the clip end: {stderr}");
 }

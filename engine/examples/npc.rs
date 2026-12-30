@@ -1,11 +1,11 @@
 //! NPC example: four people on a small street. Writes a top-down plot of their paths.
-//! Run: cargo run --release -p angine-engine --example npc
-use angine_engine::core::error::AngineError;
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
-use angine_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Scene, Shape, StaticWorld, Triangle};
+//! Run: cargo run --release -p story-engine --example npc
 use glam::Vec3;
+use story_engine::core::error::EngineError;
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
+use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Scene, Shape, StaticWorld, Triangle};
 
 /// Plot size in pixels and pixels per metre.
 const SIZE: (usize, usize) = (960, 512);
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [CharacterNames { name: "soldier", actions: &soldier }, CharacterNames { name: "citizen", actions: &citizen }];
     let names = Names { characters: &characters, noises: &["shot"] };
     let set = NpcSet::load_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/npcs"), &names)
-        .map_err(|errors| errors.iter().map(AngineError::to_string).collect::<Vec<_>>().join("\n"))?;
+        .map_err(|errors| errors.iter().map(EngineError::to_string).collect::<Vec<_>>().join("\n"))?;
     let mut bodies = Bodies::new(BodiesConfig::default());
     let mut npcs = Npcs::new(set, &mut bodies)?;
 

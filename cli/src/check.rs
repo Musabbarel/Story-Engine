@@ -1,20 +1,20 @@
-//! `angine pack` and `angine check`. Every file is judged by the engine's own reader; this module
+//! `story-engine pack` and `story-engine check`. Every file is judged by the engine's own reader; this module
 //! only finds files, supplies names and collects the errors.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use angine_engine::anim::{Bone, Character, Clip, Skeleton, Tracks, Transform};
-use angine_engine::combat::{ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Markers, Names as ItemNames};
-use angine_engine::core::error::{self, AngineError};
-use angine_engine::core::input::ActionMap;
-use angine_engine::core::system::Scheduler;
-use angine_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
-use angine_engine::particles::Effect;
-use angine_engine::story::{Story, StoryErrors, play};
-use angine_engine::vehicle::{Names as VehicleNames, VehicleSet};
-use angine_pack::{Package, Report, bake};
+use story_engine::anim::{Bone, Character, Clip, Skeleton, Tracks, Transform};
+use story_engine::combat::{ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Markers, Names as ItemNames};
+use story_engine::core::error::{self, EngineError};
+use story_engine::core::input::ActionMap;
+use story_engine::core::system::Scheduler;
+use story_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
+use story_engine::particles::Effect;
+use story_engine::story::{Story, StoryErrors, play};
+use story_engine::vehicle::{Names as VehicleNames, VehicleSet};
+use story_engine_pack::{Package, Report, bake};
 
 use super::{Command, arg_err, value};
 
@@ -38,7 +38,7 @@ pub(super) fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-pub(super) fn unknown_flag(arg: &str, flags: &[&str], usage: &str) -> AngineError {
+pub(super) fn unknown_flag(arg: &str, flags: &[&str], usage: &str) -> EngineError {
     let near = flags.iter().map(|f| (distance(arg, f), *f)).min().filter(|&(d, _)| arg.starts_with('-') && d <= 3);
     let limit = match near {
         Some((_, f)) => format!("did you mean `{f}`? Accepted: {usage}"),
@@ -47,7 +47,7 @@ pub(super) fn unknown_flag(arg: &str, flags: &[&str], usage: &str) -> AngineErro
     arg_err(error::UNKNOWN_ARGUMENT, arg, format!("`{arg}`"), limit)
 }
 
-pub(super) fn parse_pack(it: &mut std::slice::Iter<'_, String>) -> Result<Command, AngineError> {
+pub(super) fn parse_pack(it: &mut std::slice::Iter<'_, String>) -> Result<Command, EngineError> {
     let (mut input, mut out, mut bake, mut json) = (None, None, None, false);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -76,7 +76,7 @@ pub(super) fn parse_pack(it: &mut std::slice::Iter<'_, String>) -> Result<Comman
     Ok(Command::Pack { input, out, bake, json })
 }
 
-pub(super) fn parse_check(it: &mut std::slice::Iter<'_, String>) -> Result<Command, AngineError> {
+pub(super) fn parse_check(it: &mut std::slice::Iter<'_, String>) -> Result<Command, EngineError> {
     let (mut paths, mut json) = (Vec::new(), false);
     for a in it {
         match a.as_str() {
@@ -92,7 +92,7 @@ pub(super) fn parse_check(it: &mut std::slice::Iter<'_, String>) -> Result<Comma
 }
 
 /// Prints every error but the last; `main` prints the returned one, so all share one format.
-pub(super) fn fail(mut errors: Vec<AngineError>) -> Result<(), AngineError> {
+pub(super) fn fail(mut errors: Vec<EngineError>) -> Result<(), EngineError> {
     let Some(last) = errors.pop() else { return Ok(()) };
     for e in errors {
         eprintln!("{e}");
@@ -106,10 +106,10 @@ pub(super) fn pack(
     quality: Option<Bake>,
     json: bool,
     say: &mut impl FnMut(&str),
-) -> Result<(), AngineError> {
+) -> Result<(), EngineError> {
     let start = Instant::now();
     let report = match quality {
-        None => angine_pack::pack(input, out),
+        None => story_engine_pack::pack(input, out),
         Some(q) => {
             let settings = match q {
                 Bake::Preview => bake::Settings::preview(),
@@ -218,8 +218,8 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
 
 #[derive(Default)]
 struct Run {
-    errors: Vec<AngineError>,
-    warnings: Vec<AngineError>,
+    errors: Vec<EngineError>,
+    warnings: Vec<EngineError>,
     checked: BTreeMap<&'static str, usize>,
     not_checked: BTreeSet<String>,
     /// (kind, unit) -> path as the user would write it.
@@ -227,8 +227,8 @@ struct Run {
     seen: BTreeSet<PathBuf>,
 }
 
-fn path_error(path: &Path, e: std::io::Error) -> AngineError {
-    AngineError::new(error::CHECK_PATH, path.display().to_string(), e.to_string(), "an existing, readable path")
+fn path_error(path: &Path, e: std::io::Error) -> EngineError {
+    EngineError::new(error::CHECK_PATH, path.display().to_string(), e.to_string(), "an existing, readable path")
 }
 
 impl Run {
@@ -268,7 +268,7 @@ impl Run {
             }
             None if named || path.extension().is_some_and(|x| x == "ron") => {
                 let limit = "a name or folder listed in docs/ai/assets.md";
-                let e = AngineError::new(error::CHECK_UNRECOGNISED, path.display().to_string(), "not checked", limit);
+                let e = EngineError::new(error::CHECK_UNRECOGNISED, path.display().to_string(), "not checked", limit);
                 if named { self.errors.push(e) } else { self.warnings.push(e) }
             }
             None => {}
@@ -292,9 +292,9 @@ fn shown_dir(path: &Path, full: &Path, unit: &Path) -> PathBuf {
 /// The errors of the last run are what is really wrong.
 fn learning<N>(
     names: &mut N,
-    mut read: impl FnMut(&N) -> Vec<AngineError>,
-    mut learn: impl FnMut(&mut N, &AngineError) -> bool,
-) -> Vec<AngineError> {
+    mut read: impl FnMut(&N) -> Vec<EngineError>,
+    mut learn: impl FnMut(&mut N, &EngineError) -> bool,
+) -> Vec<EngineError> {
     loop {
         let errors = read(names);
         let mut new = false;
@@ -308,7 +308,7 @@ fn learning<N>(
 }
 
 /// The last word of an error subject, `<file> <field>`.
-fn field(e: &AngineError) -> &str {
+fn field(e: &EngineError) -> &str {
     e.subject.rsplit(' ').next().unwrap_or("")
 }
 
@@ -326,11 +326,11 @@ struct Actions {
 fn characters(run: &mut Run) -> Actions {
     let mut lengths = BTreeMap::<String, f64>::new();
     for path in run.of(Kind::Model) {
-        let report = angine_pack::check(&path);
+        let report = story_engine_pack::check(&path);
         run.warnings.extend(report.warnings);
         run.errors.extend(report.errors);
         let mut ignored = Report::default();
-        for clip in angine_pack::source::read(&path, &mut ignored).into_iter().flat_map(|m| m.clips) {
+        for clip in story_engine_pack::source::read(&path, &mut ignored).into_iter().flat_map(|m| m.clips) {
             let end = clip.channels.iter().filter_map(|c| c.times.last()).fold(0.0f32, |a, &b| a.max(b));
             lengths.insert(clip.name, f64::from(end));
         }
@@ -354,7 +354,7 @@ fn characters(run: &mut Run) -> Actions {
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {
-                run.errors.push(AngineError::new(error::ANIM_FILE, label, e.to_string(), "readable RON"));
+                run.errors.push(EngineError::new(error::ANIM_FILE, label, e.to_string(), "readable RON"));
                 continue;
             }
         };
@@ -413,7 +413,7 @@ fn tables(run: &mut Run) {
 fn spawn_names(run: &Run) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for path in run.of(Kind::Model) {
-        if let Some(p) = angine_pack::build(&path, false).0 {
+        if let Some(p) = story_engine_pack::build(&path, false).0 {
             names.extend(p.volumes.iter().filter(|v| v.kind == 1).map(|v| p.name(v.name).to_owned()));
         }
     }
@@ -617,7 +617,7 @@ fn budgets(run: &mut Run) {
     }
 }
 
-pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -> Result<(), AngineError> {
+pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
     let mut run = Run::default();
     for p in paths {
         run.add(p, true);
@@ -639,8 +639,8 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
 
     let files: usize = run.checked.values().sum();
     if json {
-        let list = |l: &[AngineError]| {
-            let one = |e: &AngineError| {
+        let list = |l: &[EngineError]| {
+            let one = |e: &EngineError| {
                 serde_json::json!({"code": e.info.code, "name": e.info.name, "subject": e.subject,
                     "measured": e.measured, "limit": e.limit, "fix": e.info.fix})
             };

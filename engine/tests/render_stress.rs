@@ -1,8 +1,8 @@
 //! Keep two submissions in flight before replacing the headless image and HUD atlas.
-use angine_engine::core::measure::Scopes;
-use angine_engine::render::*;
-use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
 use glam::Vec3;
+use story_engine::core::measure::Scopes;
+use story_engine::render::*;
+use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 
 #[test]
 fn resize_between_frames() {

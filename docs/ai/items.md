@@ -1,4 +1,4 @@
-# Items, weapons and damage (`angine_engine::combat`)
+# Items, weapons and damage (`story_engine::combat`)
 
 The engine knows no "sword" or "gun". An item file sets one use-action; every hit ends in one `Damage`
 event, so an enemy, a crate or a window never needs to know the weapon. It draws, plays and simulates
@@ -151,26 +151,26 @@ invulnerability above 0, the other pellets of one shot are ignored too.
 ## Errors
 
 `E0550 item_file_unreadable`, `E0551 item_parse`, `E0552 item_unknown_name` (closest name in `sınır`),
-`E0553 item_value_invalid`, `E0554 item_clip_missing`. Run `angine explain <code>`.
+`E0553 item_value_invalid`, `E0554 item_clip_missing`. Run `story-engine explain <code>`.
 
 ## Cost
 
-`cargo run --release -p angine-engine --example items_bench`: `Ballistics::step` with 256 live bullets
+`cargo run --release -p story-engine --example items_bench`: `Ballistics::step` with 256 live bullets
 against 100352 triangles and 50 moving boxes. Four release runs on 8 threads, load average 11 to 26 from other
 work: mean 185 to 248 us, p99 241 to 428 us, max 1015 us, 0 allocations.
 Loading allocates; `fire`, `step`, `Weapon::step` and `Melee::step` do not.
 
-## Example (compiled: `cargo run -p angine-engine --example items`)
+## Example (compiled: `cargo run -p story-engine --example items`)
 
 ```rust
-//! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p angine-engine --example items
-use angine_engine::combat::{
+//! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p story-engine --example items
+use story_engine::combat::{
     ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Names,
     Weapon, WeaponInput,
 };
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
 use glam::{Mat4, Quat, Vec3};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

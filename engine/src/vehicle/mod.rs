@@ -27,7 +27,7 @@ pub use wheeled::{WHEEL_COUNT, WheelState, Wheeled, WheeledSave};
 use glam::Vec3;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::core::error::{AngineError, VEHICLE_SAVE};
+use crate::core::error::{EngineError, VEHICLE_SAVE};
 use crate::core::pool::Handle;
 use crate::physics::{Bodies, Body, Motion, Scene, Shape, StaticWorld};
 
@@ -169,7 +169,7 @@ pub trait VehicleModel {
     fn save(&self) -> Self::Save;
 
     /// Must leave the model as it was when it refuses.
-    fn restore(&mut self, saved: &Self::Save) -> Result<(), AngineError>;
+    fn restore(&mut self, saved: &Self::Save) -> Result<(), EngineError>;
 }
 
 /// Highest count and distance a save may hold: far from overflow, and exact in `f64`.
@@ -180,6 +180,6 @@ fn is_made_of(bodies: &Bodies, body: Handle<Body>, motion: Motion, shapes: &[Sha
     bodies.get(body).is_some_and(|b| b.motion() == motion) && bodies.parts(body).map(|c| c.shape()).eq(shapes)
 }
 
-fn bad_save(what: &str, field: &str) -> AngineError {
-    AngineError::new(VEHICLE_SAVE, what, field, "values this vehicle data can have, from the same save")
+fn bad_save(what: &str, field: &str) -> EngineError {
+    EngineError::new(VEHICLE_SAVE, what, field, "values this vehicle data can have, from the same save")
 }

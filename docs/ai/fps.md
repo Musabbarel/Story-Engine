@@ -1,8 +1,8 @@
-# First-person games: `angine_engine::fps`
+# First-person games: `story_engine::fps`
 
 What `test-dunyasi` has that any first-person game needs in the same form. Plain structs and functions,
 called in order from the game's step; one trait, `FirstPerson`, for the runner. Example:
-`cargo run -p angine-engine --example fps`. The test world (`game/src`) is the full use.
+`cargo run -p story-engine --example fps`. The test world (`game/src`) is the full use.
 
 | Module | What |
 |---|---|
@@ -34,4 +34,4 @@ weapons (`markers`, `switch`, `enter`, `Throw::step`) → damage, blasts (`booms
 ## Limits
 
 No saves: `Walker`'s fields and `Toss` are public and serializable state, the game picks what to keep.
-No project generator yet (`angine new game` is not built).
+No project generator yet (`story-engine new game` is not built).

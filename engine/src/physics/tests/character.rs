@@ -14,7 +14,7 @@ fn walk(x: f32, z: f32) -> CharacterInput {
 }
 
 /// Its body lives in a world of its own: these tests look at the character alone.
-fn new_character(config: CharacterConfig, position: Vec3) -> Result<Character, crate::core::error::AngineError> {
+fn new_character(config: CharacterConfig, position: Vec3) -> Result<Character, crate::core::error::EngineError> {
     Character::new(config, position, &mut Bodies::new(BodiesConfig { bodies: 1, contacts: 1, ..Default::default() }))
 }
 

@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::fail;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::input::{ActionMap, AxisBinding, Button, InputConfig};
 
 pub(super) const FILE: &str = "settings.ron";
@@ -84,12 +84,12 @@ impl Settings {
     }
 
     /// The file content.
-    pub(super) fn to_text(&self) -> Result<String, AngineError> {
+    pub(super) fn to_text(&self) -> Result<String, EngineError> {
         let mut out = String::from("{\n");
         let mut put = |key: &str, value: Result<String, ron::Error>| {
             let value = value.map_err(|e| fail(error::SETTINGS_VALUE, key, e.to_string(), "a RON value"))?;
             let _ = writeln!(out, "    {key:?}: {value},");
-            Ok::<_, AngineError>(())
+            Ok::<_, EngineError>(())
         };
         let v = &self.volumes;
         put("version", ron::to_string(&VERSION))?;
@@ -128,7 +128,7 @@ pub(super) fn is_map(text: &str) -> bool {
 
 struct Reader {
     raw: Raw,
-    problems: Vec<AngineError>,
+    problems: Vec<EngineError>,
 }
 
 impl Reader {
@@ -146,7 +146,7 @@ impl Reader {
 }
 
 /// Never fails: every problem leaves that value at its default.
-pub(super) fn load(path: &Path, defaults: &InputConfig) -> (Settings, Vec<AngineError>) {
+pub(super) fn load(path: &Path, defaults: &InputConfig) -> (Settings, Vec<EngineError>) {
     let mut s = Settings::new(defaults.clone());
     let file =
         |measured: String| fail(error::SETTINGS_FILE, path.display().to_string(), measured, "a RON map of settings");
@@ -196,7 +196,7 @@ pub(super) fn load(path: &Path, defaults: &InputConfig) -> (Settings, Vec<Angine
 
 /// Defaults overlaid with the player's entries, so actions added by a game update get their default
 /// keys and the player's choices stay. A player entry that cannot be honoured falls back alone.
-fn merge(defaults: &InputConfig, mut user: InputConfig, problems: &mut Vec<AngineError>) -> InputConfig {
+fn merge(defaults: &InputConfig, mut user: InputConfig, problems: &mut Vec<EngineError>) -> InputConfig {
     let mut report = |name: &str, why: String| {
         problems.push(fail(error::SETTINGS_VALUE, format!("bindings \"{name}\""), why, "a valid binding"));
     };

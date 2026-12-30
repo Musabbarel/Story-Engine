@@ -4,7 +4,7 @@ use glam::camera::rh::proj::vulkan::{orthographic, perspective};
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, UVec3, Vec3, Vec4};
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::resource::{CubemapHandle, LightmapHandle, SkyTextureHandle};
 use crate::render::submit::{Camera, frustum_planes, sphere_inside};
 
@@ -322,9 +322,9 @@ pub(crate) fn shadow_view(
     env: &Environment,
     camera: &Camera,
     map_size: u32,
-) -> Result<Option<ShadowView>, AngineError> {
+) -> Result<Option<ShadowView>, EngineError> {
     let bad =
-        |what: &str, limit: &str| Err(AngineError::new(error::INVALID_LIGHTING, "Environment::shadow", what, limit));
+        |what: &str, limit: &str| Err(EngineError::new(error::INVALID_LIGHTING, "Environment::shadow", what, limit));
     let up_for = |d: Vec3| if d.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
     let (view_proj, offset, strength, light) = match env.shadow {
         None => return Ok(None),

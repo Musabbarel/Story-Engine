@@ -5,7 +5,7 @@ use glam::{Quat, Vec3, Vec3A};
 use super::body::Body;
 use super::shape::Radians;
 use super::solver::{JointKind, JointRow, hinge_angle};
-use crate::core::error::{AngineError, JOINT_INVALID};
+use crate::core::error::{EngineError, JOINT_INVALID};
 use crate::core::pool::Handle;
 
 /// A joint to create. Positions and axes are in the world, at the poses the bodies have then.
@@ -45,9 +45,9 @@ impl JointDesc {
         self
     }
 
-    pub(super) fn check(&self) -> Result<(), AngineError> {
+    pub(super) fn check(&self) -> Result<(), EngineError> {
         let bad =
-            |what: &str, measured: String, limit: &str| Err(AngineError::new(JOINT_INVALID, what, measured, limit));
+            |what: &str, measured: String, limit: &str| Err(EngineError::new(JOINT_INVALID, what, measured, limit));
         if !self.anchor.is_finite() || self.axis.try_normalize().is_none() {
             return bad("anchor or axis", format!("{} / {}", self.anchor, self.axis), "finite, axis not zero");
         }

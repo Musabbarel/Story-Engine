@@ -2,7 +2,7 @@
 
 Run the compiled example from the workspace root.
 
-    cargo run --release -p angine-engine --example ui
+    cargo run --release -p story-engine --example ui
 
 See `engine/examples/ui.rs`. It writes `target/shots/ui-*-dark.png` and
 `ui-*-light.png`, checks allocations, and times 10,000 HUD builds after 500 warm-ups.
@@ -11,7 +11,7 @@ No window or GPU needed. PNG output and font loading allocate outside the timed 
 ## Setup and frame
 
 ```rust
-use angine_engine::ui::*;
+use story_engine::ui::*;
 let font = Font::load(DEFAULT_FONT, 1080, false)?;
 let mut ui = Ui::new(font, 1920, 2048); // width in pixels, quad capacity
 

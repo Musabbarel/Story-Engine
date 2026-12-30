@@ -2,12 +2,12 @@
 
 mod common;
 
-use angine_engine::combat::WeaponState;
-use angine_engine::core::input::Key;
-use angine_engine::core::measure::{self, CountingAlloc};
-use angine_game::{Draw, ITEMS, SOUNDS};
 use common::Driver;
 use glam::{Vec3, vec3};
+use story_engine::combat::WeaponState;
+use story_engine::core::input::Key;
+use story_engine::core::measure::{self, CountingAlloc};
+use story_engine_game::{Draw, ITEMS, SOUNDS};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -348,15 +348,15 @@ fn steady_state_allocates_nothing() {
     d.look_at(vec3(6.0, 1.0, -5.0));
     d.wait(300);
     d.game.draw_ui(60);
-    let audio = &mut angine_engine::audio::Audio::offline(48_000);
-    let bank = angine_game::SoundBank::new(audio);
+    let audio = &mut story_engine::audio::Audio::offline(48_000);
+    let bank = story_engine_game::SoundBank::new(audio);
     d.game.sounds(audio, &bank);
 
     // Shooting, breaking, walking and drawing, with no input record of the test itself.
-    let mut input = angine_engine::core::input::InputSampler::new(d.game.action_map().clone());
+    let mut input = story_engine::core::input::InputSampler::new(d.game.action_map().clone());
     let mut worst = (0, 0);
     for n in 0..600u32 {
-        use angine_engine::core::input::{MouseButton, RawEvent};
+        use story_engine::core::input::{MouseButton, RawEvent};
         input.apply(RawEvent::Mouse { button: MouseButton::Left, down: n % 40 == 0 });
         input.apply(RawEvent::Key { key: Key::KeyW, down: n > 200 });
         input.apply(RawEvent::MouseMotion { dx: if n > 200 { 3.0 } else { 0.0 }, dy: 0.0 });
@@ -418,7 +418,7 @@ fn shooting_the_walker_kills_and_a_second_press_reloads() {
     assert!(spent < 12 && d.game.world().weapons[0].ammo() == 12);
 }
 
-/// cargo test --release -p angine-game --test world step_time -- --ignored --nocapture
+/// cargo test --release -p story-engine-game --test world step_time -- --ignored --nocapture
 #[test]
 #[ignore = "a measurement, not a check"]
 fn step_time() {

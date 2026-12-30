@@ -1,12 +1,12 @@
-//! Step time of 16 walking NPCs on 100k static triangles. Run: cargo run --release -p angine-engine --example npc_bench
+//! Step time of 16 walking NPCs on 100k static triangles. Run: cargo run --release -p story-engine --example npc_bench
 use std::time::Instant;
 
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
-use angine_engine::physics::{Bodies, BodiesConfig, StaticWorld, Triangle};
 use glam::Vec3;
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::pool::WhenFull;
+use story_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
+use story_engine::physics::{Bodies, BodiesConfig, StaticWorld, Triangle};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;

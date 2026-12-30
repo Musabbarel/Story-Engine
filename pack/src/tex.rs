@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use angine_engine::core::error;
+use story_engine::core::error;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;

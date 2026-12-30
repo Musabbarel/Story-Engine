@@ -1,5 +1,5 @@
-//! Pool example: bullets that expire. Run: cargo run -p angine-engine --example pools
-use angine_engine::core::pool::{Pool, WhenFull};
+//! Pool example: bullets that expire. Run: cargo run -p story-engine --example pools
+use story_engine::core::pool::{Pool, WhenFull};
 
 struct Bullet {
     x: f32,

@@ -1,11 +1,11 @@
 //! A grenade sets off a row of barrels; a wall protects one of two targets.
-//! Run: cargo run -p angine-engine --example explosives
-use angine_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::fracture::Fractures;
-use angine_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Shape, StaticWorld};
+//! Run: cargo run -p story-engine --example explosives
 use glam::Vec3;
+use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::fracture::Fractures;
+use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Shape, StaticWorld};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Loading: the only part that allocates. The game lists what its files may name.

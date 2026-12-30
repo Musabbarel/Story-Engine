@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::item::{Check, read_folder, steps};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 
 /// How the effect shrinks between the inner and the outer radius.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -163,7 +163,7 @@ pub struct ExplosiveSet(Vec<Explosive>);
 
 impl ExplosiveSet {
     /// From `(name, file label, text)`. Returns every problem of every file.
-    pub fn parse(files: &[(&str, &str, &str)], names: &ExplosiveNames) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(files: &[(&str, &str, &str)], names: &ExplosiveNames) -> Result<Self, Vec<EngineError>> {
         let (mut all, mut errors) = (Vec::new(), Vec::new());
         for &(name, file, text) in files {
             match crate::core::data_ron().from_str::<File>(text) {
@@ -173,7 +173,7 @@ impl ExplosiveSet {
                     all.push(convert(name, raw, names, &mut check));
                     errors.append(&mut check.errors);
                 }
-                Err(e) => errors.push(AngineError::new(error::EXPLOSIVE_PARSE, file, e.to_string(), "explosive RON")),
+                Err(e) => errors.push(EngineError::new(error::EXPLOSIVE_PARSE, file, e.to_string(), "explosive RON")),
             }
         }
         all.sort_by(|a, b| a.name.cmp(&b.name));
@@ -181,7 +181,7 @@ impl ExplosiveSet {
     }
 
     /// Every `*.ron` in `dir`.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &ExplosiveNames) -> Result<Self, Vec<AngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &ExplosiveNames) -> Result<Self, Vec<EngineError>> {
         let (files, mut errors) = read_folder(dir.as_ref(), error::EXPLOSIVE_FILE_UNREADABLE);
         let borrowed: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str())).collect();
         match Self::parse(&borrowed, names) {

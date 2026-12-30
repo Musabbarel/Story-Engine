@@ -1,4 +1,4 @@
-//! Run from workspace root: cargo run -p angine-pack --example test_assets
+//! Run from workspace root: cargo run -p story-engine-pack --example test_assets
 #[path = "../tests/common/mod.rs"]
 mod common;
 use common::Glb;

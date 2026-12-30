@@ -800,7 +800,7 @@ fn the_shader_gets_the_waves_of_the_physics() {
     water.shift(Vec3::new(-150.0, 0.0, 40.0));
     assert!((water.sample(x - 150.0, z + 40.0).height - there.height).abs() < 1e-4);
 
-    let dir = std::env::temp_dir().join(format!("angine-water-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-water-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("lake.glsl");
     let main = "void material(in MaterialIn m, inout MaterialOut o) { o.normal = water(m.world_pos.xz, m.time).xyz; }";
@@ -1069,7 +1069,7 @@ impl VehicleModel for Sledge {
         self.steps
     }
 
-    fn restore(&mut self, saved: &u32) -> Result<(), crate::core::error::AngineError> {
+    fn restore(&mut self, saved: &u32) -> Result<(), crate::core::error::EngineError> {
         self.steps = *saved;
         Ok(())
     }

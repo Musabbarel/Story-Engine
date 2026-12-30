@@ -4,7 +4,7 @@ use glam::{Mat4, Vec2, Vec3};
 
 use super::level::{INTACT, node_pose};
 use crate::anim::Palette;
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::render::{Baked, DrawItem, DrawList, Environment, Fog, Level, Shadow, Sky, Sun};
 
 /// Something of the level to draw.
@@ -96,7 +96,7 @@ impl LevelView {
         lit(&self.level, at)
     }
 
-    pub fn fixed(&self, draws: &mut DrawList) -> Result<(), AngineError> {
+    pub fn fixed(&self, draws: &mut DrawList) -> Result<(), EngineError> {
         for item in &self.fixed {
             draws.push(*item)?;
         }
@@ -104,7 +104,7 @@ impl LevelView {
     }
 
     /// A moving node or piece at `transform`.
-    pub fn moving(&self, draws: &mut DrawList, what: Draw, transform: Mat4) -> Result<(), AngineError> {
+    pub fn moving(&self, draws: &mut DrawList, what: Draw, transform: Mat4) -> Result<(), EngineError> {
         let w = &self.level;
         let baked = lit(w, transform.w_axis.truncate() + Vec3::Y * 0.3);
         let mut push = |item: DrawItem| draws.push(DrawItem { transform, baked, casts_shadow: true, ..item });
@@ -133,7 +133,7 @@ impl LevelView {
         person: &Level,
         transform: Mat4,
         palette: &Palette,
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let baked = lit(&self.level, transform.w_axis.truncate() + Vec3::Y);
         let pose = draws.push_pose(palette)?;
         for item in &person.items {
@@ -150,7 +150,7 @@ impl LevelView {
         (transform, palette): (Mat4, &Palette),
         held: Option<(u32, Mat4)>,
         eye: Vec3,
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         let baked = lit(&self.level, eye);
         let pose = Some(draws.push_pose(palette)?);
         for item in &hands.items {

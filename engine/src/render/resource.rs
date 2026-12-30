@@ -6,7 +6,7 @@ use ash::{Device, vk};
 use glam::{Vec2, Vec3};
 
 use crate::anim::MAX_BONES;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::pool::{Handle, Pool, WhenFull};
 use crate::render::RenderConfig;
 use crate::render::alloc::{
@@ -156,9 +156,9 @@ pub(crate) struct MeshSkin {
 
 impl Mesh {
     /// Checks the data. Places in the shared buffers count from 0.
-    pub(crate) fn new(d: &MeshDesc<'_>) -> Result<Self, AngineError> {
+    pub(crate) fn new(d: &MeshDesc<'_>) -> Result<Self, EngineError> {
         let bad = |what: &str, measured: String, limit: String| {
-            Err(AngineError::new(error::INVALID_MESH_DATA, what, measured, limit))
+            Err(EngineError::new(error::INVALID_MESH_DATA, what, measured, limit))
         };
         let MeshDesc { vertices, indices, low_indices, skin } = *d;
         let whole = indices.len() >= 3 && indices.len().is_multiple_of(3) && low_indices.len().is_multiple_of(3);
@@ -336,7 +336,7 @@ impl ResourceStore {
         allocator: &mut GpuAllocator,
         staging: &mut Staging,
         caps: &RenderConfig,
-    ) -> Result<Self, AngineError> {
+    ) -> Result<Self, EngineError> {
         let vb_bytes = (caps.max_vertices as u64) * (size_of::<Vertex>() as u64);
         let ib_bytes = (caps.max_indices as u64) * (size_of::<u32>() as u64);
         let vertex_buf = allocator.create_buffer(
@@ -407,14 +407,14 @@ impl ResourceStore {
     }
 
     /// Whether so many more texture arrays and materials fit.
-    pub fn check_room(&self, textures: usize, materials: usize) -> Result<(), AngineError> {
+    pub fn check_room(&self, textures: usize, materials: usize) -> Result<(), EngineError> {
         for (what, more, free, capacity) in [
             ("texture arrays", textures, self.free_texture_slots.len(), self.textures.stats().capacity),
             ("materials", materials, self.free_materials.len(), self.materials.stats().capacity),
         ] {
             if more > free {
                 let measured = format!("{} + {more}", capacity - free);
-                return Err(AngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
+                return Err(EngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
             }
         }
         Ok(())
@@ -437,7 +437,7 @@ impl ResourceStore {
     }
 
     /// Whether the baked light of a level with so many cubemaps fits.
-    pub fn check_light_room(&self, cubemaps: usize) -> Result<(), AngineError> {
+    pub fn check_light_room(&self, cubemaps: usize) -> Result<(), EngineError> {
         let free = |used: usize, capacity: usize| capacity - used;
         for (what, more, free, capacity) in [
             (
@@ -456,7 +456,7 @@ impl ResourceStore {
         ] {
             if more > free {
                 let measured = format!("{} + {more}", capacity - free);
-                return Err(AngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
+                return Err(EngineError::new(error::RESOURCE_POOL_FULL, what, measured, capacity.to_string()));
             }
         }
         Ok(())
@@ -500,7 +500,7 @@ impl ResourceStore {
         ctx: &VkContext,
         staging: &mut Staging,
         d: &MeshDesc<'_>,
-    ) -> Result<MeshHandle, AngineError> {
+    ) -> Result<MeshHandle, EngineError> {
         let mut mesh = Mesh::new(d)?;
         self.reserve(std::slice::from_mut(&mut mesh))?;
         // SAFETY: `Vertex`, `u32` and `SkinVertex` have no padding.
@@ -524,11 +524,11 @@ impl ResourceStore {
 
     /// Finds room for the geometry of new meshes, in one piece each for vertices, indices and skin, and sets
     /// their places. On an error nothing is taken.
-    pub fn reserve(&mut self, meshes: &mut [Mesh]) -> Result<(), AngineError> {
+    pub fn reserve(&mut self, meshes: &mut [Mesh]) -> Result<(), EngineError> {
         let capacity = self.meshes.stats().capacity;
         if self.meshes.len() + meshes.len() > capacity {
             let measured = format!("{} + {}", self.meshes.len(), meshes.len());
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "meshes", measured, capacity.to_string()));
+            return Err(EngineError::new(error::RESOURCE_POOL_FULL, "meshes", measured, capacity.to_string()));
         }
         let sum = |count: fn(&Mesh) -> u32| meshes.iter().map(|m| u64::from(count(m))).sum::<u64>();
         let needs = [
@@ -542,7 +542,7 @@ impl ResourceStore {
             let Some(at) = ranges[i].alloc(needs[i], 1) else {
                 let what = ["vertices", "indices", "skin vertices"][i];
                 let measured = format!("used {} + request {}", ranges[i].used(), needs[i]);
-                let e = AngineError::new(error::GPU_OUT_OF_MEMORY, what, measured, ranges[i].capacity().to_string());
+                let e = EngineError::new(error::GPU_OUT_OF_MEMORY, what, measured, ranges[i].capacity().to_string());
                 (0..i).for_each(|k| ranges[k].free(first[k].into(), needs[k]));
                 return Err(e);
             };
@@ -576,7 +576,7 @@ impl ResourceStore {
         }
     }
 
-    pub fn destroy_mesh(&mut self, ctx: &VkContext, handle: MeshHandle) -> Result<bool, AngineError> {
+    pub fn destroy_mesh(&mut self, ctx: &VkContext, handle: MeshHandle) -> Result<bool, EngineError> {
         if !self.meshes.contains(handle) {
             return Ok(false);
         }
@@ -592,7 +592,7 @@ impl ResourceStore {
         allocator: &mut GpuAllocator,
         staging: &mut Staging,
         desc: &TextureArrayDesc<'_>,
-    ) -> Result<TextureArrayHandle, AngineError> {
+    ) -> Result<TextureArrayHandle, EngineError> {
         self.check_room(1, 0)?;
         let image = match desc.data {
             TextureData::Rgba8 { layers, pixels, generate_mips } => {
@@ -610,7 +610,7 @@ impl ResourceStore {
         ctx: &VkContext,
         allocator: &mut GpuAllocator,
         handle: TextureArrayHandle,
-    ) -> Result<bool, AngineError> {
+    ) -> Result<bool, EngineError> {
         if !self.textures.contains(handle) {
             return Ok(false);
         }
@@ -619,9 +619,9 @@ impl ResourceStore {
         Ok(true)
     }
 
-    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, AngineError> {
+    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, EngineError> {
         let bad = |what: String, limit: String| {
-            Err(AngineError::new(error::INVALID_MATERIAL, "create_material", what, limit))
+            Err(EngineError::new(error::INVALID_MATERIAL, "create_material", what, limit))
         };
         let resolve = |t: Texture, linear: bool| {
             let Some(array) = self.textures.get(t.array) else {
@@ -646,7 +646,7 @@ impl ResourceStore {
         Ok(self.materials.spawn(material).expect("as many slots as pool places"))
     }
 
-    pub fn destroy_material(&mut self, ctx: &VkContext, handle: MaterialHandle) -> Result<bool, AngineError> {
+    pub fn destroy_material(&mut self, ctx: &VkContext, handle: MaterialHandle) -> Result<bool, EngineError> {
         if !self.materials.contains(handle) {
             return Ok(false);
         }
@@ -661,12 +661,12 @@ impl ResourceStore {
         allocator: &mut GpuAllocator,
         staging: &mut Staging,
         d: &LightmapDesc<'_>,
-    ) -> Result<LightmapHandle, AngineError> {
+    ) -> Result<LightmapHandle, EngineError> {
         if !(1..=MAX_LIGHTMAP_LAYERS as u32).contains(&d.layers) || !(1..=MAX_LIGHTMAP_PAGES as u32).contains(&d.pages)
         {
             let measured = format!("{} layers, {} pages", d.layers, d.pages);
             let limit = format!("1 to {MAX_LIGHTMAP_LAYERS} layers, 1 to {MAX_LIGHTMAP_PAGES} pages");
-            return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "create_lightmap", measured, limit));
+            return Err(EngineError::new(error::INVALID_TEXTURE_DATA, "create_lightmap", measured, limit));
         }
         let images = d.pages.saturating_mul(d.layers);
         check_size(ctx, "create_lightmap", (d.width, d.height, images), d.color.len())?;
@@ -704,7 +704,7 @@ impl ResourceStore {
         ctx: &VkContext,
         allocator: &mut GpuAllocator,
         handle: LightmapHandle,
-    ) -> Result<bool, AngineError> {
+    ) -> Result<bool, EngineError> {
         let Some(l) = self.lightmaps.despawn(handle) else {
             return Ok(false);
         };
@@ -722,7 +722,7 @@ impl ResourceStore {
         staging: &mut Staging,
         size: u32,
         faces: &[u32],
-    ) -> Result<CubemapHandle, AngineError> {
+    ) -> Result<CubemapHandle, EngineError> {
         check_size(ctx, "create_cubemap", (size, size, 6), faces.len())?;
         if self.cubemaps.len() == self.cubemaps.stats().capacity {
             return Err(pool_full("cubemaps", self.cubemaps.len()));
@@ -738,7 +738,7 @@ impl ResourceStore {
         ctx: &VkContext,
         allocator: &mut GpuAllocator,
         handle: CubemapHandle,
-    ) -> Result<bool, AngineError> {
+    ) -> Result<bool, EngineError> {
         let Some(c) = self.cubemaps.despawn(handle) else {
             return Ok(false);
         };
@@ -754,7 +754,7 @@ impl ResourceStore {
         staging: &mut Staging,
         (width, height): (u32, u32),
         texels: &[u32],
-    ) -> Result<SkyTextureHandle, AngineError> {
+    ) -> Result<SkyTextureHandle, EngineError> {
         check_size(ctx, "create_sky_texture", (width, height, 1), texels.len())?;
         if self.skies.len() == self.skies.stats().capacity {
             return Err(pool_full("sky textures", self.skies.len()));
@@ -769,7 +769,7 @@ impl ResourceStore {
         ctx: &VkContext,
         allocator: &mut GpuAllocator,
         handle: SkyTextureHandle,
-    ) -> Result<bool, AngineError> {
+    ) -> Result<bool, EngineError> {
         let Some(s) = self.skies.despawn(handle) else {
             return Ok(false);
         };
@@ -784,7 +784,7 @@ impl ResourceStore {
         allocator: &mut GpuAllocator,
         staging: &mut Staging,
         grade: impl Fn(Vec3) -> Vec3,
-    ) -> Result<ColorTableHandle, AngineError> {
+    ) -> Result<ColorTableHandle, EngineError> {
         const N: u32 = 32;
         if self.color_tables.len() == self.color_tables.stats().capacity {
             return Err(pool_full("color tables", self.color_tables.len()));
@@ -809,7 +809,7 @@ impl ResourceStore {
         ctx: &VkContext,
         allocator: &mut GpuAllocator,
         handle: ColorTableHandle,
-    ) -> Result<bool, AngineError> {
+    ) -> Result<bool, EngineError> {
         let Some(t) = self.color_tables.despawn(handle) else {
             return Ok(false);
         };
@@ -838,15 +838,15 @@ impl ResourceStore {
 /// 4 bytes per texel, linear filtering guaranteed.
 pub(crate) const HDR_FORMAT: vk::Format = vk::Format::E5B9G9R9_UFLOAT_PACK32;
 
-fn pool_full(what: &str, capacity: usize) -> AngineError {
-    AngineError::new(error::RESOURCE_POOL_FULL, what, format!("{capacity} + 1"), capacity.to_string())
+fn pool_full(what: &str, capacity: usize) -> EngineError {
+    EngineError::new(error::RESOURCE_POOL_FULL, what, format!("{capacity} + 1"), capacity.to_string())
 }
 
-fn check_size(ctx: &VkContext, what: &str, (w, h, layers): (u32, u32, u32), texels: usize) -> Result<(), AngineError> {
+fn check_size(ctx: &VkContext, what: &str, (w, h, layers): (u32, u32, u32), texels: usize) -> Result<(), EngineError> {
     let limits = &ctx.phys_props.limits;
     let (side, max_layers) = (limits.max_image_dimension_cube, limits.max_image_array_layers);
     let bad =
-        |measured: String, limit: String| Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
+        |measured: String, limit: String| Err(EngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
     if !(1..=side).contains(&w) || !(1..=side).contains(&h) || !(1..=max_layers).contains(&layers) {
         return bad(format!("{w}x{h}, {layers} images"), format!("1..={side} per side, 1..={max_layers} images"));
     }
@@ -870,12 +870,12 @@ fn create_rgba8(
     layers: u32,
     pixels: &[u8],
     generate_mips: bool,
-) -> Result<GpuImage, AngineError> {
+) -> Result<GpuImage, EngineError> {
     let (texels, rest) = pixels.as_chunks::<4>();
     if !rest.is_empty() {
         let measured = format!("{} bytes", pixels.len());
         let limit = "4 bytes per pixel";
-        return Err(AngineError::new(error::INVALID_TEXTURE_DATA, "create_texture_array", measured, limit));
+        return Err(EngineError::new(error::INVALID_TEXTURE_DATA, "create_texture_array", measured, limit));
     }
     check_size(ctx, "create_texture_array", (desc.width, desc.height, layers), texels.len())?;
     let texels: Vec<u32> = texels.iter().map(|&p| u32::from_le_bytes(p)).collect();
@@ -909,10 +909,10 @@ fn create_blocks(
     format: BlockFormat,
     mips: u32,
     layers: &[&[u8]],
-) -> Result<GpuImage, AngineError> {
+) -> Result<GpuImage, EngineError> {
     let what = "create_texture_array";
     let bad =
-        |measured: String, limit: String| Err(AngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
+        |measured: String, limit: String| Err(EngineError::new(error::INVALID_TEXTURE_DATA, what, measured, limit));
     if !ctx.block_textures {
         return bad(format!("{format:?} data"), "RGBA8: this GPU has no BC textures".into());
     }
@@ -977,7 +977,7 @@ pub(crate) fn upload_new(
     desc: &ImageDesc<'_>,
     data: &[u8],
     regions: &[vk::BufferImageCopy],
-) -> Result<GpuImage, AngineError> {
+) -> Result<GpuImage, EngineError> {
     let image = allocator.create_image(&ctx.device, desc)?;
     if let Err(e) = staging.upload_image(ctx, allocator, &image, data, regions) {
         allocator.destroy_image(&ctx.device, &image);
@@ -997,7 +997,7 @@ fn create_texture(
     desc: &ImageDesc<'_>,
     texels: &[u32],
     average: Option<Average>,
-) -> Result<GpuImage, AngineError> {
+) -> Result<GpuImage, EngineError> {
     let vk::Extent2D { width, height } = desc.extent;
     let (data, regions) = build_mips(width, height, desc.layers, texels, average);
     let desc = ImageDesc { mips: regions.len() as u32, ..*desc };

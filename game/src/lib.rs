@@ -12,24 +12,24 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use angine_engine::anim::Palette;
-use angine_engine::audio::{Audio, VoiceHandle};
-use angine_engine::core::error::AngineError;
-use angine_engine::core::input::{ActionMap, StepInput};
-use angine_engine::core::system::Scheduler;
-use angine_engine::fps::draw::fractured;
-use angine_engine::fps::level::node_pose;
-use angine_engine::fps::{camera, hands, hud, people, sound::keep_loop, sound::listen};
-use angine_engine::particles::Batches;
-use angine_engine::render::Camera;
-use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
-use angine_pack::Package;
 use glam::{Mat4, Vec3};
+use story_engine::anim::Palette;
+use story_engine::audio::{Audio, VoiceHandle};
+use story_engine::core::error::EngineError;
+use story_engine::core::input::{ActionMap, StepInput};
+use story_engine::core::system::Scheduler;
+use story_engine::fps::draw::fractured;
+use story_engine::fps::level::node_pose;
+use story_engine::fps::{camera, hands, hud, people, sound::keep_loop, sound::listen};
+use story_engine::particles::Batches;
+use story_engine::render::Camera;
+use story_engine::ui::{DEFAULT_FONT, Font, Ui};
+use story_engine_pack::Package;
 
-pub use angine_engine::fps::{Draw, LOOK};
 pub use content::{Content, ITEMS, SOUNDS};
 pub use drive::{Away, Place, Ride};
 pub use sound::SoundBank;
+pub use story_engine::fps::{Draw, LOOK};
 pub use world::World;
 
 pub struct Game {
@@ -48,7 +48,7 @@ pub struct Game {
 
 impl Game {
     /// `assets` holds `test_world.glb`, `person.glb` and `hands.glb`; `data` is `game/data`.
-    pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Vec<AngineError>> {
+    pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Vec<EngineError>> {
         Self::load_level(assets, data, None)
     }
 
@@ -57,7 +57,7 @@ impl Game {
         assets: impl AsRef<Path>,
         data: impl AsRef<Path>,
         level: Option<Package>,
-    ) -> Result<Game, Vec<AngineError>> {
+    ) -> Result<Game, Vec<EngineError>> {
         let content = Arc::new(Content::load(assets.as_ref(), data.as_ref(), level)?);
         let font = Font::load(DEFAULT_FONT, 1080, false).map_err(|e| vec![e])?;
         let mut ui = Ui::new(font, 1920, 4096);
@@ -263,7 +263,7 @@ impl Game {
     pub fn objects(&self, alpha: f32, mut emit: impl FnMut(Draw, Mat4)) {
         let w = &self.world;
         let props = w.crates.iter().chain([&w.ball, &w.door]).chain(&w.items).chain(w.targets.iter().map(|t| &t.prop));
-        let matrix = |p: angine_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
+        let matrix = |p: story_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
         for p in props {
             if let Some(body) = p.body.and_then(|h| w.bodies.get(h)) {
                 let scale = node_pose(&self.content.level, p.node).2;
@@ -321,7 +321,7 @@ impl Game {
     }
 
     /// Rebuilds the font for a new window size. Allocates.
-    pub fn resize_ui(&mut self, width: u32, height: u32) -> Result<(), AngineError> {
+    pub fn resize_ui(&mut self, width: u32, height: u32) -> Result<(), EngineError> {
         if width > 0 && height > 0 {
             self.ui = Ui::new(Font::load(DEFAULT_FONT, height, false)?, width, 4096);
         }

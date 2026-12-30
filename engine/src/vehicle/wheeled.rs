@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::data::WheeledDef;
 use super::{Gauges, ModelStep, VehicleModel, bad_save};
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::step::FixedStep;
 use crate::physics::{Bodies, Filter, Layers, Motion, ObjectId, Pose};
 
@@ -347,7 +347,7 @@ impl VehicleModel for Wheeled {
         self.now
     }
 
-    fn restore(&mut self, s: &WheeledSave) -> Result<(), AngineError> {
+    fn restore(&mut self, s: &WheeledSave) -> Result<(), EngineError> {
         let (rest, steer) = (0.0..=self.def.suspension_rest, self.def.max_steer * 1.001);
         let wheel = |w: &WheelState| {
             rest.contains(&w.extension)

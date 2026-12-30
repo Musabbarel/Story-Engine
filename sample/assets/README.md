@@ -1,7 +1,7 @@
 # F10 night crossing
 
-From the workspace root, run `cargo run -p angine-pack --example story_assets` and
-`angine check sample/assets/*.glb`. The generator reads the existing person and hands
+From the workspace root, run `cargo run -p story-engine-pack --example story_assets` and
+`story-engine check sample/assets/*.glb`. The generator reads the existing person and hands
 rigs in game/assets. Reuse car.glb and road.glb from that directory separately.
 Coordinates are metres, Y up, driving towards −Z. Clip times below are seconds.
 

@@ -1,6 +1,6 @@
 //! Material description, its GPU form, and the choice of pipeline.
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::resource::TextureArrayHandle;
 
 /// One layer of a texture array.
@@ -189,9 +189,9 @@ impl MaterialDesc {
         &self,
         slot: u32,
         custom_shaders: usize,
-        resolve: impl Fn(Texture, bool) -> Result<u32, AngineError>,
-    ) -> Result<(Material, GpuMaterial), AngineError> {
-        let bad = |what: &str, limit: &str| AngineError::new(error::INVALID_MATERIAL, "create_material", what, limit);
+        resolve: impl Fn(Texture, bool) -> Result<u32, EngineError>,
+    ) -> Result<(Material, GpuMaterial), EngineError> {
+        let bad = |what: &str, limit: &str| EngineError::new(error::INVALID_MATERIAL, "create_material", what, limit);
         let textures = if let Some(c) = &self.custom {
             if c.shader.0 as usize >= custom_shaders {
                 return Err(bad(&format!("custom shader {}", c.shader.0), &format!("below {custom_shaders}")));

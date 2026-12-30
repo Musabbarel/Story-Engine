@@ -31,7 +31,7 @@ use glam::Vec3;
 use serde::Serialize;
 use winit::window::Window;
 
-use crate::core::error::{self, AngineError, VkCtx};
+use crate::core::error::{self, EngineError, VkCtx};
 use crate::core::measure::{Scope, Scopes};
 use crate::particles::{self, Batches};
 use crate::ui;
@@ -194,7 +194,7 @@ impl Default for RenderConfig {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
         Self {
             internal_size: (427, 240),
-            pipeline_cache: cache_dir.map(|d| d.join("angine").join("pipelines.bin")),
+            pipeline_cache: cache_dir.map(|d| d.join("story-engine").join("pipelines.bin")),
             max_meshes: 4096,
             max_texture_arrays: 64,
             max_materials: 2048,
@@ -267,17 +267,17 @@ pub struct Renderer {
 
 impl Renderer {
     /// Renders into `window`, which must outlive the renderer.
-    pub fn new(window: &Window, config: &RenderConfig) -> Result<Self, AngineError> {
+    pub fn new(window: &Window, config: &RenderConfig) -> Result<Self, EngineError> {
         let size = window.inner_size();
         Self::init(VkContext::new_windowed(window)?, (size.width, size.height), config)
     }
 
     /// Renders into an offscreen image of `size` (each side at least 1). Needs no display server.
-    pub fn headless(size: (u32, u32), config: &RenderConfig) -> Result<Self, AngineError> {
+    pub fn headless(size: (u32, u32), config: &RenderConfig) -> Result<Self, EngineError> {
         Self::init(VkContext::new_headless()?, size, config)
     }
 
-    fn init(ctx: VkContext, size: (u32, u32), config: &RenderConfig) -> Result<Self, AngineError> {
+    fn init(ctx: VkContext, size: (u32, u32), config: &RenderConfig) -> Result<Self, EngineError> {
         // A failed start ends the program. Leaking the context then is safe; destroying the device
         // while half of its objects are alive is not.
         let ctx = std::mem::ManuallyDrop::new(ctx);
@@ -291,14 +291,14 @@ impl Renderer {
         let unique = names.iter().enumerate().all(|(i, n)| !names[..i].contains(n));
         if names.len() > MAX_CUSTOM_SHADERS || !unique {
             let limit = format!("at most {MAX_CUSTOM_SHADERS} different names");
-            return Err(AngineError::new(error::SHADER_LIST_INVALID, "custom_shaders", names.join(", "), limit));
+            return Err(EngineError::new(error::SHADER_LIST_INVALID, "custom_shaders", names.join(", "), limit));
         }
         let limits = &ctx.phys_props.limits;
         // White pixel and the five single images come on top of the arrays.
         let max_arrays = limits.max_per_stage_descriptor_samplers.min(65_541) as usize - 6;
         if config.max_texture_arrays > max_arrays {
             let (asked, limit) = (config.max_texture_arrays.to_string(), format!("{max_arrays} on this GPU"));
-            return Err(AngineError::new(error::RESOURCE_POOL_FULL, "max_texture_arrays", asked, limit));
+            return Err(EngineError::new(error::RESOURCE_POOL_FULL, "max_texture_arrays", asked, limit));
         }
         let mut staging = Staging::new(&ctx.device, &mut allocator)?;
         let resources = ResourceStore::new(&ctx, &mut allocator, &mut staging, config)?;
@@ -405,69 +405,69 @@ impl Renderer {
     // destroying (`false`) or drawing (counted in `FrameStats::rejected`).
 
     /// Triangle list, counter-clockwise front faces.
-    pub fn create_mesh(&mut self, vertices: &[Vertex], indices: &[u32]) -> Result<MeshHandle, AngineError> {
+    pub fn create_mesh(&mut self, vertices: &[Vertex], indices: &[u32]) -> Result<MeshHandle, EngineError> {
         self.create_mesh_with(&MeshDesc { vertices, indices, ..MeshDesc::default() })
     }
 
     /// `create_mesh` with a coarse detail level and a skin.
-    pub fn create_mesh_with(&mut self, desc: &MeshDesc<'_>) -> Result<MeshHandle, AngineError> {
+    pub fn create_mesh_with(&mut self, desc: &MeshDesc<'_>) -> Result<MeshHandle, EngineError> {
         self.resources.create_mesh(&self.ctx, &mut self.staging, desc)
     }
 
-    pub fn destroy_mesh(&mut self, mesh: MeshHandle) -> Result<bool, AngineError> {
+    pub fn destroy_mesh(&mut self, mesh: MeshHandle) -> Result<bool, EngineError> {
         self.resources.destroy_mesh(&self.ctx, mesh)
     }
 
-    pub fn create_texture_array(&mut self, desc: &TextureArrayDesc<'_>) -> Result<TextureArrayHandle, AngineError> {
+    pub fn create_texture_array(&mut self, desc: &TextureArrayDesc<'_>) -> Result<TextureArrayHandle, EngineError> {
         self.resources.create_texture_array(&self.ctx, &mut self.allocator, &mut self.staging, desc)
     }
 
-    pub fn destroy_texture_array(&mut self, texture: TextureArrayHandle) -> Result<bool, AngineError> {
+    pub fn destroy_texture_array(&mut self, texture: TextureArrayHandle) -> Result<bool, EngineError> {
         self.resources.destroy_texture_array(&self.ctx, &mut self.allocator, texture)
     }
 
-    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, AngineError> {
+    pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, EngineError> {
         self.resources.create_material(desc)
     }
 
-    pub fn destroy_material(&mut self, material: MaterialHandle) -> Result<bool, AngineError> {
+    pub fn destroy_material(&mut self, material: MaterialHandle) -> Result<bool, EngineError> {
         self.resources.destroy_material(&self.ctx, material)
     }
 
-    pub fn create_lightmap(&mut self, desc: &LightmapDesc<'_>) -> Result<LightmapHandle, AngineError> {
+    pub fn create_lightmap(&mut self, desc: &LightmapDesc<'_>) -> Result<LightmapHandle, EngineError> {
         self.resources.create_lightmap(&self.ctx, &mut self.allocator, &mut self.staging, desc)
     }
 
-    pub fn destroy_lightmap(&mut self, lightmap: LightmapHandle) -> Result<bool, AngineError> {
+    pub fn destroy_lightmap(&mut self, lightmap: LightmapHandle) -> Result<bool, EngineError> {
         self.resources.destroy_lightmap(&self.ctx, &mut self.allocator, lightmap)
     }
 
     /// Six square faces of `rgb9e5` texels in the order +x, -x, +y, -y, +z, -z (Vulkan cube layout).
-    pub fn create_cubemap(&mut self, size: u32, faces: &[u32]) -> Result<CubemapHandle, AngineError> {
+    pub fn create_cubemap(&mut self, size: u32, faces: &[u32]) -> Result<CubemapHandle, EngineError> {
         self.resources.create_cubemap(&self.ctx, &mut self.allocator, &mut self.staging, size, faces)
     }
 
-    pub fn destroy_cubemap(&mut self, cubemap: CubemapHandle) -> Result<bool, AngineError> {
+    pub fn destroy_cubemap(&mut self, cubemap: CubemapHandle) -> Result<bool, EngineError> {
         self.resources.destroy_cubemap(&self.ctx, &mut self.allocator, cubemap)
     }
 
     /// `rgb9e5` texels of the upper half and lower half of the sky as one 2:1 panorama: top row = straight
     /// up, middle row = horizon, middle column = -z. The lower half is never seen.
-    pub fn create_sky_texture(&mut self, size: (u32, u32), texels: &[u32]) -> Result<SkyTextureHandle, AngineError> {
+    pub fn create_sky_texture(&mut self, size: (u32, u32), texels: &[u32]) -> Result<SkyTextureHandle, EngineError> {
         self.resources.create_sky_texture(&self.ctx, &mut self.allocator, &mut self.staging, size, texels)
     }
 
-    pub fn destroy_sky_texture(&mut self, sky: SkyTextureHandle) -> Result<bool, AngineError> {
+    pub fn destroy_sky_texture(&mut self, sky: SkyTextureHandle) -> Result<bool, EngineError> {
         self.resources.destroy_sky_texture(&self.ctx, &mut self.allocator, sky)
     }
 
     /// Color grading for `PostSettings::color_table`. `grade` maps a color as it would be on screen, sRGB encoded
     /// 0..1, to the one wanted instead. It is sampled at 32 steps per channel, blended in between.
-    pub fn create_color_table(&mut self, grade: impl Fn(Vec3) -> Vec3) -> Result<ColorTableHandle, AngineError> {
+    pub fn create_color_table(&mut self, grade: impl Fn(Vec3) -> Vec3) -> Result<ColorTableHandle, EngineError> {
         self.resources.create_color_table(&self.ctx, &mut self.allocator, &mut self.staging, grade)
     }
 
-    pub fn destroy_color_table(&mut self, table: ColorTableHandle) -> Result<bool, AngineError> {
+    pub fn destroy_color_table(&mut self, table: ColorTableHandle) -> Result<bool, EngineError> {
         self.resources.destroy_color_table(&self.ctx, &mut self.allocator, table)
     }
 
@@ -479,18 +479,18 @@ impl Renderer {
 
     /// Font atlas and images of the UI; replaces the ones before. Image 0 of the slice is texture 1 of `Ui`.
     /// Call again when the font was loaded for another height.
-    pub fn set_ui_textures(&mut self, font: &ui::Font<'_>, images: &[ui::Image<'_>]) -> Result<(), AngineError> {
+    pub fn set_ui_textures(&mut self, font: &ui::Font<'_>, images: &[ui::Image<'_>]) -> Result<(), EngineError> {
         self.ui.set_textures(&self.ctx, &mut self.allocator, &mut self.staging, font, images)
     }
 
     /// Starts loading a package (docs/ai/assets.md) in the background. Go on drawing: each frame uploads a part of
     /// it. The result comes from `take_level`, in the order of the calls. E0404 when 8 files wait already.
-    pub fn load_level(&mut self, path: impl Into<PathBuf>) -> Result<(), AngineError> {
+    pub fn load_level(&mut self, path: impl Into<PathBuf>) -> Result<(), EngineError> {
         self.levels.request(path.into())
     }
 
     /// The next level that is complete, or why its file could not be used. `None` = nothing new.
-    pub fn take_level(&mut self) -> Option<Result<Level, AngineError>> {
+    pub fn take_level(&mut self) -> Option<Result<Level, EngineError>> {
         self.levels.take()
     }
 
@@ -583,7 +583,7 @@ impl Renderer {
         env: &Environment,
         draws: &DrawList,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         self.draw_layers(size, camera, env, draws, &Layers::default(), scopes)
     }
 
@@ -596,7 +596,7 @@ impl Renderer {
         draws: &DrawList,
         layers: &Layers<'_>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         if size.0 == 0 || size.1 == 0 {
             return Ok(Outcome::Skipped);
         }
@@ -605,7 +605,7 @@ impl Renderer {
         layers.ui.map_or(Ok(()), |ui| self.ui.check(ui))?;
         let sprites = match &layers.particles {
             Some(p) => self.resources.texture_slot(p.sprites).ok_or_else(|| {
-                AngineError::new(error::INVALID_MATERIAL, "particle sprites", "stale TextureArrayHandle", "a live one")
+                EngineError::new(error::INVALID_MATERIAL, "particle sprites", "stale TextureArrayHandle", "a live one")
             })?,
             None => 0,
         };
@@ -651,7 +651,7 @@ impl Renderer {
                         sc.needs_recreate = true;
                         return Ok(Outcome::Skipped);
                     }
-                    Err(e) => return Err(AngineError::vulkan("vkAcquireNextImageKHR", e)),
+                    Err(e) => return Err(EngineError::vulkan("vkAcquireNextImageKHR", e)),
                 };
                 let i = index as usize;
                 (sc.images[i], sc.views[i], sc.extent, vk::ImageLayout::PRESENT_SRC_KHR, Some(index))
@@ -742,7 +742,7 @@ impl Renderer {
             match unsafe { sc.loader.queue_present(self.ctx.queue, &present) } {
                 Ok(suboptimal) => sc.needs_recreate |= suboptimal,
                 Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => sc.needs_recreate = true,
-                Err(e) => return Err(AngineError::vulkan("vkQueuePresentKHR", e)),
+                Err(e) => return Err(EngineError::vulkan("vkQueuePresentKHR", e)),
             }
         }
         scopes.end(Scope::SubmitPresent, t);
@@ -751,7 +751,7 @@ impl Renderer {
     }
 
     /// The fence of `slot` must have been waited on.
-    fn read_gpu_times(&mut self, slot: usize) -> Result<(), AngineError> {
+    fn read_gpu_times(&mut self, slot: usize) -> Result<(), EngineError> {
         if !std::mem::take(&mut self.frames[slot].queried) {
             return Ok(());
         }
@@ -780,9 +780,9 @@ impl Renderer {
     }
 
     /// Last drawn frame of a headless renderer as RGBA8 rows, top to bottom. Waits for the GPU.
-    pub fn read_pixels(&mut self) -> Result<Vec<u8>, AngineError> {
+    pub fn read_pixels(&mut self) -> Result<Vec<u8>, EngineError> {
         let fail =
-            |what| Err(AngineError::new(error::SCREENSHOT_FAILED, "read_pixels", what, "a drawn headless frame"));
+            |what| Err(EngineError::new(error::SCREENSHOT_FAILED, "read_pixels", what, "a drawn headless frame"));
         let Output::Headless(image) = &self.output else {
             // A presented swapchain image belongs to the window system and must not be read.
             return fail("windowed renderer");
@@ -822,11 +822,11 @@ impl Renderer {
     }
 
     /// Writes the last drawn frame of a headless renderer as PNG, creating missing directories.
-    pub fn save_png(&mut self, path: &Path) -> Result<(), AngineError> {
+    pub fn save_png(&mut self, path: &Path) -> Result<(), EngineError> {
         let (width, height) = self.output_size();
         let pixels = self.read_pixels()?;
         write_png(path, width, height, &pixels).map_err(|e| {
-            AngineError::new(error::SCREENSHOT_FAILED, path.display().to_string(), e.to_string(), "writable .png path")
+            EngineError::new(error::SCREENSHOT_FAILED, path.display().to_string(), e.to_string(), "writable .png path")
         })
     }
 }
@@ -865,7 +865,7 @@ impl Drop for Renderer {
     }
 }
 
-fn frame_slot(ctx: &VkContext) -> Result<FrameSlot, AngineError> {
+fn frame_slot(ctx: &VkContext) -> Result<FrameSlot, EngineError> {
     let cmd_ci = vk::CommandBufferAllocateInfo::default().command_pool(ctx.cmd_pool).command_buffer_count(1);
     let fence_ci = vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
     // SAFETY: valid device and pool. The fence starts signaled so the first wait returns.
@@ -879,7 +879,7 @@ fn frame_slot(ctx: &VkContext) -> Result<FrameSlot, AngineError> {
     }
 }
 
-fn headless_image(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<GpuImage, AngineError> {
+fn headless_image(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<GpuImage, EngineError> {
     let extent = vk::Extent2D { width: size.0, height: size.1 };
     let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC;
     allocator.create_image(&ctx.device, &ImageDesc::target("headless output", extent, HEADLESS_FORMAT, usage))

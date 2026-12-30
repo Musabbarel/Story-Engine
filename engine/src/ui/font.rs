@@ -1,5 +1,5 @@
 use super::Rect;
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use ab_glyph::{Font as _, FontRef, GlyphId, ScaleFont};
 use std::collections::HashMap;
 
@@ -37,9 +37,9 @@ pub struct Font<'a> {
 }
 const WIDTH: usize = 4096;
 impl<'a> Font<'a> {
-    pub fn load(bytes: &'a [u8], height: u32, cyrillic: bool) -> Result<Self, AngineError> {
+    pub fn load(bytes: &'a [u8], height: u32, cyrillic: bool) -> Result<Self, EngineError> {
         let invalid = || {
-            AngineError::new(
+            EngineError::new(
                 error::UI_FONT,
                 "UI atlas",
                 format!("{} bytes, height {height}", bytes.len()),

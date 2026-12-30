@@ -15,7 +15,7 @@ use super::narrow::{self, Cloud, Convex, Warm};
 use super::shape::{Aabb, Collider, Kind, Pose, Shape, SurfaceId};
 use super::solver::{self, Drift, Impulses, Mover, Row, SUBSTEPS, Setup, Speed};
 use super::world::{Filter, ObjectId, Scene, StaticWorld, Target, sweep_free_one};
-use crate::core::error::{AngineError, JOINT_INVALID};
+use crate::core::error::{EngineError, JOINT_INVALID};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, Pool, WhenFull};
 use crate::core::step::FixedStep;
@@ -550,8 +550,8 @@ impl Bodies {
         a: Handle<Body>,
         b: Option<Handle<Body>>,
         desc: JointDesc,
-    ) -> Result<Handle<Joint>, AngineError> {
-        let bad = |measured: &str, limit: &str| Err(AngineError::new(JOINT_INVALID, "Bodies::join", measured, limit));
+    ) -> Result<Handle<Joint>, EngineError> {
+        let bad = |measured: &str, limit: &str| Err(EngineError::new(JOINT_INVALID, "Bodies::join", measured, limit));
         desc.check()?;
         if b == Some(a) || !self.pool.contains(a) || b.is_some_and(|b| !self.pool.contains(b)) {
             return bad("a removed body, or the same body twice", "two live bodies");

@@ -1,24 +1,24 @@
 //! Independent headless test written from docs/ai/*.md only.
-//! Run: cargo run -p angine-engine --example agent_test_f6
+//! Run: cargo run -p story-engine --example agent_test_f6
 
 use std::fs;
 use std::path::PathBuf;
 
-use angine_engine::anim::{
-    AnimEvent, Bone, Character, Clip, Palette, Player, Skeleton, Socket, Tracks, Transform, Update,
-};
-use angine_engine::audio::{Audio, Bus, PlayOptions};
-use angine_engine::combat::{
-    Ballistics, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, NOBODY, Names, Weapon, WeaponInput,
-};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
-use angine_engine::save::SaveStore;
-use angine_engine::story::{Input as StoryInput, Space, Story};
-use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
+use story_engine::anim::{
+    AnimEvent, Bone, Character, Clip, Palette, Player, Skeleton, Socket, Tracks, Transform, Update,
+};
+use story_engine::audio::{Audio, Bus, PlayOptions};
+use story_engine::combat::{
+    Ballistics, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, NOBODY, Names, Weapon, WeaponInput,
+};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
+use story_engine::save::SaveStore;
+use story_engine::story::{Input as StoryInput, Space, Story};
+use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct GameState {
@@ -39,7 +39,7 @@ fn peak(samples: &[f32]) -> f32 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let base = std::env::temp_dir().join(format!("angine-agent-test-f6-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("story-engine-agent-test-f6-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let story_dir = base.join("story");
     let lang_dir = story_dir.join("lang");

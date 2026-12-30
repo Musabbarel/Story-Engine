@@ -1,11 +1,11 @@
-# Vehicles, water and endless road (`angine_engine::vehicle`)
+# Vehicles, water and endless road (`story_engine::vehicle`)
 
 `Vehicle<M>` is a body in `Bodies` with a seat, an entrance, two cameras, gauges and a save. `M: VehicleModel`
 decides how it moves. The engine has two models: `Wheeled` (four-ray suspension) and `Boat` (lift points on
 waves). A game adds more without changing the engine.
 
-    cargo run --release -p angine-engine --example drive    # 10 min on the endless road, then the cost of a step
-    cargo test --release -p angine-engine --lib vehicle -- --include-ignored    # with the 10 min car and 5 min boat runs
+    cargo run --release -p story-engine --example drive    # 10 min on the endless road, then the cost of a step
+    cargo test --release -p story-engine --lib vehicle -- --include-ignored    # with the 10 min car and 5 min boat runs
 
 Units are metres, seconds, kilograms, newtons. Forward is `-Z`, positive `steer` is left. Angles are radians in
 code and degrees in files, where the field name ends in `_deg`. Steps, cameras, tiles and shifts allocate nothing.
@@ -45,13 +45,13 @@ let view = car.camera_view(&bodies, &world, alpha);                          // 
 
 A folder `vehicles/` holds `water.ron`, `road.ron` (both optional) and one file per vehicle. Working files that fit
 `game/assets/{car,boat,road}.glb` are in `engine/examples/vehicles/`. `model`, `mass`, `half_extents` and
-`drive` are required, the rest has defaults; each field is explained in `engine/src/vehicle/data.rs`. `angine check` reads the folder.
+`drive` are required, the rest has defaults; each field is explained in `engine/src/vehicle/data.rs`. `story-engine check` reads the folder.
 
 ```ron
 (model: "car", mass: 1200.0, half_extents: (0.90, 0.42, 2.05), sounds: (engine: "car_engine"), drive: Wheeled(max_speed: 34.0, grip: 1.35))
 ```
 
-Errors are E1100 to E1105 (`angine explain`).
+Errors are E1100 to E1105 (`story-engine explain`).
 
 ## Car
 
@@ -97,7 +97,7 @@ impl VehicleModel for Sledge {
     type Save = u32;
     fn step(&mut self, ctx: ModelStep<'_>) -> Gauges { /* ctx.bodies.apply_impulse(ctx.body, ..) */ }
     fn save(&self) -> u32 { .. }
-    fn restore(&mut self, saved: &u32) -> Result<(), AngineError> { .. }
+    fn restore(&mut self, saved: &u32) -> Result<(), EngineError> { .. }
 }
 let sledge = Vehicle::new(body, &SeatDef::default(), CameraDef::default(), &bodies, Sledge { .. })?;
 ```

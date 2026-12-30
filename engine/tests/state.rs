@@ -1,17 +1,17 @@
 //! Saved state that continues bit for bit, and the small rules a game relies on around it.
 
-use angine_engine::anim::{
+use glam::{Mat4, Quat, Vec2, Vec3};
+use story_engine::anim::{
     Bone, Character as Actions, Clip, LookAt, Palette, Player, Skeleton, Tracks, Transform, Update,
 };
-use angine_engine::combat::{ClipInfo, ItemSet, Markers, Names, Weapon, WeaponInput, WeaponState};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::pool::WhenFull;
-use angine_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
-use angine_engine::particles::{Effect, Particles};
-use angine_engine::physics::{Bodies, BodiesConfig, Character, CharacterConfig, CharacterInput, StaticWorld, Triangle};
-use angine_engine::story::{Space, Story};
-use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use story_engine::combat::{ClipInfo, ItemSet, Markers, Names, Weapon, WeaponInput, WeaponState};
+use story_engine::core::event::EventQueue;
+use story_engine::core::pool::WhenFull;
+use story_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
+use story_engine::particles::{Effect, Particles};
+use story_engine::physics::{Bodies, BodiesConfig, Character, CharacterConfig, CharacterInput, StaticWorld, Triangle};
+use story_engine::story::{Space, Story};
+use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 
 fn items(text: &str) -> ItemSet {
     let clip = |name, seconds| ClipInfo { name, seconds, markers: Markers::NONE };
@@ -165,7 +165,7 @@ fn walk_speed_changes_while_running() {
 
 #[test]
 fn story_keeps_the_text_it_does_not_use_itself() {
-    let dir = std::env::temp_dir().join(format!("angine-story-keys-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-story-keys-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("lang")).unwrap();
     std::fs::write(dir.join("story.ron"), r#"(config: (fallback: "en"), actors: [(id: "a", name: "name.a")])"#)
         .unwrap();
@@ -220,7 +220,7 @@ fn npc_points_may_name_level_spawns() {
     let spawns = [("door", Vec3::new(3.0, 0.0, 4.0))];
     let set = NpcSet::parse_with(points, &npc, &names, &spawns).unwrap();
     let mut bodies = Bodies::new(BodiesConfig::default());
-    let npcs = angine_engine::npc::Npcs::new(set, &mut bodies).unwrap();
+    let npcs = story_engine::npc::Npcs::new(set, &mut bodies).unwrap();
     assert_eq!(npcs.position(0), spawns[0].1);
 
     let e = NpcSet::parse_with(points, &npc, &names, &[("dor", Vec3::ZERO)]).err().unwrap();

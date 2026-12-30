@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::render::pipeline::fnv1a64;
 
 /// Custom shaders per renderer.
@@ -54,17 +54,17 @@ impl CustomShader {
 
     /// Compiles a GLSL material function with `glslc`. For tools and build steps, not for the running game.
     /// The shader is named after the file.
-    pub fn compile(path: &Path) -> Result<Self, AngineError> {
+    pub fn compile(path: &Path) -> Result<Self, EngineError> {
         let shown = path.display().to_string();
         let source = std::fs::read_to_string(path).map_err(|e| {
-            AngineError::new(error::SHADER_COMPILE_FAILED, &shown, e.to_string(), "a readable GLSL file")
+            EngineError::new(error::SHADER_COMPILE_FAILED, &shown, e.to_string(), "a readable GLSL file")
         })?;
         let code = strip_comments(&source);
         for (i, line) in code.lines().enumerate() {
             if let Some(word) = words(line).find(|w| ["for", "while", "do"].contains(w)) {
                 let limit = "no loops: write the steps out, so that the cost is known";
                 let at = format!("{shown}:{}", i + 1);
-                return Err(AngineError::new(error::SHADER_LIMIT_EXCEEDED, at, format!("`{word}` loop"), limit));
+                return Err(EngineError::new(error::SHADER_LIMIT_EXCEEDED, at, format!("`{word}` loop"), limit));
             }
         }
         // The line directive makes compiler messages name the author's file.
@@ -74,7 +74,7 @@ impl CustomShader {
         let reads = texture_reads(&spirv).saturating_sub(texture_reads(&empty));
         if reads > MAX_TEXTURE_READS {
             let limit = format!("{MAX_TEXTURE_READS} texture reads");
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 error::SHADER_LIMIT_EXCEEDED,
                 shown.clone(),
                 format!("{reads} texture reads"),
@@ -85,19 +85,19 @@ impl CustomShader {
         Ok(Self { name, spirv, has_alpha: words(&code).any(|w| w == "alpha") })
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), AngineError> {
+    pub fn save(&self, path: &Path) -> Result<(), EngineError> {
         let version = engine_version().to_le_bytes();
         let body = [&[u8::from(self.has_alpha)], self.spirv.as_slice()].concat();
         let file = [MAGIC.as_slice(), &version, &fnv1a64(&body).to_le_bytes(), &body].concat();
         std::fs::write(path, file).map_err(|e| {
-            AngineError::new(error::SHADER_FILE_INVALID, path.display().to_string(), e.to_string(), "a writable path")
+            EngineError::new(error::SHADER_FILE_INVALID, path.display().to_string(), e.to_string(), "a writable path")
         })
     }
 
-    /// Reads a file made by `save` or `angine shader`. The shader is named after the file.
-    pub fn load(path: &Path) -> Result<Self, AngineError> {
+    /// Reads a file made by `save` or `story-engine shader`. The shader is named after the file.
+    pub fn load(path: &Path) -> Result<Self, EngineError> {
         let bad = |what: String, limit: &str| {
-            AngineError::new(error::SHADER_FILE_INVALID, path.display().to_string(), what, limit)
+            EngineError::new(error::SHADER_FILE_INVALID, path.display().to_string(), what, limit)
         };
         let file = std::fs::read(path).map_err(|e| bad(e.to_string(), "a readable file"))?;
         let parts = file.strip_prefix(MAGIC).and_then(|r| {
@@ -106,7 +106,7 @@ impl CustomShader {
             Some((u64::from_le_bytes(*version), u64::from_le_bytes(*hash), body))
         });
         let (version, hash, body) =
-            parts.ok_or_else(|| bad("not a compiled shader".into(), "made by `angine shader`"))?;
+            parts.ok_or_else(|| bad("not a compiled shader".into(), "made by `story-engine shader`"))?;
         if version != engine_version() {
             return Err(bad("compiled for another engine version".into(), "compiled with this engine"));
         }
@@ -162,11 +162,11 @@ impl Drop for TempDir {
     }
 }
 
-fn run_glslc(material: &str, shown: &str) -> Result<Vec<u8>, AngineError> {
+fn run_glslc(material: &str, shown: &str) -> Result<Vec<u8>, EngineError> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let fail = |at: String, what: String, limit: &str| AngineError::new(error::SHADER_COMPILE_FAILED, at, what, limit);
+    let fail = |at: String, what: String, limit: &str| EngineError::new(error::SHADER_COMPILE_FAILED, at, what, limit);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = TempDir(std::env::temp_dir().join(format!("angine_shader_{}_{n}", std::process::id())));
+    let dir = TempDir(std::env::temp_dir().join(format!("story_engine_shader_{}_{n}", std::process::id())));
     let files = ENGINE_SOURCES.into_iter().chain([("custom_material.glsl", material)]);
     let written = std::fs::create_dir_all(&dir.0)
         .and_then(|()| files.into_iter().try_for_each(|(name, text)| std::fs::write(dir.0.join(name), text)));
@@ -193,8 +193,8 @@ fn run_glslc(material: &str, shown: &str) -> Result<Vec<u8>, AngineError> {
 mod tests {
     use super::*;
 
-    fn compile(name: &str, source: &str) -> Result<CustomShader, AngineError> {
-        let path = std::env::temp_dir().join(format!("angine_{}_{name}.glsl", std::process::id()));
+    fn compile(name: &str, source: &str) -> Result<CustomShader, EngineError> {
+        let path = std::env::temp_dir().join(format!("story_engine_{}_{name}.glsl", std::process::id()));
         std::fs::write(&path, source).unwrap();
         let result = CustomShader::compile(&path);
         std::fs::remove_file(&path).unwrap();
@@ -231,7 +231,7 @@ mod tests {
     fn files_round_trip_and_damage_is_refused() {
         let shader = compile("saved", &body("o.alpha = tex(0, m.uv).a;")).unwrap();
         assert!(shader.has_alpha && !compile("solid", &body("")).unwrap().has_alpha);
-        let path = std::env::temp_dir().join(format!("angine_{}_saved.spv", std::process::id()));
+        let path = std::env::temp_dir().join(format!("story_engine_{}_saved.spv", std::process::id()));
         shader.save(&path).unwrap();
         let loaded = CustomShader::load(&path).unwrap();
         assert!(loaded.spirv == shader.spirv && loaded.has_alpha);

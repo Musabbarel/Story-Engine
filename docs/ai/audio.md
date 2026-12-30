@@ -25,13 +25,13 @@ Audio::offline(sample_rate: u32) -> Audio   // no device, no clock; you call ren
 audio.output() -> &OutputInfo          // { kind: Device|Null|Offline, device, sample_rate, note: Option<String> }
 audio.sample_rate() -> u32
 
-audio.load(&Path) / audio.load_bytes(&[u8], origin) -> Result<Sound, AngineError>   // WAV or Ogg by content
+audio.load(&Path) / audio.load_bytes(&[u8], origin) -> Result<Sound, EngineError>   // WAV or Ogg by content
 audio.sound_from_mono(&[f32], rate) -> Sound                                        // generated sounds
 Sound: frames(), channels(), sample_rate(), duration_seconds(), samples()           // Clone, cheap
 
-audio.play(&Sound, PlayOptions) -> Result<VoiceHandle, AngineError>
-audio.stream_file(&Path, PlayOptions) -> Result<VoiceHandle, AngineError>           // Ogg Vorbis
-audio.stream_source(Box<dyn PcmSource>, PlayOptions) -> Result<VoiceHandle, AngineError>
+audio.play(&Sound, PlayOptions) -> Result<VoiceHandle, EngineError>
+audio.stream_file(&Path, PlayOptions) -> Result<VoiceHandle, EngineError>           // Ogg Vorbis
+audio.stream_source(Box<dyn PcmSource>, PlayOptions) -> Result<VoiceHandle, EngineError>
 audio.stop(h) / stop_all() / set_volume(h, v) / set_pitch(h, p) / set_pan(h, p)
 audio.set_position(h, [f32; 3]) / set_occlusion(h, 0..1)
 audio.set_bus_volume(Bus, v) / set_listener(position, forward, up)
@@ -112,9 +112,9 @@ the null output and `note` holds `E0905`; voices keep their state.
 | E0907 | audio_queue_full | command ring to the audio thread is full |
 | E0908 | audio_invalid_argument | non-finite or out-of-range option |
 
-`angine explain E0902` prints cause and fix.
+`story-engine explain E0902` prints cause and fix.
 
-## Cost (release, `cargo run --release -p angine-engine --example audio_bench`)
+## Cost (release, `cargo run --release -p story-engine --example audio_bench`)
 
 32 looping 3D voices, 10 ms buffers, one thread, i7-1165G7. Measured while other builds kept the machine at
 load average about 15, so `p99` and `max` include being preempted; `CPU time` comes from the scheduler and
@@ -133,13 +133,13 @@ pitch 1.01 + occlusion low-pass    mean   330.1 us (3.301% of 10 ms)  p50   271.
 Goal was under 2 percent of one core. Met for the common case (pitch 1, no filter) and for pitch-shifted
 voices by CPU time; not met when all 32 voices also use the occlusion low-pass (about 2.7 percent).
 
-## Example (compiled: `cargo run -p angine-engine --example audio`)
+## Example (compiled: `cargo run -p story-engine --example audio`)
 
 ```rust
 //! Audio example: offline render of a 3D sound, error format, and an optional quiet live check.
-//! Run: cargo run -p angine-engine --example audio            (no sound device needed)
-//!      cargo run -p angine-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
-use angine_engine::audio::{Audio, Bus, PlayOptions};
+//! Run: cargo run -p story-engine --example audio            (no sound device needed)
+//!      cargo run -p story-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
+use story_engine::audio::{Audio, Bus, PlayOptions};
 
 fn tone(freq: f32, rate: u32, seconds: f32) -> Vec<f32> {
     (0..(rate as f32 * seconds) as usize)
@@ -200,7 +200,7 @@ stats: AudioStats { active_voices: 1, started: 1, stolen: 0, rejected_lowest: 0,
 E0902 audio_file_malformed  door.wav
   ölçülen: data chunk claims 65535 bytes, only 0 present (truncated)   sınır: valid RIFF/WAVE file
   düzelt: Export the sound again from the source. Loading never skips bad data silently.
-  bilgi: angine explain E0902
+  bilgi: story-engine explain E0902
 ```
 
 Do not play loud sound on a shared machine: `--live` plays one 0.4 s tone at volume 0.05.

@@ -58,15 +58,15 @@ pub struct Skeleton {
     sockets: Arc<[Socket]>,
 }
 impl Skeleton {
-    pub fn new(bones: Vec<Bone>, sockets: Vec<Socket>) -> Result<Self, AngineError> {
+    pub fn new(bones: Vec<Bone>, sockets: Vec<Socket>) -> Result<Self, EngineError> {
         if !(1..=MAX_BONES).contains(&bones.len()) {
-            return Err(AngineError::new(ANIM_BONES, "skeleton", bones.len().to_string(), "1..48"));
+            return Err(EngineError::new(ANIM_BONES, "skeleton", bones.len().to_string(), "1..48"));
         }
         for (i, b) in bones.iter().enumerate() {
             if let Some(p) = b.parent
                 && p >= i
             {
-                return Err(AngineError::new(ANIM_PARENT, &b.name, p.to_string(), format!("parent < {i}")));
+                return Err(EngineError::new(ANIM_PARENT, &b.name, p.to_string(), format!("parent < {i}")));
             }
             if b.name.trim().is_empty()
                 || bones[..i].iter().any(|a| a.name == b.name)
@@ -75,7 +75,7 @@ impl Skeleton {
                 || !b.rest.scale.is_finite()
                 || !b.inverse_bind.is_finite()
             {
-                return Err(AngineError::new(ANIM_BONE, &b.name, i.to_string(), ANIM_BONE.fix));
+                return Err(EngineError::new(ANIM_BONE, &b.name, i.to_string(), ANIM_BONE.fix));
             }
         }
         for (i, s) in sockets.iter().enumerate() {
@@ -84,7 +84,7 @@ impl Skeleton {
                 || s.bone >= bones.len()
                 || !s.offset.is_finite()
             {
-                return Err(AngineError::new(ANIM_BONE, &s.name, s.bone.to_string(), ANIM_BONE.fix));
+                return Err(EngineError::new(ANIM_BONE, &s.name, s.bone.to_string(), ANIM_BONE.fix));
             }
         }
         Ok(Self { bones: bones.into(), sockets: sockets.into() })

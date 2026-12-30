@@ -1,22 +1,22 @@
 //! `test-dunyasi`: the test world in a window, or replayed from recorded input without one. The window,
-//! pause menu, replay and report are `angine_engine::fps::run`.
-//! Run: cargo run --release -p angine-game
+//! pause menu, replay and report are `story_engine::fps::run`.
+//! Run: cargo run --release -p story-engine-game
 
 mod view;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use angine_engine::audio::Audio;
-use angine_engine::core::error::{self, AngineError};
-use angine_engine::core::input::{ActionMap, StepInput};
-use angine_engine::core::measure::{CountingAlloc, Scopes};
-use angine_engine::fps::{About, FirstPerson, MenuChoice, hud};
-use angine_engine::render::{Outcome, Renderer};
-use angine_engine::ui::Ui;
-use angine_game::{Game, SoundBank};
-use angine_pack::{Package, bake};
 use glam::Vec3;
+use story_engine::audio::Audio;
+use story_engine::core::error::{self, EngineError};
+use story_engine::core::input::{ActionMap, StepInput};
+use story_engine::core::measure::{CountingAlloc, Scopes};
+use story_engine::fps::{About, FirstPerson, MenuChoice, hud};
+use story_engine::render::{Outcome, Renderer};
+use story_engine::ui::Ui;
+use story_engine_game::{Game, SoundBank};
+use story_engine_pack::{Package, bake};
 
 use view::View;
 
@@ -29,10 +29,10 @@ fn repo(path: &str) -> PathBuf {
 
 /// Packs the three models where the renderer can load them; the level with baked sky light. The
 /// level of the run before is the bake cache.
-fn packages() -> Result<(Package, [PathBuf; 7]), Vec<AngineError>> {
+fn packages() -> Result<(Package, [PathBuf; 7]), Vec<EngineError>> {
     let dir = repo("../target/test-dunyasi");
     std::fs::create_dir_all(&dir).map_err(|e| {
-        vec![AngineError::new(error::PACKAGE_WRITE, dir.display().to_string(), e.to_string(), "a folder")]
+        vec![EngineError::new(error::PACKAGE_WRITE, dir.display().to_string(), e.to_string(), "a folder")]
     })?;
     let paths = ["world", "person", "hands", "car", "boat", "road", "pool"].map(|n| dir.join(format!("{n}.pak")));
     let settings = bake::Settings { sky: Vec3::new(0.5, 0.58, 0.75), samples: 8, ..bake::Settings::preview() };
@@ -40,8 +40,11 @@ fn packages() -> Result<(Package, [PathBuf; 7]), Vec<AngineError>> {
     let mut level = None;
     for (name, path) in ["test_world", "person", "hands", "car", "boat", "road", "pool"].iter().zip(&paths) {
         let glb = repo(&format!("assets/{name}.glb"));
-        let (package, report) =
-            if level.is_none() { bake::build(&glb, settings, old.as_ref()) } else { angine_pack::build(&glb, true) };
+        let (package, report) = if level.is_none() {
+            bake::build(&glb, settings, old.as_ref())
+        } else {
+            story_engine_pack::build(&glb, true)
+        };
         let package = package.filter(|_| report.ok()).ok_or(report.errors)?;
         package.save(path).map_err(|e| vec![e])?;
         level.get_or_insert(package);
@@ -57,7 +60,7 @@ struct App {
     view: Option<View>,
 }
 
-fn load() -> Result<App, Vec<AngineError>> {
+fn load() -> Result<App, Vec<EngineError>> {
     let (level, paths) = packages()?;
     let game = Game::load_level(repo("assets"), repo("data"), Some(level))?;
     Ok(App { game, paths, bank: None, view: None })
@@ -76,7 +79,7 @@ impl FirstPerson for App {
     fn position(&self) -> Vec3 {
         self.game.player_position()
     }
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), AngineError> {
+    fn set_save_dir(&mut self, dir: &Path) -> Result<(), EngineError> {
         self.game.set_save_dir(dir)
     }
     fn set_camera_effects(&mut self, on: bool) {
@@ -97,7 +100,7 @@ impl FirstPerson for App {
             self.game.sounds(audio, bank);
         }
     }
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), AngineError> {
+    fn load(&mut self, renderer: &mut Renderer) -> Result<(), EngineError> {
         self.view = Some(View::new(renderer, self.paths.each_ref().map(PathBuf::as_path))?);
         Ok(())
     }
@@ -107,7 +110,7 @@ impl FirstPerson for App {
     fn ui(&mut self) -> &mut Ui<'static> {
         self.game.ui_mut()
     }
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), AngineError> {
+    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), EngineError> {
         let Some(view) = &mut self.view else { return Ok(()) };
         view.prepare(renderer, &mut self.game, size, alpha)
     }
@@ -117,7 +120,7 @@ impl FirstPerson for App {
         size: (u32, u32),
         hud_fps: Option<u32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         if let Some(fps) = hud_fps {
             self.game.draw_ui(fps);
         }
@@ -129,10 +132,10 @@ impl FirstPerson for App {
 fn main() -> ExitCode {
     let about = About {
         binary: "test-dunyasi",
-        title: "Angine test dünyası",
-        game_id: "angine-test-world",
+        title: "Story Engine test dünyası",
+        game_id: "story-engine-test-world",
         version: env!("CARGO_PKG_VERSION"),
         render: view::config(),
     };
-    angine_engine::fps::run(about, load)
+    story_engine::fps::run(about, load)
 }

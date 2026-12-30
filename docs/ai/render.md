@@ -1,6 +1,6 @@
 # Rendering
 
-`angine_engine::render`. The 3D scene is drawn at 427x240 into an HDR target, with particles in a second pass. A
+`story_engine::render`. The 3D scene is drawn at 427x240 into an HDR target, with particles in a second pass. A
 pass of that size does bloom, exposure, tone curve, color table, ordered dither and color reduction. The next one
 scales the result up, nearest, to the output and draws the UI over it in full resolution. A shadow map is drawn
 first when it is needed.
@@ -9,13 +9,13 @@ Lights, shadows, fog, sky, lightmaps: `docs/ai/lighting.md`. Material options an
 `docs/ai/materials.md`.
 
 Compiled examples: `render` for the basics, `layers` for characters, held items, UI, bloom and color table
-(`cargo run -p angine-engine --example layers`), `glass` for see-through surfaces and loaded models
-(`cargo run --release -p angine-pack --example glass`).
+(`cargo run -p story-engine --example layers`), `glass` for see-through surfaces and loaded models
+(`cargo run --release -p story-engine-pack --example glass`).
 
 ## See a frame
 
-    angine run --scene night                                     # window, moving camera, live timings in the title
-    angine run --headless --frames 60 --screenshot out.png --at 30 [--scene sample|stress|night]
+    story-engine run --scene night                                     # window, moving camera, live timings in the title
+    story-engine run --headless --frames 60 --screenshot out.png --at 30 [--scene sample|stress|night]
 
 In the window: Escape closes, Space stops the camera, number and letter keys switch groups of features of the
 night scene (the list is printed at start). A switch builds the scene again, which takes a moment.
@@ -37,7 +37,7 @@ let mut renderer = Renderer::new(&window, &config)?;          // winit window; d
 | Field | Default | Meaning |
 |---|---|---|
 | `internal_size` | (427, 240) | 3D resolution |
-| `pipeline_cache` | `~/.cache/angine/pipelines.bin` | `None` = no file |
+| `pipeline_cache` | `~/.cache/story-engine/pipelines.bin` | `None` = no file |
 | `max_meshes` | 4096 | |
 | `max_texture_arrays` | 64 | |
 | `max_materials` | 2048 | |
@@ -216,7 +216,7 @@ light.apply(&mut env, eye);                          // every frame: lightmap, s
 let baked = light.sample(center);                    // for what moves
 ```
 
-- Measured by `cargo run --release -p angine-pack --example stream` (100k triangles, 50 textures, 4.7 MB, into the
+- Measured by `cargo run --release -p story-engine-pack --example stream` (100k triangles, 50 textures, 4.7 MB, into the
   running night street, i7-1165G7):
   150 to 217 ms from request to `Level` (median of 20, load 10 to 12); CPU work of a frame at most 6.2 ms while loading
   against 3.5 ms without. Under load of other programs some frames are late, with and without loading alike. Slices of
@@ -235,7 +235,7 @@ aspect fit with uneven nearest pixels. The rest is black. `upscale_rect` compute
 
 ## Measure
 
-    angine bench --frames 600 --scene stress --triangles 100000 --draws 500 [--headless] [--json]
+    story-engine bench --frames 600 --scene stress --triangles 100000 --draws 500 [--headless] [--json]
 
 Every draw is a different material, so nothing is instanced: the worst case for draw calls. Reports CPU
 (`cpu_work_ms` leaves out waiting), GPU per pass, draw counts and allocations. Use a release build.

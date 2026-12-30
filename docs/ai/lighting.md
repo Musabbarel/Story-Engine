@@ -4,8 +4,8 @@ Everything that lights a frame is in one `Copy` struct, `Environment`, passed to
 freely every frame. A part that is `None` costs nothing. Colors are linear RGB (`Vec3`), distances meters,
 angles radians.
 
-Compiled example: `engine/examples/lighting.rs` (`cargo run -p angine-engine --example lighting`).
-See it live: `angine run --scene night`; number keys switch the features.
+Compiled example: `engine/examples/lighting.rs` (`cargo run -p story-engine --example lighting`).
+See it live: `story-engine run --scene night`; number keys switch the features.
 
 Lightmaps come from the baker in `docs/ai/baking.md`. Bloom, color table and particles: `docs/ai/render.md`.
 Not built yet: more than one live shadow.
@@ -155,4 +155,4 @@ bare scene. 60 FPS pacing lets the GPU run at a fraction of its clock, so p99 is
 Median of 3 runs, 400 frames each. The mean is 0.7 to 2.3 ms and follows the clock, so do not compare means. At
 1920x1080 output, everything on costs 5.0 to 5.25 (the upscale has 2.25 times the pixels).
 
-Measure your scene: `angine bench --scene night --features fog,sky --frames 600`.
+Measure your scene: `story-engine bench --scene night --features fog,sky --frames 600`.

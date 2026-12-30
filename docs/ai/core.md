@@ -12,7 +12,7 @@ arena.alloc(value: T) -> Result<&mut T, ArenaFull>
 arena.alloc_slice_copy(&[T]) -> Result<&mut [T], ArenaFull>      // T: Copy
 frame_arena.reset()                  zone_arena.free_all()       // both take &mut self
 arena.used(), arena.capacity(), arena.high_water()
-AngineError::from(ArenaFull)         // E0200 in the fixed error format
+EngineError::from(ArenaFull)         // E0200 in the fixed error format
 ```
 
 - `FrameArena`: scratch for one frame. Call `reset()` once per frame. `reset` needs `&mut self`, so the
@@ -40,15 +40,15 @@ step.total_steps(), step.dropped_steps(), FixedStep::dt_seconds()   // constants
   later, and counted in `dropped_steps()`. Report that counter; non-zero means the game fell behind.
 - Time is integer (ns x 60 per step): exactly 60 steps per second, no float drift.
 
-## Example (compiled: `cargo run -p angine-engine --example core`)
+## Example (compiled: `cargo run -p story-engine --example core`)
 
 ```rust
-//! Frame arena and fixed step example. Run: cargo run -p angine-engine --example core
+//! Frame arena and fixed step example. Run: cargo run -p story-engine --example core
 use std::time::Duration;
 
-use angine_engine::core::arena::FrameArena;
-use angine_engine::core::error::AngineError;
-use angine_engine::core::step::FixedStep;
+use story_engine::core::arena::FrameArena;
+use story_engine::core::error::EngineError;
+use story_engine::core::step::FixedStep;
 
 fn main() {
     let mut arena = FrameArena::new(4096);
@@ -80,7 +80,7 @@ fn main() {
     // Exhaustion is an error, never a silent grow.
     let tiny = FrameArena::new(8);
     tiny.alloc(1u64).unwrap();
-    let err: AngineError = tiny.alloc(1u64).unwrap_err().into();
+    let err: EngineError = tiny.alloc(1u64).unwrap_err().into();
     println!("{err}");
 }
 ```
@@ -96,7 +96,7 @@ total steps 5, dropped steps 8, arena high water 32 B
 E0200 arena_exhausted  8 bytes (align 8)
   ölçülen: used 8 + request 8   sınır: capacity 8
   düzelt: Raise the arena capacity at construction, or allocate less per frame. `high_water()` shows the real peak.
-  bilgi: angine explain E0200
+  bilgi: story-engine explain E0200
 ```
 
 ## Measuring allocations
@@ -105,17 +105,17 @@ E0200 arena_exhausted  8 bytes (align 8)
 
 ```rust
 #[global_allocator]
-static ALLOC: angine_engine::core::measure::CountingAlloc = angine_engine::core::measure::CountingAlloc;
+static ALLOC: story_engine::core::measure::CountingAlloc = story_engine::core::measure::CountingAlloc;
 
 measure::section_begin();           // start counting on this thread, counter = 0
 /* ... code under test ... */
 let allocs: u64 = measure::section_end();   // stop counting, return allocations since section_begin
 ```
 
-- Install `CountingAlloc` only in binaries and tests that measure (`angine` does; the engine test build does).
+- Install `CountingAlloc` only in binaries and tests that measure (`story-engine` does; the engine test build does).
   Without it installed, `section_end()` always returns 0, which proves nothing.
 - Counts `alloc`, `alloc_zeroed` and `realloc` (a growing `Vec` counts each regrow). Frees are not counted.
 - Scope limits: Rust heap allocations on the thread that called `section_begin`, only. Other threads and
   allocations made by C code (GPU driver, validation layer) are not seen. Sections do not nest: a second
   `section_begin` resets the counter.
-- `angine bench` wraps `render_frame` in a section and reports `allocs.per_frame_max` and `allocs.total`.
+- `story-engine bench` wraps `render_frame` in a section and reports `allocs.per_frame_max` and `allocs.total`.

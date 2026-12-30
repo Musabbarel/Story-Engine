@@ -4,21 +4,21 @@
 
 use std::path::Path;
 
-use angine_engine::anim::Palette;
-use angine_engine::core::error::AngineError;
-use angine_engine::core::measure::Scopes;
-use angine_engine::fps::LevelView;
-use angine_engine::fps::draw::daylight;
-use angine_engine::fps::level::node_pose;
-use angine_engine::particles::{Batches, CAPACITY, Instance};
-use angine_engine::render::{
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use story_engine::anim::Palette;
+use story_engine::core::error::EngineError;
+use story_engine::core::measure::Scopes;
+use story_engine::fps::LevelView;
+use story_engine::fps::draw::daylight;
+use story_engine::fps::level::node_pose;
+use story_engine::particles::{Batches, CAPACITY, Instance};
+use story_engine::render::{
     Bloom, Camera, DrawItem, DrawList, Environment, Layers, Level, Light, MAX_LIGHTS, MaterialDesc, MaterialHandle,
     MeshHandle, Outcome, ParticleLayer, RenderConfig, Renderer, TextureArrayDesc, TextureArrayHandle, TextureData,
     Vertex,
 };
-use angine_engine::vehicle::Water;
-use angine_game::{Away, Game, Place, Ride};
-use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use story_engine::vehicle::Water;
+use story_engine_game::{Away, Game, Place, Ride};
 
 pub const FOV: f32 = 1.2;
 /// The hands keep this field of view whatever the scene uses.
@@ -92,7 +92,7 @@ struct Outdoors {
 }
 
 /// A flat quad or triangle facing up.
-fn flat(renderer: &mut Renderer, corners: &[Vec2]) -> Result<MeshHandle, AngineError> {
+fn flat(renderer: &mut Renderer, corners: &[Vec2]) -> Result<MeshHandle, EngineError> {
     let v: Vec<Vertex> =
         corners.iter().map(|c| Vertex::new(Vec3::new(c.x, 0.0, c.y), Vec3::Y, Vec2::ZERO, Vec2::ZERO)).collect();
     renderer.create_mesh(&v, &[0, 1, 2, 0, 2, 3][..if corners.len() == 3 { 3 } else { 6 }])
@@ -129,7 +129,7 @@ pub fn config() -> RenderConfig {
 }
 
 /// Soft puff, round point, rain streak, fragment: the layers `effects/*.ron` name.
-fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, AngineError> {
+fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, EngineError> {
     let mut pixels = Vec::with_capacity((4 * SPRITE * SPRITE * 4) as usize);
     for layer in 0..4 {
         for y in 0..SPRITE {
@@ -156,7 +156,7 @@ fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, AngineError> {
 
 impl View {
     /// Asks for the packages; `ready` says when they are on the GPU.
-    pub fn new(renderer: &mut Renderer, paths: [&Path; 7]) -> Result<View, AngineError> {
+    pub fn new(renderer: &mut Renderer, paths: [&Path; 7]) -> Result<View, EngineError> {
         let env = daylight();
         renderer.post.bloom = Some(Bloom { threshold: 1.1, intensity: 0.3 });
         renderer.post.exposure = 0.85;
@@ -193,7 +193,7 @@ impl View {
     }
 
     /// Collects finished levels. Allocates once, when the last one arrives.
-    fn collect(&mut self, renderer: &mut Renderer, game: &Game) -> Result<(), AngineError> {
+    fn collect(&mut self, renderer: &mut Renderer, game: &Game) -> Result<(), EngineError> {
         if self.models.is_some() {
             return Ok(());
         }
@@ -225,10 +225,10 @@ impl View {
     }
 
     /// The road or the lake with its vehicle.
-    fn fill_away(&mut self, away: &Away, alpha: f32) -> Result<(), AngineError> {
+    fn fill_away(&mut self, away: &Away, alpha: f32) -> Result<(), EngineError> {
         let Some(o) = &self.outdoors else { return Ok(()) };
         let draws = &mut self.draws;
-        let matrix = |p: angine_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
+        let matrix = |p: story_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
         let pose = away.vehicle_pose(alpha);
         let body = matrix(pose);
         let model = match away.ride {
@@ -244,7 +244,7 @@ impl View {
                     *part = matrix(v.model.wheel_pose(pose, i, alpha)) * model.rest[i].inverse();
                 }
                 // The driver's door swings out and back on getting in or out.
-                let t = ((away.since_door as f32 + alpha) / angine_game::drive::DOOR_STEPS as f32).min(1.0);
+                let t = ((away.since_door as f32 + alpha) / story_engine_game::drive::DOOR_STEPS as f32).min(1.0);
                 parts[4] = turned(4, Quat::from_rotation_y(-(std::f32::consts::PI * t).sin() * DOOR_SWING));
                 parts[6] = turned(6, v.steering_wheel_rotation(alpha));
                 parts[7] = turned(7, v.speed_needle_rotation(alpha, 40.0));
@@ -290,7 +290,7 @@ impl View {
     }
 
     /// Two sheared triangles a cell, with corners on the waves: one seamless surface, lit per face.
-    fn surface(heights: &mut [f32], water: &Water, o: &Outdoors, draws: &mut DrawList) -> Result<(), AngineError> {
+    fn surface(heights: &mut [f32], water: &Water, o: &Outdoors, draws: &mut DrawList) -> Result<(), EngineError> {
         let side = 2.0 * BASIN / CELLS as f32;
         let at = |i: usize| i as f32 * side - BASIN;
         for (n, h) in heights.iter_mut().enumerate() {
@@ -317,7 +317,7 @@ impl View {
     }
 
     /// Fills the draw list from the game at `alpha` between its last two steps.
-    fn fill(&mut self, game: &Game, alpha: f32) -> Result<(), AngineError> {
+    fn fill(&mut self, game: &Game, alpha: f32) -> Result<(), EngineError> {
         if let Some(away) = game.away() {
             return self.fill_away(away, alpha);
         }
@@ -344,7 +344,7 @@ impl View {
         game: &mut Game,
         size: (u32, u32),
         alpha: f32,
-    ) -> Result<(), AngineError> {
+    ) -> Result<(), EngineError> {
         self.collect(renderer, game)?;
         if size != self.ui_size {
             game.resize_ui(size.0, size.1)?;
@@ -381,7 +381,7 @@ impl View {
         game: &mut Game,
         size: (u32, u32),
         scopes: &mut Scopes,
-    ) -> Result<Outcome, AngineError> {
+    ) -> Result<Outcome, EngineError> {
         let env = if game.place() == Place::Yard { &self.env } else { &self.open };
         let Some(camera) = &self.camera else { return Ok(Outcome::Skipped) };
         let batches = Batches { alpha: &self.particles.0, additive: &self.particles.1 };

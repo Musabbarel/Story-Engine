@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 
 use super::Damage;
 use super::item::MeleeDef;
-use crate::core::error::AngineError;
+use crate::core::error::EngineError;
 use crate::core::event::EventQueue;
 use crate::physics::{Filter, Layers, ObjectId, Overlap, Pose, Scene, Shape};
 
@@ -37,9 +37,9 @@ impl Melee {
     pub fn save(&self) -> MeleeSave {
         MeleeSave { previous: self.previous, hit: self.hit[..self.count].to_vec(), layers: self.layers }
     }
-    pub fn restore(&mut self, s: &MeleeSave) -> Result<(), AngineError> {
+    pub fn restore(&mut self, s: &MeleeSave) -> Result<(), EngineError> {
         if s.hit.len() > MAX_TARGETS || s.previous.is_some_and(|(a, b)| !a.is_finite() || !b.is_finite()) {
-            return Err(AngineError::new(
+            return Err(EngineError::new(
                 crate::core::error::SAVED_STATE_INVALID,
                 "Melee",
                 "hit, previous",
@@ -54,7 +54,7 @@ impl Melee {
     }
 
     /// Allocates the blade shape; build it while loading.
-    pub fn new(def: MeleeDef) -> Result<Self, AngineError> {
+    pub fn new(def: MeleeDef) -> Result<Self, EngineError> {
         let length = Vec3::from(def.base).distance(Vec3::from(def.tip));
         let shape = Shape::capsule(def.radius, length + 2.0 * def.radius)?;
         Ok(Self { def, shape, length, layers: Layers::ALL, previous: None, hit: [super::NOBODY; 32], count: 0 })

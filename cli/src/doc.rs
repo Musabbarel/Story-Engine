@@ -1,12 +1,12 @@
-//! `angine explain --markdown`: the error catalog as `docs/ai/errors.md`.
+//! `story-engine explain --markdown`: the error catalog as `docs/ai/errors.md`.
 
-use angine_engine::core::error;
+use story_engine::core::error;
 
 pub fn errors_markdown() -> String {
     let mut out = String::from(
-        "<!-- GENERATED, do not edit by hand: cargo run -p angine-cli -- explain --markdown > docs/ai/errors.md -->\n\
+        "<!-- GENERATED, do not edit by hand: cargo run -p story-engine-cli -- explain --markdown > docs/ai/errors.md -->\n\
          # Error codes\n\n\
-         Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.\n\n\
+         Source: `engine/src/core/error.rs`. `story-engine explain <code>` prints one entry.\n\n\
          | code | name | cause | fix |\n|---|---|---|---|\n",
     );
     let cell = |s: &str| s.replace('|', "\\|").replace('<', "&lt;").replace('\n', " ");
@@ -28,7 +28,7 @@ mod tests {
         let file = std::fs::read_to_string(path).unwrap_or_default();
         assert!(
             file == errors_markdown(),
-            "docs/ai/errors.md is out of date: cargo run -p angine-cli -- explain --markdown > docs/ai/errors.md"
+            "docs/ai/errors.md is out of date: cargo run -p story-engine-cli -- explain --markdown > docs/ai/errors.md"
         );
     }
 

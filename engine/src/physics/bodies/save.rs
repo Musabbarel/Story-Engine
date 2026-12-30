@@ -52,8 +52,8 @@ pub struct BodiesSave {
     contacts: Vec<Contact>,
     sleeping: Vec<Contact>,
 }
-fn invalid(field: &str) -> AngineError {
-    AngineError::new(SAVED_STATE_INVALID, "Bodies", field, "valid state from the same level and configuration")
+fn invalid(field: &str) -> EngineError {
+    EngineError::new(SAVED_STATE_INVALID, "Bodies", field, "valid state from the same level and configuration")
 }
 fn pose(p: Pose) -> bool {
     p.position().is_finite() && p.rotation().is_normalized()
@@ -94,7 +94,7 @@ impl Bodies {
     }
 
     /// Replace only after all checks pass. Handles belong to the saved timeline.
-    pub fn restore(&mut self, s: &BodiesSave, world: &StaticWorld) -> Result<(), AngineError> {
+    pub fn restore(&mut self, s: &BodiesSave, world: &StaticWorld) -> Result<(), EngineError> {
         if s.config != self.config
             || !s.gravity.is_finite()
             || !s.config.gravity.is_finite()
@@ -257,7 +257,7 @@ impl Bodies {
         Ok(())
     }
 
-    fn check_joints(&self) -> Result<(), AngineError> {
+    fn check_joints(&self) -> Result<(), EngineError> {
         let mut count = vec![0; self.config.bodies];
         for (_, j) in self.joints.iter() {
             let r = &j.row;
@@ -301,7 +301,7 @@ impl Bodies {
         Ok(())
     }
 
-    fn check_contact(&self, c: &Contact, w: &StaticWorld, triangles: &HashSet<u32>) -> Result<(), AngineError> {
+    fn check_contact(&self, c: &Contact, w: &StaticWorld, triangles: &HashSet<u32>) -> Result<(), EngineError> {
         let part = |slot: u32, key: u32| {
             let h = self.handles.get(slot as usize).copied().flatten()?;
             let b = self.get(h)?;

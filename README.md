@@ -8,7 +8,7 @@ You tell an agent your story. The agent reads the docs in this repository and bu
 
 The engine is our own code, not a mod of another engine. It is written in the Rust language and draws through Vulkan 1.3.
 
-> **Still in development.** Names and functions can change, so a game made today may need edits after an update. The command you type is still `angine`, the working name of the project.
+> **Still in development.** Names and functions can change, so a game made today may need edits after an update. The command you type is `story-engine`.
 
 ## How an agent works with it
 
@@ -17,14 +17,14 @@ flowchart LR
     S[Your story] --> A[AI agent]
     D[AGENTS.md and docs/ai] --> A
     A --> G[Game code and data]
-    G --> C[angine check, run, bench]
+    G --> C[story-engine check, run, bench]
     C -->|error with its fix, picture, measured times| A
     C --> O[Game inside its budget]
 ```
 
 The engine talks to the agent at every step:
 
-- **Errors carry the fix.** Each one has a code, the measured value, the limit and what to do. `angine explain CODE` gives the cause.
+- **Errors carry the fix.** Each one has a code, the measured value, the limit and what to do. `story-engine explain CODE` gives the cause.
 
   ```
   E0704 triangle_budget
@@ -33,7 +33,7 @@ The engine talks to the agent at every step:
   ```
 
 - **The code explains itself.** Modules start with notes on what they do, and the docs quote examples that compile.
-- **The agent can look at its work.** `angine run --headless` draws without a window and writes a PNG and the state as JSON.
+- **The agent can look at its work.** `story-engine run --headless` draws without a window and writes a PNG and the state as JSON.
 - **Every command prints plain text or JSON.** There is no editor to click through.
 
 ## Files for agents
@@ -64,8 +64,8 @@ How the engine keeps a game inside them:
 - Every game system must declare its time budget, how often it runs and its capacity. Without them the code does not compile. The report shows who goes over.
 - Bullets, debris, particles and sounds live in fixed pools that are reserved when the level loads.
 - Static light is baked before the game runs. The scene is drawn at low resolution and scaled up.
-- `angine check` reports models and data that are too heavy before they reach the game.
-- `angine bench` compares a change with a saved baseline and fails when it got slower.
+- `story-engine check` reports models and data that are too heavy before they reach the game.
+- `story-engine bench` compares a change with a saved baseline and fails when it got slower.
 
 Measured on the target machine: a night street with 100,000 triangles, 500 draw calls and every effect on takes 1.44 ms of GPU time on average and 4.31 ms for the slowest 1%, at 1280x720. Details and conditions are in [costs.md](docs/ai/costs.md). The steady 60 FPS goal is still to be confirmed on an idle machine.
 
@@ -85,7 +85,7 @@ Measured on the target machine: a night street with 100,000 triangles, 500 draw 
 
 ```sh
 cargo build --release
-target/release/angine help
+target/release/story-engine help
 ```
 
 Development happens on Linux. A tested Windows package is planned.

@@ -1,26 +1,32 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 09:45. **KULLANICI 09:28'DE DÖNDÜ**, gece özeti verildi, kalan işler ve "kim ne yapıyor" anlatıldı. **Depo 10:10'da kullanıcı isteğiyle HERKESE AÇILDI ve adı `Musabbarel/Story-Engine` oldu** (geçmiş tarandı, temiz); artık her push herkese görünür, plan dosyalarına kişisel bilgi yazma. Kullanıcı KARARI (10:18): tek zip dağıtımı, `yapılacaklar.md` F10b. Cevap bekleyen: LICENSE'a örnek içerik istisnası ve assetler için CC0 (metin kullanıcıya önerildi). Kullanıcı LİSANS METNİNİ KENDİSİ YAZIYOR (10:00); üçüncü taraf kütüphane listesi verildi: MPL-2.0 olan yalnızca Symphonia (OGG çözücü), kalanı izin verici; DejaVu Sans yazı tipi gömülü; kopyalanmış kod ve dış model yok. İki soru cevap bekliyor: oyun denemesi (patlama ışığı, el freni), gece modu sürsün mü. `target/` temizliği onaylandı ve yapıldı (104 GB açıldı, 179 GB boş). Oyun 09:36'da açıldı ama overseer `/clear` yapınca kapandı (süreçler oturumun systemd scope'unda ölür, `setsid` yetmez); `systemd-run --user --unit=angine-oyun` ile yeniden açıldı, kayıt `target/oynanis/kullanici-1230-*.rec`. Gece modunu o kapatana kadar sürdür; cevabını bekle. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 11:15. **MOLA: kullanıcı dönene kadar İŞ YOK** (kullanıcının sözü, 30 Aralık). Ajan başlatma, görev kurma, kod yazma. Uyandırma görevi silindi. Kullanıcı dönünce "Dönünce" bölümünden devam et.
 
-- Aktif modlar: gece modu + geniş mod. **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
+- Ad değişti: komut, crate'ler ve belgeler artık `story-engine` / Story Engine. Yerel klasör `ai-angine` ve T3 projesi aynı kaldı. Kayıt ve oyun kaydı (rec) biçiminin adı da değişti: kullanıcının üç kaydı yeni klasöre kopyalandı ve açıldığı denendi (`~/.local/share/story-engine-test-world`), eskiler yerinde. Eski `.rec` dosyaları yeni oyunda açılmaz; eski derleme `target/oynanis/yeni/test-dunyasi` açar.
+- Depo herkese açık: `Musabbarel/Story-Engine`. Her push görünür, kişisel bilgi yazma. README'ye oyun resmi koyma; amaç optimizasyon ve ajan kullanımı. İkon: kamp ateşi (`assets/icon.svg`, geçici). Lisans kullanıcının kendi metni + CC0 cümlesi (`licenses/CC0-1.0.txt`).
+- Depoda en sonda yalnızca motor + ajan .md dosyaları kalacak; asset ve zip web sitesinde (`yapılacaklar.md` F10b, taşıma yapılmadı).
+- `/clear` sonrası önce bu dosyanın tamamını oku.
+
+- Aktif modlar: gece modu + geniş mod (mola bitene kadar yeni iş yok). **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 3 çalışır (kullanıcı kararı).
 
-## İlk yapılacaklar (/clear sonrası)
+## Dönünce
 
-Overseer 09:28'de kendini üçüncü kez temizledi (context 273k, token tasarrufu; compact sayısı 0). Gece modu sürüyor.
-
-1. `kota.py` ve `context.py` çalıştır. 400k sınırı Claude'da kanıtlandı: Opus-2 05:09'da 346k'den 84k'ye indi, sayaç `~/.agents/context-guard/` içinde. Gemini kancası 06:12'de Carbon-2 koşusunda çalışırken görüldü ve context boyunu doğru okudu (94k); durdurma anı (380k) henüz yaşanmadı.
-2. **Sabah (kullanıcı dönünce) sun:** düzeltilmiş oyunu pencerede aç, kısa gece özeti ver, gece modunu sor. Pencerede birlikte denenecek: tekerlek, 30 FPS, çömelme, gamepad, ses, el bombası ve variller (parlama şiddeti fazla olabilir), araba ve tekne (F1 Avlu, F2 Yol, F3 Göl; el freni fiziğe göre doğru ama zayıf: 25'ten 10 m/s'ye 5 s, güçlendirelim mi?). Eski oyun kayıtları açılmaz. Söylenecek ayrıca: Gemini haftalık kotası 4 Ocak'a kadar dolu; `/tmp` RAM olduğu için derlemeler makineyi takasa sokmuştu (07:00-08:05), düzeldi. Kalıcı kopyadan derle: `git archive HEAD` ile `target/oynanis/src` (yeni boş klasör), `cargo build --release -p angine-game`; `--record` ile başlat (`/tmp` içindeki kopya yolu ikiliye gömülür, yeniden başlatmada kaybolur). Kullanıcının istekleri: `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). FPS cevabı: kaydında oyundan gelen takılma bulunmadı, düşüş ajanların derlemesindendi; boş makinede oynayıp doğrulasın.
-3. (09:28) Doğrulama veya commit bekleyen overseer işi YOK. G3 + G4 (795975b), F7 motor (1d15ac1), F7 oyun (44f9226) commit. F8b düzeltmesi c77779e. F2b hız 7ecb86e. Araç kusurları 588922a (603 test). (10:06) G5 aşama 1 teslim edildi, `target/temiz_kopya.q3AH` içinde doğrulanıyor (arka plan `dogrula.sh`); geçerse `temizden.py` + `yedek_sec.sh` ile commit, sonra Astra-2'nin eşya modelleri. Çalışanlar: Sonnet-2 (G7: asılı cam, namlu ateşi, malzeme tozu/sesi), Astra-1 (F10 modelleri, 10:12'de sürdürüldü), README + LICENSE commit edildi (10:20). Opus-1 `angine preview` işini TESLİM ETTİ (10:09), doğrulama bekliyor, G5 commitinden SONRA: `cli/src/{preview,main,check}.rs`, `cli/tests/preview.rs`, `pack/src/lib.rs`, `engine/src/anim/mod.rs`, `engine/src/core/error.rs`, `docs/ai/{animation,assets,errors}.md`, AGENTS.md satırı. Bulduğu model kusurları (Astra'ya): `person` `death` ayak 0,2 m batıyor, `sword_swing` sağ bilek yassı, tekne kıç aynası V gövdeden taşıyor, araba ön kapı rengi farklı. Astra-1 (F10 modelleri) OpenAI kotasında durdu, 10:08'de açılır: sonra temiz bağlamla sürdür (tablodaki not). Teslimde: `bash .tools/overseer/kopyala.sh <yollar>`, `bash .tools/overseer/dogrula.sh '<ek komutlar>'` (arka planda, `t3_background_wait`), sonra `python3 .tools/overseer/temizden.py <yollar>` + `yedek_sec.sh`. Sırada: namlu ateşi yanlış yerde (`game/src/systems.rs:144` sabit konum kullanıyor; tabancanın `muzzle` soketi kullanılmalı; Sonnet), G5 aşama 2 `angine new game` (Sonnet), F8 malzeme başına toz ve ses, patlama parlaması kullanıcıyla ayar.
-4. Gemini 4 Ocak'a kadar yok. Claude penceresi 07:33'te sıfırlandı, 12:33'e kadar sürer.
-5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
+1. Kullanıcının cevaplamadığı sorular: patlama ışığı fazla mı; el freni zayıf mı (25'ten 10 m/s'ye 5 s); gece modu sürsün mü.
+2. Yarım işler (iki ajan da mola için durduruldu, temiz bağlam + devir notu ile sürdür):
+   - Sonnet-2, G7: asılı cam, `muzzle` soketinden namlu ateşi, malzeme başına toz ve ses. Canlı klasörde commit edilmemiş: `engine/src/fracture/{mod,tests}.rs`, `pack/src/fracture/mod.rs`, `game/data/tables/materials.ron`, `game/data/effects/dust_concrete.ron`, `game/src/{content,sound,systems}.rs`, `game/tests/world.rs`. Eski adlarla yedek: `target/ajan/yarim/`. Cam hatasının nedeni: destek kuralı yalnızca bağlantıya bakıyor, büyük plaka tek ince kırığın üstünde duruyor (kayıt karesi 4600-5600).
+   - Opus-2, motor onarımları A1, A2, A3, A5, A6, A8, A12, A17, A18, A20, D: `target/ajan/` içindeki kendi kopyasında, ESKİ ADLARLA. Önce `python3 .tools/overseer/ad_degistir.py KOPYA` çalıştır. Liste: `target/ajan/api-inceleme.md`.
+3. Sonra sırayla: B1-B8, `fps::View`, `fps::Stage` + A7/A10/A13-A16, `fps::Game<R: Rules>` ve `game/`'in ona taşınması, `story-engine new game` (inceleme bölüm F). Astra: model kusurları (`person` `death` ayak batıyor, `sword_swing` sağ bilek yassı, tekne kıç aynası, araba ön kapı rengi). F10b zip ve depoyu ayırma.
+4. Boş makinede ölç (ajan ve oyun penceresi kapalıyken): `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
+5. Oyunu pencerede açmak: `systemd-run --user --unit=angine-oyun` (oturumla ölmez). Kullanıcı "durdur" düğmesine basınca bütün alt ajanlar ve arka plan komutları kesilir.
+6. `claudes-corner/` overseer'ın kendi köşesi: git dışında (`.git/info/exclude`), ASLA yükleme, ajanlara verme.
 
 ## Kota planı (gece)
 
 - `python3 .tools/overseer/kota.py`: Claude 5 saatlik pencere tahmini. Pencere yaklaşık 127 birimde dolar. Hız en çok 25 birim/saat olmalı; 09:28'de 15 birim/saat, 25,6 birim kullanılmış.
 - Kural: aynı anda en fazla 2 Claude ajanı (Opus + Sonnet). Üçüncü yer Astra içindir. Her teslimde ve yeni görevden önce `kota.py`: pencere kullanımı 100'ü geçtiyse sıfırlanmaya kadar yeni Claude işi başlatma.
-- Kota keserse: T3 zamanlayıcısı overseer'ı uyandırır (02:37 tek sefer, sonra 50 dakikada bir: `scheduled-task:863fcf12-3b93-4277-aa85-c35c908ce26c`). Gece modu kapanınca bu görevi sil.
+- Zamanlayıcı görevi silindi (30 Aralık, mola). Gece modu yeniden iş başlatırsa yenisini kur.
 - Overseer kısa çalışır: bildirim gelmeden yoklama yok, çıktı kısa, raporlar kısa istenir.
 
 ## Ajan havuzu
@@ -29,11 +35,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (09:11, temiz bağlamla): `angine preview` komutu, `cli/src/preview.rs` |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. 11 araç kusuru düzeltmesi commit edildi |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (10:06, temiz bağlamla): G7 asılı cam, namlu ateşi, malzeme başına toz ve ses. Sonraki işi: G5 aşama 2 `angine new game` |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri teslim (09:24), resim iyi (`target/shots/items.png`). Dosyalar `target/ajan/items.wYzuyU/` içinde: `pack/examples/test_assets.rs`, `game/assets/{test_world.glb,hands.glb,README.md}`. G5 aşama 1 commitinden SONRA canlıya kopyala, temiz kopyada doğrula, commit |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | KOTADA DURDU (09:40), 10:08'den sonra `freshContext: true` ile sürdür. İş: F10 örnek oyunun modelleri; ilk görev metni bu thread'in 09:26 mesajında (`t3_thread_read`), tam metni yeniden gönder. Yarım iş `target/ajan/tmp.gkYOr8Qahh/` içinde: `pack/examples/story_assets.rs`, `sample/assets/` beş GLB (check 0 hata/uyarı, kontrol noktası 2.652 üçgen), geçici çekim örneği. İki çekim turu yapıldı; kar yamaları, anahtar, taş, pasaport tutuşu düzeltildi. Kalan: el animasyonlarını hareket ortasında kontrol, iki üretim aynı mı, clippy, fmt, `target/shots/story.png`, `sample/assets/README.md`, canlıya kopya, logbook |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta (303k, temiz bağlamla iş ver). `preview` commit edildi |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | DURDURULDU (mola). Motor onarımları yarım |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | DURDURULDU (mola). G7 yarım |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri commit edildi |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. Örnek oyun modelleri commit edildi. Sıradaki işi: model kusurları |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU: Gemini HAFTALIK kotası doldu, 4 Ocak 23:00 civarı açılır. İşi Opus-1 aldı |
@@ -52,14 +58,14 @@ Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 - Kritik kodu yazan ajan kendi işini tek başına onaylamaz; başka model de dener.
 - Unity, Unreal, Godot kıyaslaması en sonda (F12, F11'den sonra). O zamana kadar "onlardan hızlı" deme.
 - Görülebilen testler kullanıcının ekranında pencerede yapılır, ama yalnızca sonucu değiştirmeyecekse. Süre ölçümü ve sayı testi ekransız kalır; ölçüm sürerken pencere açılmaz.
-- Genel ad "Story Engine" (30 Aralık); komut ve crate adları hâlâ `angine`, F10'da toplu değişir. Logo motor bitince. Depo herkese açık.
+- Ad "Story Engine", komut ve crate `story-engine` (30 Aralık). Depo herkese açık.
 - Lisans kuralı: oyun satılabilir ve kapalı kalabilir; yapımcı adı + açılışta motor adı şart; motor değişikliği aynı lisansla açılır.
 - Skill bu projede yazılmaz; `yapılacakskill.md` devir dosyası her fazda güncellenir (bölüm 8 ders tablosu).
 - Ağır içeriği önce skill, sonra `pack` denetimi önler. Üçgen bütçesi 100.000 (ölçümle).
 
 ## Teslim döngüsü
 
-Yardımcılar `.tools/overseer/` içinde (git dışı; `kopyala.sh <yollar>` 1. adımı yapar, yolları `son_dosyalar`'a yazar):
+Yardımcılar `.tools/overseer/` içinde (git dışı; `kopyala.sh <yollar>` 1. adımı yapar, `dogrula_ayri.sh` oturumdan bağımsız doğrular (birim `angine-dogrula`), `index_sec.sh` yalnızca index'i commit eder, yolları `son_dosyalar`'a yazar):
 
 1. Yeni boş klasör aç (`mktemp -d`), `git archive HEAD | tar -x -C $T`, yalnızca teslim edilen dosyaları kopyala. Yolu `.tools/overseer/son_temiz` dosyasına yaz.
 2. `export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=$PWD/target/temiz`. Temiz kopya ASLA canlı klasörle aynı target'ı kullanmaz (sürücü çökmesi yaptı).
@@ -75,7 +81,7 @@ Yardımcılar `.tools/overseer/` içinde (git dışı; `kopyala.sh <yollar>` 1. 
 
 ## Biten ve GitHub'da olan (son commit için `git log`)
 
-F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sample|stress|night`); F3a (glTF, BC, paket); F4a (ışık pişirici); F5a (BVH, sorgu, karakter); F5b (katı cisim, menteşe, uyku); F6a hikaye; F6b animasyon CPU; F6c arayüz CPU; F6d silah ve hasar; F8a Voronoi kesici; F9 ses; F9b kayıt + ayarlar.
+F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `story-engine run --scene sample|stress|night`); F3a (glTF, BC, paket); F4a (ışık pişirici); F5a (BVH, sorgu, karakter); F5b (katı cisim, menteşe, uyku); F6a hikaye; F6b animasyon CPU; F6c arayüz CPU; F6d silah ve hasar; F8a Voronoi kesici; F9 ses; F9b kayıt + ayarlar.
 
 ## Commit edilmeyen teslim
 
@@ -101,5 +107,5 @@ F0; F1; F2a + F2c (render, ışık, malzeme, sis, gölge, `angine run --scene sa
 1. **Test dünyası, ilk oynanabilir sürüm:** F5b + F2d bitince. `game/` içinde ana döngü (girdi, 60 Hz adım, fizik, hikaye, ses, çizim, arayüz) + düz alan: yürüme, basamak, rampa, kutular, kapı, atış hedefi, FPS paneli, tuş listesi, sıfırlama. Bitince kullanıcının ekranında aç.
 2. Neon-1 bağımsız test: F6 grubu bitti. Sıradaki: fizik (F5b), NPC, ışık pişirici, kırılma.
 3. F7 Carbon-1'de sürüyor. F8b kalan: malzeme başına toz ve ses, paketten bağlama (F2d sonrası), bağımsız test.
-4. F3b: `angine pack/check/new`, yükleyici thread, serpiştirme, displacement.
+4. F3b: `story-engine pack/check/new`, yükleyici thread, serpiştirme, displacement.
 5. F10 örnek oyun, API sürüm 1, `techniques.md`, bench kapısı, Linux + Windows paketi. F11 devir.

@@ -8,7 +8,6 @@ use crate::{
     package::{NONE, ZoneRec},
     source::Model,
 };
-use angine_engine::core::error;
 pub use format::*;
 use glam::{Mat4, Vec2, Vec3};
 use std::{
@@ -16,6 +15,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
 };
+use story_engine::core::error;
 use trace::{Face, World};
 
 #[derive(Debug, Clone, Copy)]

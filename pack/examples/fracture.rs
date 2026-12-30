@@ -1,18 +1,18 @@
 //! Export exploded fracture meshes. Run from the workspace root.
 #[path = "../tests/common/mod.rs"]
 mod common;
-use angine_engine::{
+use common::{Glb, box_mesh};
+use glam::{Mat4, Vec3};
+use serde_json::json;
+use std::{fs, path::Path};
+use story_engine::{
     core::measure::Scopes,
     render::{
         Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
         TextureData,
     },
 };
-use angine_pack::{Package, build};
-use common::{Glb, box_mesh};
-use glam::{Mat4, Vec3};
-use serde_json::json;
-use std::{fs, path::Path};
+use story_engine_pack::{Package, build};
 
 // Decorative albedo only for the example. Both exports use the same projections.
 fn pattern(kind: u32) -> Option<Vec<u8>> {
@@ -65,7 +65,7 @@ fn exploded(pkg: &Package) -> Glb {
         let mut prims = Vec::new();
         for m in &pkg.meshes[p.first_mesh as usize..][..p.mesh_count as usize] {
             let v = pkg.mesh_vertices(m);
-            let uv: Vec<_> = v.iter().map(|v| v.uv.map(angine_pack::geom::half)).collect();
+            let uv: Vec<_> = v.iter().map(|v| v.uv.map(story_engine_pack::geom::half)).collect();
             let pos: Vec<_> = v
                 .iter()
                 .map(|v| {

@@ -2,13 +2,13 @@ mod common;
 
 use std::path::PathBuf;
 
-use angine_pack::package::{MAGIC, NONE, SECTIONS, crc32};
-use angine_pack::{Package, Report, build, check, pack, tex};
 use common::{Glb, Rng, pattern};
 use serde_json::{Value, json};
+use story_engine_pack::package::{MAGIC, NONE, SECTIONS, crc32};
+use story_engine_pack::{Package, Report, build, check, pack, tex};
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("angine-pack-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story-engine-pack-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -296,7 +296,7 @@ fn every_refusal() {
         "ölçülen: 882 triangles",
         "sınır: 800",
         "düzelt:",
-        "bilgi: angine explain E0704",
+        "bilgi: story-engine explain E0704",
     ] {
         assert!(text.contains(part), "{part}\n{text}");
     }

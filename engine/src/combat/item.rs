@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::core::error::{self, AngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo};
 
 /// Fixed 60 Hz steps for a time in seconds, at least one.
 pub(super) fn steps(seconds: f32) -> u32 {
@@ -292,7 +292,7 @@ fn distance(a: &str, b: &str) -> usize {
 /// Collects the problems of one file.
 pub(super) struct Check<'a> {
     pub file: &'a str,
-    pub errors: Vec<AngineError>,
+    pub errors: Vec<EngineError>,
     /// For a name that is not registered.
     pub unknown: &'static ErrorInfo,
     /// For a number out of range.
@@ -307,7 +307,7 @@ impl Check<'_> {
         measured: impl Into<String>,
         limit: impl Into<String>,
     ) {
-        self.errors.push(AngineError::new(info, format!("{} {field}", self.file), measured, limit));
+        self.errors.push(EngineError::new(info, format!("{} {field}", self.file), measured, limit));
     }
 
     pub fn name<'n>(&mut self, field: &str, value: &str, known: impl Iterator<Item = &'n str> + Clone) -> u16 {
@@ -442,10 +442,10 @@ fn convert(name: &str, raw: File, names: &Names, c: &mut Check) -> Item {
 }
 
 /// `(name, path, text)` of every `*.ron` in `dir`, sorted, and what could not be read.
-pub(super) fn read_folder(dir: &Path, info: &'static ErrorInfo) -> (Vec<(String, String, String)>, Vec<AngineError>) {
+pub(super) fn read_folder(dir: &Path, info: &'static ErrorInfo) -> (Vec<(String, String, String)>, Vec<EngineError>) {
     let unreadable = |path: &Path, e: std::io::Error| {
         let limit = "a readable folder of .ron files";
-        AngineError::new(info, path.display().to_string(), e.to_string(), limit)
+        EngineError::new(info, path.display().to_string(), e.to_string(), limit)
     };
     let (mut files, mut errors) = (Vec::new(), Vec::new());
     let entries = match std::fs::read_dir(dir) {
@@ -481,7 +481,7 @@ pub struct ItemSet(Vec<Item>);
 
 impl ItemSet {
     /// From `(item name, file label, text)`. Returns every problem of every file.
-    pub fn parse(files: &[(&str, &str, &str)], names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(files: &[(&str, &str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
         let mut items = Vec::new();
         let mut errors = Vec::new();
         for &(name, label, text) in files {
@@ -492,7 +492,7 @@ impl ItemSet {
                     items.push(convert(name, raw, names, &mut check));
                     errors.append(&mut check.errors);
                 }
-                Err(e) => errors.push(AngineError::new(error::ITEM_PARSE, label, e.to_string(), "item RON")),
+                Err(e) => errors.push(EngineError::new(error::ITEM_PARSE, label, e.to_string(), "item RON")),
             }
         }
         items.sort_by(|a, b| a.name.cmp(&b.name));
@@ -500,7 +500,7 @@ impl ItemSet {
     }
 
     /// Every `*.ron` in `dir`.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
         let (files, mut errors) = read_folder(dir.as_ref(), error::ITEM_FILE_UNREADABLE);
         let borrowed: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str())).collect();
         match Self::parse(&borrowed, names) {

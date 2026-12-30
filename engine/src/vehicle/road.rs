@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::data::{RoadDef, RoadTileDef, closest};
 use super::water::Water;
 use super::{SAVE_MAX, bad_save, is_made_of};
-use crate::core::error::{AngineError, VEHICLE_LIMIT, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE};
+use crate::core::error::{EngineError, VEHICLE_LIMIT, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::physics::{Bodies, Body, BodyDesc, Character, Motion, Pose, Shape};
 
@@ -65,7 +65,7 @@ pub struct Road {
 impl Road {
     /// Builds the first tiles around `origin`, which is on the road surface. The order of the tiles comes
     /// from `seed`.
-    pub fn new(def: &RoadDef, seed: u64, origin: Vec3, bodies: &mut Bodies) -> Result<Self, AngineError> {
+    pub fn new(def: &RoadDef, seed: u64, origin: Vec3, bodies: &mut Bodies) -> Result<Self, EngineError> {
         if let Some(error) = def.check().into_iter().next() {
             return Err(error);
         }
@@ -88,7 +88,7 @@ impl Road {
                     bodies.despawn(body);
                 }
                 let limit = "2 free bodies per active tile in BodiesConfig::bodies";
-                return Err(AngineError::new(VEHICLE_LIMIT, "Road", "no free body", limit));
+                return Err(EngineError::new(VEHICLE_LIMIT, "Road", "no free body", limit));
             }
             start.z -= length(kind);
         }
@@ -109,14 +109,14 @@ impl Road {
     }
 
     /// Makes `name` the next tile that appears, after those already waiting.
-    pub fn queue_story_tile(&mut self, name: &str) -> Result<(), AngineError> {
+    pub fn queue_story_tile(&mut self, name: &str) -> Result<(), EngineError> {
         let names = || self.def.tiles.iter().map(|t| t.name.as_str());
         let Some(kind) = names().position(|n| n == name) else {
-            return Err(AngineError::new(VEHICLE_UNKNOWN_NAME, "road tile", name, closest(name, names())));
+            return Err(EngineError::new(VEHICLE_UNKNOWN_NAME, "road tile", name, closest(name, names())));
         };
         if self.now.queue.len() == MAX_STORY_QUEUE {
             let limit = format!("{MAX_STORY_QUEUE} waiting tiles");
-            return Err(AngineError::new(VEHICLE_LIMIT, "road tile", name, limit));
+            return Err(EngineError::new(VEHICLE_LIMIT, "road tile", name, limit));
         }
         self.now.queue.push_back(kind as u16);
         Ok(())
@@ -196,7 +196,7 @@ impl Road {
     }
 
     /// Takes over a save, after `Bodies::restore` of the same moment.
-    pub fn adopt(&mut self, saved: &RoadSave, bodies: &Bodies) -> Result<(), AngineError> {
+    pub fn adopt(&mut self, saved: &RoadSave, bodies: &Bodies) -> Result<(), EngineError> {
         let known = |kind: u16| usize::from(kind) < self.def.tiles.len();
         // Rounding of coordinates, which grows with the distance from the origin.
         let near = |a: Vec3, b: Vec3| a.distance(b) <= 0.1 + 1e-6 * a.length();
@@ -246,7 +246,7 @@ impl Road {
 ///
 /// No shape ends in an upright face: each reaches `TAPER` metres into the next tile, slanting away from the
 /// road. That leads a car past a barrier or kerb that stands closer than the last.
-fn parts(t: &RoadTileDef) -> Result<[Option<TilePart>; 2], AngineError> {
+fn parts(t: &RoadTileDef) -> Result<[Option<TilePart>; 2], EngineError> {
     let edge = 0.5 * t.width + t.curb_width;
     let half = 0.5 * t.length;
     let near = |i: usize| if i & 1 == 0 { -half } else { half };
@@ -269,7 +269,7 @@ fn parts(t: &RoadTileDef) -> Result<[Option<TilePart>; 2], AngineError> {
         let middle = Pose::at(Vec3::ZERO);
         let first = BodyDesc::fixed(shapes[0].clone(), middle);
         let desc = shapes[1..].iter().try_fold(first, |desc, s| desc.with(s.clone(), middle))?;
-        Ok::<_, AngineError>(TilePart { desc, shapes })
+        Ok::<_, EngineError>(TilePart { desc, shapes })
     };
     let mut ground = vec![flat([-edge, edge], 0.0, THICK)?];
     if t.curb_height > 0.0 {
@@ -301,9 +301,9 @@ pub struct OriginShifter {
 
 impl OriginShifter {
     /// `threshold` in metres along X or Z.
-    pub fn new(threshold: f32) -> Result<Self, AngineError> {
+    pub fn new(threshold: f32) -> Result<Self, EngineError> {
         if !(threshold.is_finite() && threshold >= 10.0) {
-            return Err(AngineError::new(VEHICLE_VALUE, "OriginShifter", threshold.to_string(), "at least 10 m"));
+            return Err(EngineError::new(VEHICLE_VALUE, "OriginShifter", threshold.to_string(), "at least 10 m"));
         }
         Ok(Self { threshold, now: OriginSave::default() })
     }
@@ -353,7 +353,7 @@ impl OriginShifter {
         self.now
     }
 
-    pub fn restore(&mut self, saved: &OriginSave) -> Result<(), AngineError> {
+    pub fn restore(&mut self, saved: &OriginSave) -> Result<(), EngineError> {
         let o = saved.offset;
         // Shifts add whole metres along X and Z. NaN fails the first comparison.
         if o != o.round() || o.y != 0.0 || o.abs().max_element() > SAVE_MAX as f64 || saved.shifts > SAVE_MAX {

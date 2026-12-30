@@ -1,21 +1,21 @@
-//! `angine preview`: one contact sheet of a model or of an animation, and its numbers as JSON.
+//! `story-engine preview`: one contact sheet of a model or of an animation, and its numbers as JSON.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use angine_engine::anim::{Character, Clip, Palette, Player, Socket, Tracks};
-use angine_engine::core::error::{self, AngineError};
-use angine_engine::core::measure::Scopes;
-use angine_engine::package::{NONE, PackageSkin};
-use angine_engine::render::{
+use glam::{Mat4, Vec2, Vec3};
+use serde_json::{Value, json};
+use story_engine::anim::{Character, Clip, Palette, Player, Socket, Tracks};
+use story_engine::core::error::{self, EngineError};
+use story_engine::core::measure::Scopes;
+use story_engine::package::{NONE, PackageSkin};
+use story_engine::render::{
     Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Shadow, Sun, Texture,
     TextureArrayDesc, TextureData, Vertex, validation_messages,
 };
-use angine_engine::ui::{Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
-use angine_pack::Package;
-use glam::{Mat4, Vec2, Vec3};
-use serde_json::{Value, json};
+use story_engine::ui::{Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
+use story_engine_pack::Package;
 
 use super::check::{distance, fail, unknown_flag};
 use super::{Command, arg_err, parse_num, parse_size, value};
@@ -52,7 +52,7 @@ pub struct Options {
     size: (u32, u32),
 }
 
-pub(super) fn parse(it: &mut std::slice::Iter<'_, String>) -> Result<Command, AngineError> {
+pub(super) fn parse(it: &mut std::slice::Iter<'_, String>) -> Result<Command, EngineError> {
     let (mut input, mut out, mut clip, mut node) = (None, None, None, None);
     let (mut frames, mut size) = (None, SHEET);
     while let Some(a) = it.next() {
@@ -87,7 +87,7 @@ pub(super) fn parse(it: &mut std::slice::Iter<'_, String>) -> Result<Command, An
     Ok(Command::Preview(Options { input, out, clip, node, frames, size }))
 }
 
-fn unknown_name<'a>(what: &str, name: &str, why: &str, names: impl Iterator<Item = &'a str>) -> AngineError {
+fn unknown_name<'a>(what: &str, name: &str, why: &str, names: impl Iterator<Item = &'a str>) -> EngineError {
     let names: BTreeSet<&str> = names.collect();
     let limit = match names.iter().min_by_key(|n| distance(name, n)) {
         Some(near) if names.len() > 20 => format!("closest: `{near}` ({} names)", names.len()),
@@ -146,7 +146,7 @@ fn bounds(points: &[Vec3]) -> (Vec3, Vec3) {
 }
 
 /// Plays one clip once. The names in the RON are fixed, so odd clip names cannot break it.
-fn player(clip: &Clip) -> Result<Player, AngineError> {
+fn player(clip: &Clip) -> Result<Player, EngineError> {
     let character = Character::parse("preview", r#"(actions: [(name: "a", clip: "a")])"#, &[("a", clip)], &[]);
     let character = character.map_err(|mut e| e.remove(0))?;
     Ok(Player::new(0, character.action("a").expect("the only action")))
@@ -318,7 +318,7 @@ fn square_size(extent: f32) -> f32 {
 }
 
 /// A floor of light and dark squares, `half` metres to each side.
-fn floor(r: &mut Renderer, half: f32, square: f32) -> Result<DrawItem, AngineError> {
+fn floor(r: &mut Renderer, half: f32, square: f32) -> Result<DrawItem, EngineError> {
     let side = 64u32;
     let light = |i: u32| if ((i % side) / (side / 2) + i / side / (side / 2)).is_multiple_of(2) { 120 } else { 88 };
     let pixels: Vec<u8> = (0..side * side).flat_map(|i| [light(i), light(i), light(i), 255]).collect();
@@ -340,9 +340,9 @@ fn floor(r: &mut Renderer, half: f32, square: f32) -> Result<DrawItem, AngineErr
     Ok(DrawItem::new(mesh, material, Mat4::IDENTITY))
 }
 
-pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), AngineError> {
+pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
     let start = Instant::now();
-    let (package, report) = angine_pack::build_separate(&o.input);
+    let (package, report) = story_engine_pack::build_separate(&o.input);
     let Some(package) = package else { return fail(report.errors) };
     let skins = (0..package.skin_count()).map(|i| package.skin(i)).collect::<Result<Vec<_>, _>>()?;
     let node_name = |n: u32| package.name(package.nodes[n as usize].name);
@@ -627,7 +627,7 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), AngineE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use angine_engine::anim::{Bone, Skeleton, Transform};
+    use story_engine::anim::{Bone, Skeleton, Transform};
 
     /// `hips` with `foot_l` and `foot_r` below it.
     fn legs() -> PackageSkin {

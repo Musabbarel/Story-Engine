@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Rng;
 use super::item::{ActionDef, Clip, ClipName, Item, Marker, Markers};
-use crate::core::error::{AngineError, SAVED_STATE_INVALID};
+use crate::core::error::{EngineError, SAVED_STATE_INVALID};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeaponState {
@@ -143,7 +143,7 @@ impl Weapon {
 
     /// Takes over a saved state of the same `item`. A save is untrusted: every field is checked
     /// first and a bad one changes nothing (E1302).
-    pub fn restore(&mut self, item: &Item, save: &WeaponSave) -> Result<(), AngineError> {
+    pub fn restore(&mut self, item: &Item, save: &WeaponSave) -> Result<(), EngineError> {
         let full = Weapon::new(item, 0).ammo;
         let bad: Vec<&str> = [
             (save.time <= MAX_TIME, "time"),
@@ -156,7 +156,7 @@ impl Weapon {
         .map(|c| c.1)
         .collect();
         if !bad.is_empty() {
-            return Err(AngineError::new(SAVED_STATE_INVALID, "Weapon", bad.join(", "), "a save of this item"));
+            return Err(EngineError::new(SAVED_STATE_INVALID, "Weapon", bad.join(", "), "a save of this item"));
         }
         *self = Weapon {
             state: save.state,

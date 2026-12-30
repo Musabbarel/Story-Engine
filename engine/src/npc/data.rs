@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::{MAX_NPCS, MAX_POINTS, MAX_STOPS};
-use crate::core::error::{self, AngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo};
 
 /// One animation character the game has loaded: its name and `(action, seconds)` for each action.
 /// Fill the list from `anim::Character::actions()`.
@@ -243,12 +243,12 @@ pub(super) fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> S
 
 struct Check<'a> {
     file: &'a str,
-    errors: &'a mut Vec<AngineError>,
+    errors: &'a mut Vec<EngineError>,
 }
 
 impl Check<'_> {
     fn push(&mut self, info: &'static ErrorInfo, field: &str, measured: impl Into<String>, limit: impl Into<String>) {
-        self.errors.push(AngineError::new(info, format!("{} {field}", self.file), measured, limit));
+        self.errors.push(EngineError::new(info, format!("{} {field}", self.file), measured, limit));
     }
     /// Index of `name` in `known`, or 0 and an error.
     fn name<'n>(&mut self, field: &str, name: &str, known: impl Iterator<Item = &'n str> + Clone) -> usize {
@@ -278,7 +278,7 @@ impl Check<'_> {
 
 impl NpcSet {
     /// Reads `points.ron` and every other `*.ron` of the folder, in name order.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
         Self::load_dir_with(dir, names, &[])
     }
 
@@ -287,10 +287,10 @@ impl NpcSet {
         dir: impl AsRef<Path>,
         names: &Names,
         spawns: &[(&str, Vec3)],
-    ) -> Result<Self, Vec<AngineError>> {
+    ) -> Result<Self, Vec<EngineError>> {
         let dir = dir.as_ref();
         let fail = |path: &Path, e: std::io::Error| {
-            vec![AngineError::new(error::NPC_FILE, path.display().to_string(), e.to_string(), "readable file")]
+            vec![EngineError::new(error::NPC_FILE, path.display().to_string(), e.to_string(), "readable file")]
         };
         let mut files = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e))? {
@@ -311,7 +311,7 @@ impl NpcSet {
     }
 
     /// `files` are `(npc name, text)`.
-    pub fn parse(points: &str, files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<AngineError>> {
+    pub fn parse(points: &str, files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
         Self::parse_with(points, files, names, &[])
     }
 
@@ -321,7 +321,7 @@ impl NpcSet {
         files: &[(&str, &str)],
         names: &Names,
         spawns: &[(&str, Vec3)],
-    ) -> Result<Self, Vec<AngineError>> {
+    ) -> Result<Self, Vec<EngineError>> {
         let mut errors = Vec::new();
         let mut set = Self { points: Vec::new(), links: Vec::new(), defs: Vec::new() };
         let mut c = Check { file: "points.ron", errors: &mut errors };

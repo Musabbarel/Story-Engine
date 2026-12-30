@@ -1,8 +1,8 @@
 //! Lighting and material options, checked on headless pictures. Needs a Vulkan 1.3 GPU.
 
-use angine_engine::core::measure::Scopes;
-use angine_engine::render::*;
 use glam::{Mat4, UVec3, Vec2, Vec3};
+use story_engine::core::measure::Scopes;
+use story_engine::render::*;
 
 /// Small and without dither, 1:1 output, so that picture and light are easy to compare.
 const SIZE: (u32, u32) = (128, 128);
@@ -431,7 +431,7 @@ fn material_options_do_what_they_say() {
 
 #[test]
 fn custom_shader_gets_its_inputs_and_is_timed() {
-    let dir = std::env::temp_dir().join(format!("angine_lighting_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("story_engine_lighting_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("stripes.glsl");
     std::fs::write(
@@ -474,7 +474,7 @@ fn custom_shader_gets_its_inputs_and_is_timed() {
 }
 
 fn write_temp(name: &str, text: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("angine_{name}_{}.glsl", std::process::id()));
+    let path = std::env::temp_dir().join(format!("story_engine_{name}_{}.glsl", std::process::id()));
     std::fs::write(&path, text).unwrap();
     path
 }

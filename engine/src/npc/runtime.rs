@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::data::*;
 use super::{MAX_NPCS, MAX_POINTS, NPC_LAYER, SOLID, nav};
 use crate::combat::{Damage, Death, Health, Outcome};
-use crate::core::error::{self, AngineError};
+use crate::core::error::{self, EngineError};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
 use crate::physics::{
@@ -261,7 +261,7 @@ struct Want {
 
 impl Npcs {
     /// Takes one kinematic body per NPC in `bodies`.
-    pub fn new(set: NpcSet, bodies: &mut Bodies) -> Result<Self, AngineError> {
+    pub fn new(set: NpcSet, bodies: &mut Bodies) -> Result<Self, EngineError> {
         let mut npcs = Vec::with_capacity(set.defs.len());
         for d in &set.defs {
             let config = CharacterConfig {
@@ -363,7 +363,7 @@ impl Npcs {
     }
 
     /// Checks the data against the level: free start points and a way between consecutive stops.
-    pub fn check(&mut self, scene: Scene) -> Vec<AngineError> {
+    pub fn check(&mut self, scene: Scene) -> Vec<EngineError> {
         let mut errors = Vec::new();
         for i in 0..self.npcs.len() {
             let d = &self.set.defs[i];
@@ -373,7 +373,7 @@ impl Npcs {
             if scene.overlap(n.body.shape(), lifted, SOLID, &mut deepest) > 0 && deepest[0].depth > 0.02 {
                 let at = format!("{}.ron start", d.name);
                 let depth = format!("{:.2} m inside", deepest[0].depth);
-                errors.push(AngineError::new(error::NPC_START, at, depth, "free space"));
+                errors.push(EngineError::new(error::NPC_START, at, depth, "free space"));
             }
             let mut legs: Vec<(u8, u8)> = d.stops.windows(2).map(|w| (w[0].point, w[1].point)).collect();
             if let (Some(first), Some(last)) = (d.stops.first(), d.stops.last()) {
@@ -388,7 +388,7 @@ impl Npcs {
                 if a != b && !nav::path(&self.set.points, &self.set.links, &[(a, 0.0)], b, |_, _| false, &mut out) {
                     let leg = format!("{} -> {}", self.set.points[usize::from(a)].0, self.set.points[usize::from(b)].0);
                     let at = format!("{}.ron route", d.name);
-                    errors.push(AngineError::new(error::NPC_UNREACHABLE, at, leg, "a chain of links"));
+                    errors.push(EngineError::new(error::NPC_UNREACHABLE, at, leg, "a chain of links"));
                 }
             }
         }
@@ -556,7 +556,7 @@ impl Npcs {
     // ------------------------------------------------------------ story
 
     /// Connects story ids once, while loading. Every story point must be a point here.
-    pub fn bind(&mut self, story: &Story) -> Result<(), Vec<AngineError>> {
+    pub fn bind(&mut self, story: &Story) -> Result<(), Vec<EngineError>> {
         let mut errors = Vec::new();
         let names = |space| (0..u16::MAX).map(move |i| story.name(space, i)).take_while(|n| *n != "?");
         let mut bound = Binding::default();
@@ -565,7 +565,7 @@ impl Npcs {
                 Some(p) => bound.points.push(p),
                 None => {
                     let hint = closest(name, self.set.points.iter().map(|p| p.0.as_str()));
-                    errors.push(AngineError::new(error::NPC_UNKNOWN_NAME, "story points", name, hint));
+                    errors.push(EngineError::new(error::NPC_UNKNOWN_NAME, "story points", name, hint));
                 }
             }
         }
@@ -653,7 +653,7 @@ impl Npcs {
     }
 
     /// Every field of a save, checked against the loaded data. A save is untrusted input.
-    fn check_save(&self, save: &NpcsSave) -> Result<(), AngineError> {
+    fn check_save(&self, save: &NpcsSave) -> Result<(), EngineError> {
         let points = self.set.points.len();
         let same = save.points.iter().eq(self.set.points.iter().map(|p| &p.0))
             && save.npcs.iter().map(|n| n.name.as_str()).eq(self.set.names())
@@ -661,7 +661,7 @@ impl Npcs {
         if !same {
             let measured = format!("{} npcs, {} points", save.npcs.len(), save.points.len());
             let limit = format!("{} npcs, {points} points, same names", self.npcs.len());
-            return Err(AngineError::new(error::NPC_SAVE, "npc save", measured, limit));
+            return Err(EngineError::new(error::NPC_SAVE, "npc save", measured, limit));
         }
         let mut bad: Vec<String> = Vec::new();
         let mut need = |ok: bool, who: &str, field: &str| {
@@ -722,7 +722,7 @@ impl Npcs {
             return Ok(());
         }
         let limit = "values these npcs can have (docs/ai/npc.md)";
-        Err(AngineError::new(error::NPC_SAVE, "npc save", bad.join(", "), limit))
+        Err(EngineError::new(error::NPC_SAVE, "npc save", bad.join(", "), limit))
     }
 
     pub fn save_with_bodies(&self) -> NpcsBodiesSave {
@@ -733,8 +733,8 @@ impl Npcs {
         }
     }
 
-    pub fn adopt(&mut self, s: &NpcsBodiesSave, bodies: &Bodies) -> Result<(), AngineError> {
-        let bad = || AngineError::new(error::NPC_SAVE, "npc save", "actors", "matching restored bodies");
+    pub fn adopt(&mut self, s: &NpcsBodiesSave, bodies: &Bodies) -> Result<(), EngineError> {
+        let bad = || EngineError::new(error::NPC_SAVE, "npc save", "actors", "matching restored bodies");
         self.check_save(&s.state)?;
         if s.actors.len() != self.npcs.len() || (s.arrived as u32) >> self.npcs.len() != 0 {
             return Err(bad());
@@ -787,7 +787,7 @@ impl Npcs {
 
     /// A save that does not match changes nothing. Every NPC gets a new body at its saved place, so
     /// handles from before are stale. Fails with E0502 if the game has filled `bodies` meanwhile.
-    pub fn load(&mut self, save: &NpcsSave, world: &StaticWorld, bodies: &mut Bodies) -> Result<(), AngineError> {
+    pub fn load(&mut self, save: &NpcsSave, world: &StaticWorld, bodies: &mut Bodies) -> Result<(), EngineError> {
         self.check_save(save)?;
         self.step = save.step;
         for (to, from) in self.blocked.iter_mut().zip(&save.blocked) {

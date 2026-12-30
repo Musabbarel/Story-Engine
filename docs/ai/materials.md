@@ -66,7 +66,7 @@ it makes the shader slower.
 
 Compile ahead of time, never in the game:
 
-    angine shader game/shaders/stripes.glsl --out stripes.spv
+    story-engine shader game/shaders/stripes.glsl --out stripes.spv
 
 or `CustomShader::compile(path)?.save(out)?` in a build tool. Needs `glslc`. Then:
 
@@ -90,7 +90,7 @@ Compile again after every engine update; an old file is refused with E0412.
 | E0412 | missing, damaged or outdated `.spv` |
 | E0413 | more than 8 shaders, or two with one name |
 
-`angine bench` reports GPU time per custom shader under `gpu_pass_ms.custom`. The parts of the 3D pass overlap on
+`story-engine bench` reports GPU time per custom shader under `gpu_pass_ms.custom`. The parts of the 3D pass overlap on
 the GPU, so `custom` and `sky` are estimates; compare totals with and without for the true cost.
 
 ## Pipelines and why there are six

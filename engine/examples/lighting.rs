@@ -1,16 +1,16 @@
 //! Lighting and materials: baked light, a lamp with a live shadow, fog, sky, a custom shader.
-//! Run: cargo run -p angine-engine --example lighting
+//! Run: cargo run -p story-engine --example lighting
 use std::path::Path;
 
-use angine_engine::core::error::AngineError;
-use angine_engine::core::measure::Scopes;
-use angine_engine::render::*;
 use glam::{Mat4, UVec3, Vec2, Vec3};
+use story_engine::core::error::EngineError;
+use story_engine::core::measure::Scopes;
+use story_engine::render::*;
 
 const SIZE: (u32, u32) = (1280, 720);
 
-fn main() -> Result<(), AngineError> {
-    // Compile time of the game: `angine shader puddle.glsl --out puddle.spv`, or this call in a build step.
+fn main() -> Result<(), EngineError> {
+    // Compile time of the game: `story-engine shader puddle.glsl --out puddle.spv`, or this call in a build step.
     let source = std::env::temp_dir().join("puddle.glsl");
     std::fs::write(
         &source,

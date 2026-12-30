@@ -101,72 +101,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "angine-bench"
-version = "0.1.0"
-dependencies = [
- "angine-engine",
- "glam 0.34.4",
- "rapier3d",
-]
-
-[[package]]
-name = "angine-cli"
-version = "0.1.0"
-dependencies = [
- "angine-engine",
- "angine-pack",
- "glam 0.34.4",
- "serde_json",
-]
-
-[[package]]
-name = "angine-engine"
-version = "0.1.0"
-dependencies = [
- "ab_glyph",
- "ash",
- "ash-window",
- "cpal",
- "crc32fast",
- "gilrs",
- "glam 0.34.4",
- "png",
- "raw-window-handle",
- "ron",
- "serde",
- "serde_json",
- "symphonia",
- "winit",
-]
-
-[[package]]
-name = "angine-game"
-version = "0.1.0"
-dependencies = [
- "angine-engine",
- "angine-pack",
- "glam 0.34.4",
- "png",
- "ron",
- "serde",
- "serde_json",
- "winit",
-]
-
-[[package]]
-name = "angine-pack"
-version = "0.1.0"
-dependencies = [
- "angine-engine",
- "glam 0.34.4",
- "gltf",
- "png",
- "ron",
- "serde_json",
- "zune-jpeg",
-]
-
-[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2077,6 +2011,72 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "story-engine"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "ash",
+ "ash-window",
+ "cpal",
+ "crc32fast",
+ "gilrs",
+ "glam 0.34.4",
+ "png",
+ "raw-window-handle",
+ "ron",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "winit",
+]
+
+[[package]]
+name = "story-engine-bench"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+ "rapier3d",
+ "story-engine",
+]
+
+[[package]]
+name = "story-engine-cli"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+ "serde_json",
+ "story-engine",
+ "story-engine-pack",
+]
+
+[[package]]
+name = "story-engine-game"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+ "png",
+ "ron",
+ "serde",
+ "serde_json",
+ "story-engine",
+ "story-engine-pack",
+ "winit",
+]
+
+[[package]]
+name = "story-engine-pack"
+version = "0.1.0"
+dependencies = [
+ "glam 0.34.4",
+ "gltf",
+ "png",
+ "ron",
+ "serde_json",
+ "story-engine",
+ "zune-jpeg",
+]
 
 [[package]]
 name = "strict-num"

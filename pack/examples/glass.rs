@@ -1,19 +1,19 @@
 //! See-through surfaces by day and by night: car, boat and a broken window from `game/assets`, smoke between them.
-//! Run in the repository: `cargo run --release -p angine-pack --example glass`. Writes `target/shots/glass_*.png`.
+//! Run in the repository: `cargo run --release -p story-engine-pack --example glass`. Writes `target/shots/glass_*.png`.
 
 use std::path::Path;
 
-use angine_engine::particles::{Batches, Instance};
-use angine_engine::render::scene::build_box_mesh;
-use angine_engine::render::*;
-use angine_pack::pack;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use story_engine::particles::{Batches, Instance};
+use story_engine::render::scene::build_box_mesh;
+use story_engine::render::*;
+use story_engine_pack::pack;
 
 const SIZE: (u32, u32) = (1280, 720);
 
 fn load(r: &mut Renderer, draws: &DrawList, name: &str) -> Result<Level, Box<dyn std::error::Error>> {
     let input = format!("game/assets/{name}.glb");
-    let output = std::env::temp_dir().join(format!("angine-glass-{}-{name}.pak", std::process::id()));
+    let output = std::env::temp_dir().join(format!("story-engine-glass-{}-{name}.pak", std::process::id()));
     let report = pack(input.as_ref(), &output);
     assert!(report.ok(), "{report}");
     r.load_level(&output)?;

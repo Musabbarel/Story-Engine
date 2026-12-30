@@ -1,12 +1,12 @@
-//! Step time of 256 live bullets. Run: cargo run --release -p angine-engine --example items_bench
+//! Step time of 256 live bullets. Run: cargo run --release -p story-engine --example items_bench
 use std::time::Instant;
 
-use angine_engine::combat::{Ballistics, ClipInfo, Damage, ItemSet, Markers, NOBODY, Names, SHOTS};
-use angine_engine::core::event::EventQueue;
-use angine_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
-use angine_engine::core::pool::WhenFull;
-use angine_engine::physics::{Collider, Pose, Scene, Shape, StaticWorld, Triangle};
 use glam::Vec3;
+use story_engine::combat::{Ballistics, ClipInfo, Damage, ItemSet, Markers, NOBODY, Names, SHOTS};
+use story_engine::core::event::EventQueue;
+use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::pool::WhenFull;
+use story_engine::physics::{Collider, Pose, Scene, Shape, StaticWorld, Triangle};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
