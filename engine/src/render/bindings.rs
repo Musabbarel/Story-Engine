@@ -32,11 +32,14 @@ pub(crate) struct SlotBuffers<'a> {
 pub(crate) struct SceneBindings {
     pub layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
-    sets: [vk::DescriptorSet; FRAMES_IN_FLIGHT],
-    written: [Option<Written>; FRAMES_IN_FLIGHT],
+    /// One per slot, then one per slot for the picture in the mirrors if there are mirrors.
+    sets: Vec<vk::DescriptorSet>,
+    written: [Option<Written>; 2 * FRAMES_IN_FLIGHT],
     /// Reused, so that a rewrite during play does not allocate.
     infos: Vec<vk::DescriptorImageInfo>,
     nearest: vk::Sampler,
+    /// Of material textures.
+    texture: vk::Sampler,
     linear: vk::Sampler,
     sky: vk::Sampler,
     shadow: vk::Sampler,
@@ -51,6 +54,8 @@ const SKIN: u32 = 10;
 const PARTICLES: u32 = 11;
 /// Depth of the 3D pass, for soft particles.
 const DEPTH: u32 = 12;
+/// The picture in the mirrors.
+const MIRROR: u32 = 13;
 
 impl SceneBindings {
     pub fn new(
@@ -59,11 +64,14 @@ impl SceneBindings {
         buffers: &SlotBuffers<'_>,
         shadow_view: vk::ImageView,
         shadow_format: vk::Format,
-        depth_view: vk::ImageView,
+        smooth_textures: bool,
+        mirrors: bool,
     ) -> Result<Self, EngineError> {
         let device = &ctx.device;
         let texture_count = resources.texture_views.len() as u32;
         let slots = FRAMES_IN_FLIGHT as u32;
+        let set_count = if mirrors { 2 * FRAMES_IN_FLIGHT } else { FRAMES_IN_FLIGHT };
+        let sets_made = set_count as u32;
         let (uniform, storage, image) = (
             vk::DescriptorType::UNIFORM_BUFFER,
             vk::DescriptorType::STORAGE_BUFFER,
@@ -87,23 +95,25 @@ impl SceneBindings {
         for i in [BONES, SKIN, PARTICLES] {
             bindings.push(binding(i, storage, 1, vk::ShaderStageFlags::VERTEX));
         }
-        bindings.push(binding(DEPTH, image, 1, vk::ShaderStageFlags::FRAGMENT));
+        for i in [DEPTH, MIRROR] {
+            bindings.push(binding(i, image, 1, vk::ShaderStageFlags::FRAGMENT));
+        }
         let layout_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
         let sizes = [
-            vk::DescriptorPoolSize { ty: uniform, descriptor_count: slots },
-            vk::DescriptorPoolSize { ty: storage, descriptor_count: 5 * slots },
-            vk::DescriptorPoolSize { ty: image, descriptor_count: (texture_count + SINGLE_IMAGES + 1) * slots },
+            vk::DescriptorPoolSize { ty: uniform, descriptor_count: sets_made },
+            vk::DescriptorPoolSize { ty: storage, descriptor_count: 5 * sets_made },
+            vk::DescriptorPoolSize { ty: image, descriptor_count: (texture_count + SINGLE_IMAGES + 2) * sets_made },
         ];
-        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(slots).pool_sizes(&sizes);
+        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(sets_made).pool_sizes(&sizes);
         // SAFETY: valid device and create infos; the pool holds exactly these sets.
         let (layout, pool, sets) = unsafe {
             let layout = device.create_descriptor_set_layout(&layout_ci, None).ctx("vkCreateDescriptorSetLayout")?;
             let pool = device.create_descriptor_pool(&pool_ci, None).ctx("vkCreateDescriptorPool")?;
-            let layouts = [layout; FRAMES_IN_FLIGHT];
-            let set_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts);
+            let layouts = [layout; 2 * FRAMES_IN_FLIGHT];
+            let set_ci =
+                vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts[..set_count]);
             (layout, pool, device.allocate_descriptor_sets(&set_ci).ctx("vkAllocateDescriptorSets")?)
         };
-        let sets = [sets[0], sets[1]];
 
         let (near, lin) = (vk::Filter::NEAREST, vk::Filter::LINEAR);
         let (repeat, clamp) = (vk::SamplerAddressMode::REPEAT, vk::SamplerAddressMode::CLAMP_TO_EDGE);
@@ -122,10 +132,10 @@ impl SceneBindings {
             unsafe { device.create_sampler(&ci, None) }.ctx("vkCreateSampler")
         };
         let nearest = sampler(near, repeat, repeat, false)?;
-        for (slot, &set) in sets.iter().enumerate() {
-            let slot = slot as u64;
+        for (i, &set) in sets.iter().enumerate() {
+            let slot = i as u64 % u64::from(slots);
             let part = |b: &GpuBuffer, offset, range| [vk::DescriptorBufferInfo { buffer: b.raw, offset, range }];
-            let frame = part(buffers.frame, slot * buffers.frame_stride, size_of::<FrameUniform>() as u64);
+            let frame = part(buffers.frame, i as u64 * buffers.frame_stride, size_of::<FrameUniform>() as u64);
             let instances = part(buffers.instances, slot * buffers.instances_stride, buffers.instances_stride);
             let materials = part(&resources.material_buf, 0, vk::WHOLE_SIZE);
             let write = |i, ty, info| {
@@ -134,10 +144,6 @@ impl SceneBindings {
             let half = |b: &GpuBuffer| part(b, slot * (b.size / slots as u64), b.size / slots as u64);
             let (bones, particles) = (half(buffers.bones), half(buffers.particles));
             let skin = part(&resources.skin_buf, 0, vk::WHOLE_SIZE);
-            let depth = [vk::DescriptorImageInfo::default()
-                .sampler(nearest)
-                .image_view(depth_view)
-                .image_layout(vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL)];
             let writes = [
                 write(0, uniform, &frame),
                 write(1, storage, &instances),
@@ -145,11 +151,6 @@ impl SceneBindings {
                 write(BONES, storage, &bones),
                 write(SKIN, storage, &skin),
                 write(PARTICLES, storage, &particles),
-                vk::WriteDescriptorSet::default()
-                    .dst_set(set)
-                    .dst_binding(DEPTH)
-                    .descriptor_type(image)
-                    .image_info(&depth),
             ];
             // SAFETY: the set is new and the buffers live as long as the renderer.
             unsafe { device.update_descriptor_sets(&writes, &[]) };
@@ -161,9 +162,10 @@ impl SceneBindings {
             layout,
             pool,
             sets,
-            written: [None; FRAMES_IN_FLIGHT],
+            written: [None; 2 * FRAMES_IN_FLIGHT],
             infos: Vec::with_capacity((texture_count + SINGLE_IMAGES) as usize),
             nearest,
+            texture: sampler(if smooth_textures { lin } else { near }, repeat, repeat, false)?,
             linear: sampler(lin, clamp, clamp, false)?,
             sky: sampler(lin, repeat, clamp, false)?,
             shadow: sampler(if soft { lin } else { near }, clamp, clamp, true)?,
@@ -171,18 +173,54 @@ impl SceneBindings {
         })
     }
 
+    /// Images of the 3D size: depth, and the picture in the mirrors. `black` stands in for a missing picture, and
+    /// inside of the picture itself. No frame may be in flight.
+    pub fn set_targets(
+        &self,
+        device: &Device,
+        depth: vk::ImageView,
+        mirror: Option<vk::ImageView>,
+        black: vk::ImageView,
+    ) {
+        for (i, &set) in self.sets.iter().enumerate() {
+            let info = |sampler, view, layout| {
+                [vk::DescriptorImageInfo::default().sampler(sampler).image_view(view).image_layout(layout)]
+            };
+            let mirror = mirror.filter(|_| i < FRAMES_IN_FLIGHT).unwrap_or(black);
+            let depth = info(self.nearest, depth, vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL);
+            let mirror = info(self.linear, mirror, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+            let write = |binding, info| {
+                vk::WriteDescriptorSet::default()
+                    .dst_set(set)
+                    .dst_binding(binding)
+                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                    .image_info(info)
+            };
+            // SAFETY: the set is not in use and the views are live.
+            unsafe { device.update_descriptor_sets(&[write(DEPTH, &depth), write(MIRROR, &mirror)], &[]) };
+        }
+    }
+
     pub fn set(&self, slot: usize) -> vk::DescriptorSet {
         self.sets[slot]
     }
 
-    /// Points the set of `slot` at the textures of this frame. The fence of `slot` must have been waited on.
+    /// For the picture in the mirrors.
+    pub fn mirror_set(&self, slot: usize) -> vk::DescriptorSet {
+        self.sets[FRAMES_IN_FLIGHT + slot]
+    }
+
+    /// Points the set of `slot`, or its set for the mirrors, at the textures of this frame. The fence of `slot` must
+    /// have been waited on.
     pub fn update(
         &mut self,
         device: &Device,
         slot: usize,
+        in_mirror: bool,
         env: &Environment,
         resources: &ResourceStore,
     ) -> EnvTextures {
+        let slot = slot + if in_mirror { FRAMES_IN_FLIGHT } else { 0 };
         let lightmap = env.lightmap.and_then(|h| resources.lightmaps.get(h));
         let cubemap = env.reflection.and_then(|h| resources.cubemaps.get(h));
         let sky = env.sky.and_then(|s| s.texture).and_then(|h| resources.skies.get(h));
@@ -212,7 +250,7 @@ impl SceneBindings {
                 .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
         };
         self.infos.clear();
-        self.infos.extend(resources.texture_views.iter().map(|&view| info(self.nearest, view)));
+        self.infos.extend(resources.texture_views.iter().map(|&view| info(self.texture, view)));
         self.infos.extend([
             info(self.linear, lightmap.map_or(white, |l| l.color.view)),
             info(self.linear, lightmap.and_then(|l| l.direction.as_ref()).map_or(white, |d| d.view)),
@@ -242,7 +280,7 @@ impl SceneBindings {
         unsafe {
             device.destroy_descriptor_pool(self.pool, None);
             device.destroy_descriptor_set_layout(self.layout, None);
-            for s in [self.nearest, self.linear, self.sky, self.shadow] {
+            for s in [self.nearest, self.texture, self.linear, self.sky, self.shadow] {
                 device.destroy_sampler(s, None);
             }
         }

@@ -14,7 +14,7 @@ called in order from the game's step; one trait, `FirstPerson`, for the runner. 
 | `sound` | `SoundBank::synth`, `Cues` (64 per step), `listen`, `keep_loop`. |
 | `draw` | `daylight`, `LevelView`: fixed level, moving nodes and pieces, people, hands and held item. |
 | `hud` | `line`, `dialogue`, `timings`, `keys`, `counter`, `notice`. |
-| `run` | `run(About, load)`: window, pause and settings menu, frame limit, player settings, `--record`, `--headless --input FILE --screenshot PNG --bench` and its JSON report. |
+| `run` | `run(About, load)`: window, pause and settings menu, frame limit, player settings, `--record`, `--headless --input FILE --screenshot PNG --bench` and its JSON report. `About::render` is the `RenderConfig`: picture size, smooth edges, mirrors (`render.md`). |
 
 ## Names the engine reads
 

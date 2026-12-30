@@ -5,6 +5,7 @@ use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, UVec3, Vec3, Vec4};
 
 use crate::core::error::{self, EngineError};
+use crate::render::mirror::MirrorView;
 use crate::render::resource::{CubemapHandle, LightmapHandle, SkyTextureHandle};
 use crate::render::submit::{Camera, frustum_planes, sphere_inside};
 
@@ -371,6 +372,8 @@ const S_LIGHTMAP_DIRECTION: u32 = 2;
 const S_REFLECTION: u32 = 4;
 const S_SKY: u32 = 8;
 const S_SKY_TEXTURE: u32 = 16;
+const S_MIRROR: u32 = 32;
+const S_IN_MIRROR: u32 = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -418,10 +421,14 @@ pub(crate) struct FrameUniform {
     half_size: [f32; 2],
     particle_texture: u32,
     pad: u32,
+    /// Plane of the mirror picture, normal towards the eye. In the picture itself: that plane.
+    mirror_plane: [f32; 4],
+    /// Part of the picture that was drawn, 0 to 1.
+    mirror_rect: [f32; 4],
     lights: [GpuLight; MAX_LIGHTS],
     lightmap_intensity: [[f32; 4]; MAX_LIGHTMAP_PAGES],
 }
-const _: () = assert!(size_of::<FrameUniform>() == 448 + 48 * MAX_LIGHTS + 16 * MAX_LIGHTMAP_PAGES);
+const _: () = assert!(size_of::<FrameUniform>() == 480 + 48 * MAX_LIGHTS + 16 * MAX_LIGHTMAP_PAGES);
 
 /// What `FrameUniform` needs to know about the textures of the frame.
 #[derive(Clone, Copy, Default)]
@@ -523,9 +530,26 @@ impl FrameUniform {
             half_size: [internal.0 as f32 / 2.0, internal.1 as f32 / 2.0],
             particle_texture,
             pad: 0,
+            mirror_plane: [0.0; 4],
+            mirror_rect: [0.0; 4],
             lights,
             lightmap_intensity,
         }
+    }
+
+    /// The frame has a mirror picture of `target` pixels.
+    pub fn with_mirror(mut self, mirror: &MirrorView, target: (u32, u32)) -> Self {
+        self.mirror_plane = mirror.plane.to_array();
+        self.mirror_rect = mirror.lookup_rect(target);
+        self.flags |= S_MIRROR;
+        self
+    }
+
+    /// This is the frame of the picture; made with the camera of `mirror`.
+    pub fn in_mirror(mut self, mirror: &MirrorView) -> Self {
+        self.mirror_plane = mirror.plane.to_array();
+        self.flags |= S_IN_MIRROR;
+        self
     }
 }
 

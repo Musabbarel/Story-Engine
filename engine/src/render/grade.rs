@@ -9,12 +9,18 @@ use crate::render::context::VkContext;
 use crate::render::pass::{COLOR_WRITE, FRAGMENT_READ, FrameRecord, Fullscreen, color_range, image_barrier};
 use crate::render::resource::{ColorTableHandle, ResourceStore};
 
-/// Each image has half the side of the one before; the first has a quarter of the internal resolution. Three
-/// from half the resolution on took 0.40 ms instead of 0.20 (GPU p99, Iris Xe) for a slightly finer glow.
-const LEVELS: usize = 2;
+/// Each image has half the side of the one before; the first has a quarter of the internal resolution. The glow is
+/// the sum of the last two. Three from half the resolution on took 0.40 ms instead of 0.20 (GPU p99, Iris Xe) for a
+/// slightly finer glow.
+///
+/// One more image for each doubling of 240 lines, so that the glow keeps its size on screen.
+fn levels(height: u32) -> usize {
+    2 + (height / 240).max(1).ilog2().min(MAX_LEVELS as u32 - 2) as usize
+}
+const MAX_LEVELS: usize = 6;
 
 pub(crate) struct Grade {
-    bloom: [GpuImage; LEVELS],
+    bloom: Vec<GpuImage>,
     sampler: vk::Sampler,
     /// One image, for the bloom steps.
     pool: vk::DescriptorPool,
@@ -37,13 +43,6 @@ impl Grade {
         black: &GpuImage,
     ) -> Result<Self, EngineError> {
         let device = &ctx.device;
-        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
-        let mut image = |level: u32| {
-            let half = |v: u32| (v >> (level + 2)).max(1);
-            let extent = vk::Extent2D { width: half(scene.extent.width), height: half(scene.extent.height) };
-            allocator.create_image(device, &ImageDesc::target("bloom", extent, scene.format, usage))
-        };
-        let bloom = [image(0)?, image(1)?];
         let ty = vk::DescriptorType::COMBINED_IMAGE_SAMPLER;
         let bindings = [0, 1, 2].map(|i| {
             vk::DescriptorSetLayoutBinding::default()
@@ -53,7 +52,7 @@ impl Grade {
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT)
         });
         let layout_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
-        let singles = LEVELS + 1;
+        let singles = MAX_LEVELS + 1;
         let sizes = [vk::DescriptorPoolSize { ty, descriptor_count: (singles + 3 * FRAMES_IN_FLIGHT) as u32 }];
         let pool_ci =
             vk::DescriptorPoolCreateInfo::default().max_sets((singles + FRAMES_IN_FLIGHT) as u32).pool_sizes(&sizes);
@@ -74,20 +73,40 @@ impl Grade {
                 let ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(layouts);
                 device.allocate_descriptor_sets(&ci).ctx("vkAllocateDescriptorSets")
             };
-            (sampler, tone_layout, pool, sets(&[single; LEVELS + 1])?, sets(&[tone_layout; FRAMES_IN_FLIGHT])?)
+            (sampler, tone_layout, pool, sets(&[single; MAX_LEVELS + 1])?, sets(&[tone_layout; FRAMES_IN_FLIGHT])?)
         };
-        let this = Self { bloom, sampler, pool, sets, tone_layout, tone_sets, written: [None; FRAMES_IN_FLIGHT] };
-        for (&set, image) in this.sets.iter().zip([scene].into_iter().chain(&this.bloom)) {
-            this.write(device, set, 0, image);
+        let bloom = Vec::new();
+        let mut this = Self { bloom, sampler, pool, sets, tone_layout, tone_sets, written: [None; FRAMES_IN_FLIGHT] };
+        this.tone_sets.iter().for_each(|&set| this.write(device, set, 2, black));
+        this.resize(ctx, allocator, scene)?;
+        Ok(this)
+    }
+
+    /// Makes the bloom images for this 3D image. The device must be idle.
+    pub fn resize(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        scene: &GpuImage,
+    ) -> Result<(), EngineError> {
+        let device = &ctx.device;
+        self.bloom.drain(..).for_each(|i| allocator.destroy_image(device, &i));
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
+        for level in 0..levels(scene.extent.height) {
+            let half = |v: u32| (v >> (level + 2)).max(1);
+            let extent = vk::Extent2D { width: half(scene.extent.width), height: half(scene.extent.height) };
+            self.bloom.push(allocator.create_image(device, &ImageDesc::target("bloom", extent, scene.format, usage))?);
         }
-        for &set in &this.tone_sets {
-            for (binding, image) in [scene, &this.bloom[0], black].into_iter().enumerate() {
-                this.write(device, set, binding as u32, image);
-            }
+        for (&set, image) in self.sets.iter().zip([scene].into_iter().chain(&self.bloom)) {
+            self.write(device, set, 0, image);
+        }
+        for &set in &self.tone_sets {
+            self.write(device, set, 0, scene);
+            self.write(device, set, 1, self.glow());
         }
         // Frames without bloom never touch the image, but the tone set still names this layout.
         let to_read = [image_barrier(
-            this.bloom[0].raw,
+            self.glow().raw,
             color_range(1, 1),
             (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
             FRAGMENT_READ,
@@ -97,8 +116,12 @@ impl Grade {
         // SAFETY: the image is new and unused.
         ctx.submit_oneshot(|d, cmd| unsafe {
             d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
-        })?;
-        Ok(this)
+        })
+    }
+
+    /// The image that the tone pass adds.
+    fn glow(&self) -> &GpuImage {
+        &self.bloom[self.bloom.len() - 2]
     }
 
     fn write(&self, device: &Device, set: vk::DescriptorSet, binding: u32, image: &GpuImage) {
@@ -157,11 +180,9 @@ impl Grade {
             step(r.pipelines.bloom_down[usize::from(i > 0)], i, image, false);
             turn(image, target, readable);
         }
-        for i in (0..LEVELS - 1).rev() {
-            turn(&self.bloom[i], readable, target);
-            step(r.pipelines.bloom_up, i + 2, &self.bloom[i], true);
-            turn(&self.bloom[i], target, readable);
-        }
+        turn(self.glow(), readable, target);
+        step(r.pipelines.bloom_up, self.bloom.len(), self.glow(), true);
+        turn(self.glow(), target, readable);
     }
 
     /// The device must be idle.

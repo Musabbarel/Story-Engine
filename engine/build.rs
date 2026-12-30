@@ -22,6 +22,7 @@ const SHADERS: &[&str] = &[
     "bloom_down.frag",
     "bloom_up.frag",
     "upscale.frag",
+    "upscale_aa.frag",
     "ui.vert",
     "ui.frag",
 ];

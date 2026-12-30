@@ -13,12 +13,15 @@ const uint F_WIND = 64u;
 const uint F_SNAP = 128u;
 const uint F_AFFINE = 256u;
 const uint F_BLEND = 512u;
+const uint F_MIRROR = 1024u;
 
 const uint S_FOG = 1u;
 const uint S_LIGHTMAP_DIRECTION = 2u;
 const uint S_REFLECTION = 4u;
 const uint S_SKY = 8u;
 const uint S_SKY_TEXTURE = 16u;
+const uint S_MIRROR = 32u;       // u_mirror holds the picture of this frame
+const uint S_IN_MIRROR = 64u;    // this is the pass that draws it
 
 struct Light {
     vec3 position;
@@ -65,6 +68,8 @@ layout(set = 0, binding = 0, std140) uniform Frame {
     vec2 half_size;           // internal resolution / 2
     uint particle_texture;
     uint pad1;
+    vec4 mirror_plane;        // dot(xyz, p) + w = meters in front of it
+    vec4 mirror_rect;         // first and last texel center to read, 0 to 1
     Light lights[16];
     vec4 lightmap_intensity[8];   // by page, then light layer
 } frame;
@@ -96,6 +101,10 @@ struct Material {
     float wind_speed;
     uint flags;
     float opacity;            // for F_BLEND
+    float mirror_reflectance;
+    float mirror_roughness;
+    float mirror_distortion;
+    float pad;
 };
 layout(set = 0, binding = 2, std430) readonly buffer Materials { Material materials[]; };
 

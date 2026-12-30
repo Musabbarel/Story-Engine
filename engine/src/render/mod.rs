@@ -1,5 +1,6 @@
 //! Vulkan 1.3 renderer. Draws the 3D scene at a low internal resolution, then tone, dither and color
-//! reduction at that size, then a nearest upscale into a window or an offscreen image.
+//! reduction at that size, then a nearest upscale into a window or an offscreen image. `RenderConfig::native`
+//! draws at the size of the output instead and leaves the upscale out.
 //!
 //! Guide with examples: `docs/ai/render.md`.
 
@@ -13,6 +14,7 @@ mod level;
 mod light;
 mod lod;
 mod material;
+mod mirror;
 pub mod models;
 pub mod night;
 mod overlay;
@@ -45,14 +47,17 @@ pub use light::{
     ProbeGrid, Shadow, Sky, Spot, Sun, light_direction, rgb9e5,
 };
 pub use lod::coarse_indices;
-pub use material::{Custom, CustomShaderId, Flow, Material, MaterialDesc, NormalMap, Reflective, Texture, Wind};
+pub use material::{
+    Custom, CustomShaderId, Flow, Material, MaterialDesc, Mirror, NormalMap, Reflective, Texture, Wind,
+};
+pub use mirror::MirrorSettings;
 pub use pass::{UpscaleRect, upscale_rect};
 pub use resource::{
     BlockFormat, ColorTable, ColorTableHandle, Cubemap, CubemapHandle, Lightmap, LightmapDesc, LightmapHandle,
     MaterialHandle, Mesh, MeshDesc, MeshHandle, SkinVertex, SkyTexture, SkyTextureHandle, TextureArray,
     TextureArrayDesc, TextureArrayHandle, TextureData, Vertex,
 };
-pub use submit::{Baked, BlobShadow, Camera, DrawItem, DrawList, FrameStats, MAX_POSES, PoseId};
+pub use submit::{Baked, BlobShadow, Camera, DrawItem, DrawList, FrameStats, InMirrors, MAX_POSES, PoseId};
 
 use alloc::{GpuAllocator, GpuBuffer, GpuImage, ImageDesc, MemoryKind, Staging};
 use bindings::{SceneBindings, SlotBuffers};
@@ -66,7 +71,7 @@ use pass::{FrameRecord, InternalTargets, queries_per_frame, shadow_map};
 use pipeline::{Formats, Pipelines};
 use resource::ResourceStore;
 use smoke::{GpuParticle, ParticleProbes};
-use submit::{Batcher, Lod};
+use submit::{Batcher, Lod, Views};
 use swapchain::WindowSwapchain;
 
 const FRAMES_IN_FLIGHT: usize = 2;
@@ -105,6 +110,8 @@ pub struct ParticleLayer<'a> {
 pub struct GpuTimes {
     pub total_ms: f64,
     pub shadow_ms: f64,
+    /// The picture in the mirrors.
+    pub mirror_ms: f64,
     /// The whole 3D pass. Contains `custom_ms` and `sky_ms`.
     pub forward_ms: f64,
     /// Per custom shader, in the order of `RenderConfig::custom_shaders`.
@@ -159,8 +166,18 @@ impl Default for PostSettings {
 /// Fixed at startup. The limits are allocated up front.
 #[derive(Clone, Debug)]
 pub struct RenderConfig {
-    /// 3D resolution, each side at least 1.
+    /// 3D resolution, each side at least 1. Scaled up to the output.
     pub internal_size: (u32, u32),
+    /// Draws the 3D scene at the size of the output and follows it when the window changes; `internal_size` is
+    /// not used then. `PostSettings::color_levels` starts at 256 instead of 32.
+    pub native: bool,
+    /// Side of the picture in mirrors (`MaterialDesc::mirror`) relative to the 3D image, at most 1. 0.5 is a good
+    /// start. 0 = no mirrors: they take no memory and no time then, and such a material is refused.
+    pub mirror_scale: f32,
+    /// Smooths jagged edges (FXAA). For `native` and other large sizes.
+    pub anti_alias: bool,
+    /// Blends between texels and mips of material textures instead of showing square texels.
+    pub smooth_textures: bool,
     /// `None` turns the pipeline cache file off.
     pub pipeline_cache: Option<PathBuf>,
     pub max_meshes: usize,
@@ -194,6 +211,10 @@ impl Default for RenderConfig {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")));
         Self {
             internal_size: (427, 240),
+            native: false,
+            mirror_scale: 0.0,
+            anti_alias: false,
+            smooth_textures: false,
             pipeline_cache: cache_dir.map(|d| d.join("story-engine").join("pipelines.bin")),
             max_meshes: 4096,
             max_texture_arrays: 64,
@@ -224,12 +245,27 @@ enum Output {
     Headless(GpuImage),
 }
 
+impl Output {
+    fn size(&self) -> (u32, u32) {
+        let e = match self {
+            Self::Window(sc) => sc.extent,
+            Self::Headless(image) => image.extent,
+        };
+        (e.width.max(1), e.height.max(1))
+    }
+}
+
 pub struct Renderer {
     /// Look of the final pass.
     pub post: PostSettings,
     /// Objects with a smaller diameter on screen, in internal pixels, use the coarse detail level of their mesh.
     /// 0 = never.
     pub lod_pixels: f32,
+    /// What the picture in mirrors contains.
+    pub mirror: MirrorSettings,
+    /// Plane of the mirror picture of the last frame.
+    mirror_plane: Option<glam::Vec4>,
+    native: bool,
     stats: FrameStats,
     gpu_times: Option<GpuTimes>,
     /// At least one frame was submitted.
@@ -302,14 +338,17 @@ impl Renderer {
         }
         let mut staging = Staging::new(&ctx.device, &mut allocator)?;
         let resources = ResourceStore::new(&ctx, &mut allocator, &mut staging, config)?;
-        let internal = InternalTargets::new(&ctx, &mut allocator, config.internal_size)?;
+        let mirrors = config.mirror_scale > 0.0;
+        let internal_size = if config.native { output.size() } else { config.internal_size };
+        let direct = config.native && !config.anti_alias;
+        let internal = InternalTargets::new(&ctx, &mut allocator, internal_size, direct, config.mirror_scale)?;
         let shadow_map = shadow_map(&ctx, &mut allocator, config.shadow_size)?;
-        let batcher = Batcher::new(&ctx.device, &mut allocator, config.max_instances)?;
+        let batcher = Batcher::new(&ctx.device, &mut allocator, config.max_instances, mirrors)?;
         // 256 is the largest uniform buffer offset alignment Vulkan allows a driver to ask for.
         let frame_stride = (size_of::<FrameUniform>() as u64).next_multiple_of(256);
         let frame_buf = allocator.create_buffer(
             &ctx.device,
-            frame_stride * FRAMES_IN_FLIGHT as u64,
+            frame_stride * (FRAMES_IN_FLIGHT * if mirrors { 2 } else { 1 }) as u64,
             vk::BufferUsageFlags::UNIFORM_BUFFER,
             MemoryKind::Upload,
             "frame uniforms",
@@ -330,21 +369,30 @@ impl Renderer {
             particles: &particle_buf,
         };
         let shadow_view = (shadow_map.view, shadow_map.format);
-        let bindings =
-            SceneBindings::new(&ctx, &resources, &slot_buffers, shadow_view.0, shadow_view.1, internal.depth.view)?;
+        let bindings = SceneBindings::new(
+            &ctx,
+            &resources,
+            &slot_buffers,
+            shadow_view.0,
+            shadow_view.1,
+            config.smooth_textures,
+            mirrors,
+        )?;
+        set_targets(&ctx, &bindings, &internal, &resources);
         let levels =
             Levels::new(&ctx.device, &mut allocator, config.upload_bytes_per_frame, config.max_texture_arrays)?;
         let grade = Grade::new(&ctx, &mut allocator, internal.set_layout, &internal.color, &resources.black_table)?;
         let ui = UiPass::new(&ctx, &mut allocator, &mut staging, internal.set_layout, config.max_ui_quads)?;
+        let output_format = match &output {
+            Output::Window(sc) => sc.format.format,
+            Output::Headless(image) => image.format,
+        };
         let formats = Formats {
             internal_color: internal.color.format,
             internal_depth: internal.depth.format,
             shadow: shadow_map.format,
-            toned: internal.toned.format,
-            output: match &output {
-                Output::Window(sc) => sc.format.format,
-                Output::Headless(image) => image.format,
-            },
+            toned: internal.toned.as_ref().map_or(output_format, |i| i.format),
+            output: output_format,
         };
         let texture_slots = resources.texture_views.len() as u32;
         let pipelines = Pipelines::load(
@@ -368,8 +416,12 @@ impl Renderer {
             unsafe { ctx.device.create_query_pool(&ci, None) }.ctx("vkCreateQueryPool")?
         };
         Ok(Self {
-            post: PostSettings::default(),
+            // 32 levels are a style of large pixels; in small ones their dither is only noise.
+            post: PostSettings { color_levels: if config.native { 256 } else { 32 }, ..PostSettings::default() },
             lod_pixels: 50.0,
+            mirror: MirrorSettings::default(),
+            mirror_plane: None,
+            native: config.native,
             stats: FrameStats::default(),
             gpu_times: None,
             drawn: false,
@@ -428,6 +480,12 @@ impl Renderer {
 
     pub fn create_material(&mut self, desc: &MaterialDesc) -> Result<MaterialHandle, EngineError> {
         self.resources.create_material(desc)
+    }
+
+    /// Makes a material a mirror, or no longer. For materials of a loaded level, which come without mirrors. `false`
+    /// for a stale handle. Waits for the GPU.
+    pub fn set_mirror(&mut self, material: MaterialHandle, mirror: Option<Mirror>) -> Result<bool, EngineError> {
+        self.resources.set_mirror(&self.ctx, material, mirror)
     }
 
     pub fn destroy_material(&mut self, material: MaterialHandle) -> Result<bool, EngineError> {
@@ -521,19 +579,17 @@ impl Renderer {
     }
 
     pub fn output_size(&self) -> (u32, u32) {
-        let e = match &self.output {
-            Output::Window(sc) => sc.extent,
-            Output::Headless(image) => image.extent,
-        };
-        (e.width, e.height)
+        self.output.size()
     }
 
+    /// Size of the 3D image. With `RenderConfig::native` that of the output as of the last frame.
     pub fn internal_size(&self) -> (u32, u32) {
         let e = self.internal.color.extent;
         (e.width, e.height)
     }
 
-    /// Width / height of the internal image, for `Camera::perspective`.
+    /// Width / height of the internal image, for `Camera::perspective`. With `RenderConfig::native`, `draw` corrects
+    /// a camera that was made before the output changed its shape.
     pub fn aspect(&self) -> f32 {
         let (w, h) = self.internal_size();
         w as f32 / h as f32
@@ -601,7 +657,6 @@ impl Renderer {
             return Ok(Outcome::Skipped);
         }
         // Before anything of this frame is acquired, so that an error leaves no trace.
-        let shadow = shadow_view(env, camera, self.shadow_map.extent.width)?;
         layers.ui.map_or(Ok(()), |ui| self.ui.check(ui))?;
         let sprites = match &layers.particles {
             Some(p) => self.resources.texture_slot(p.sprites).ok_or_else(|| {
@@ -626,6 +681,19 @@ impl Renderer {
                 }
             }
         }
+
+        let fitted;
+        let camera = if self.native {
+            let output = self.output.size();
+            if self.internal_size() != output {
+                self.resize_targets(output)?;
+            }
+            fitted = camera.with_aspect(self.aspect());
+            &fitted
+        } else {
+            camera
+        };
+        let shadow = shadow_view(env, camera, self.shadow_map.extent.width)?;
 
         let slot = self.slot;
         let FrameSlot { cmd, fence, acquire, .. } = self.frames[slot];
@@ -662,8 +730,15 @@ impl Renderer {
         };
 
         let t = scopes.begin();
-        self.batcher.lod = Lod { pixels: self.lod_pixels, internal_height: self.internal.color.extent.height };
-        self.stats = self.batcher.prepare(slot, camera, env, shadow.as_ref(), draws, &self.resources);
+        let internal_height = self.internal.color.extent.height;
+        self.batcher.lod = Lod { pixels: self.lod_pixels, mirror_pixels: self.mirror.lod_pixels, internal_height };
+        let target = self.internal.mirror.as_ref().map(|i| (i.extent.width, i.extent.height));
+        let mirror = target.and_then(|size| {
+            mirror::find(camera, draws, &self.resources, &self.mirror, self.mirror_plane, size).map(|m| (m, size))
+        });
+        self.mirror_plane = mirror.as_ref().map(|m| m.0.plane);
+        let views = Views { camera, shadow: shadow.as_ref(), mirror: mirror.as_ref().map(|m| &m.0) };
+        self.stats = self.batcher.prepare(slot, &views, env, draws, &self.resources);
         if let Some(layer) = &layers.particles {
             // SAFETY: the buffer is mapped, holds `CAPACITY` particles per slot, and the GPU is done with `slot`.
             // `GpuParticle` is plain numbers; the slab offset is aligned beyond its 4 bytes.
@@ -675,14 +750,22 @@ impl Renderer {
             self.stats.particles =
                 smoke::write(layer, self.particle_probes.as_ref(), env, camera, glass, &mut self.particle_keys, out);
         }
-        let textures = self.bindings.update(&self.ctx.device, slot, env, &self.resources);
+        let textures = self.bindings.update(&self.ctx.device, slot, false, env, &self.resources);
         // Without casters the map is not drawn, so it must not be read either.
         let shadow = shadow.filter(|_| self.stats.shadow_casters > 0);
-        let uniform = FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size(), sprites.into());
-        // SAFETY: the buffer is mapped, holds one uniform per slot, and the GPU is done with `slot`.
-        unsafe {
-            self.frame_buf.memory.mapped.add(slot * self.frame_stride as usize).cast::<FrameUniform>().write(uniform);
+        let mut uniform =
+            FrameUniform::new(env, camera, shadow.as_ref(), textures, self.internal_size(), sprites.into());
+        let place =
+            |i: usize| self.frame_buf.memory.mapped.wrapping_add(i * self.frame_stride as usize).cast::<FrameUniform>();
+        if let Some((m, target)) = &mirror {
+            uniform = uniform.with_mirror(m, *target);
+            let textures = self.bindings.update(&self.ctx.device, slot, true, env, &self.resources);
+            let inside = FrameUniform::new(env, &m.camera, shadow.as_ref(), textures, *target, 0).in_mirror(m);
+            // SAFETY: with mirrors the buffer holds two uniforms per slot, and the GPU is done with `slot`.
+            unsafe { place(FRAMES_IN_FLIGHT + slot).write(inside) };
         }
+        // SAFETY: the buffer is mapped, holds one uniform per slot, and the GPU is done with `slot`.
+        unsafe { place(slot).write(uniform) };
         let tone_set = self.grade.tone_set(&self.ctx.device, slot, self.post.color_table, &self.resources);
         let record = FrameRecord {
             slot,
@@ -693,6 +776,7 @@ impl Renderer {
             output_extent,
             output_final,
             scene_set: self.bindings.set(slot),
+            mirror: mirror.as_ref().map(|(m, _)| (self.bindings.mirror_set(slot), m.rect)),
             env,
             post: &self.post,
             shadow_map: &self.shadow_map,
@@ -750,6 +834,15 @@ impl Renderer {
         Ok(Outcome::Presented)
     }
 
+    /// Everything that has the size of the 3D image.
+    fn resize_targets(&mut self, size: (u32, u32)) -> Result<(), EngineError> {
+        self.ctx.wait_idle()?;
+        self.internal.resize(&self.ctx, &mut self.allocator, size)?;
+        self.grade.resize(&self.ctx, &mut self.allocator, &self.internal.color)?;
+        set_targets(&self.ctx, &self.bindings, &self.internal, &self.resources);
+        Ok(())
+    }
+
     /// The fence of `slot` must have been waited on.
     fn read_gpu_times(&mut self, slot: usize) -> Result<(), EngineError> {
         if !std::mem::take(&mut self.frames[slot].queried) {
@@ -765,16 +858,17 @@ impl Renderer {
         let ms = |a: usize, b: usize| (t[b].wrapping_sub(t[a]) & self.ctx.ts_mask) as f64 * self.ctx.ts_period / 1e6;
         let mut custom_ms = [0.0; MAX_CUSTOM_SHADERS];
         for (i, out) in custom_ms[..custom].iter_mut().enumerate() {
-            *out = ms(2 + i, 3 + i);
+            *out = ms(3 + i, 4 + i);
         }
         self.gpu_times = Some(GpuTimes {
-            total_ms: ms(0, 5 + custom),
+            total_ms: ms(0, 6 + custom),
             shadow_ms: ms(0, 1),
-            forward_ms: ms(1, 3 + custom),
+            mirror_ms: ms(1, 2),
+            forward_ms: ms(2, 4 + custom),
             custom_ms,
-            sky_ms: ms(2 + custom, 3 + custom),
-            post_ms: ms(3 + custom, 4 + custom),
-            ui_ms: ms(4 + custom, 5 + custom),
+            sky_ms: ms(3 + custom, 4 + custom),
+            post_ms: ms(4 + custom, 5 + custom),
+            ui_ms: ms(5 + custom, 6 + custom),
         });
         Ok(())
     }
@@ -863,6 +957,11 @@ impl Drop for Renderer {
         }
         self.allocator.destroy_all(device);
     }
+}
+
+fn set_targets(ctx: &VkContext, bindings: &SceneBindings, internal: &InternalTargets, resources: &ResourceStore) {
+    let mirror = internal.mirror.as_ref().map(|i| i.view);
+    bindings.set_targets(&ctx.device, internal.depth.view, mirror, resources.black_sky.view);
 }
 
 fn frame_slot(ctx: &VkContext) -> Result<FrameSlot, EngineError> {

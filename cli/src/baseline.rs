@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
-use story_engine::app::{self, BenchOptions, SceneKind};
+use story_engine::app::{self, BenchOptions, Picture, SceneKind};
 use story_engine::core::error::{self, EngineError};
 
 /// Runs per check.
@@ -50,6 +50,7 @@ pub struct Gate {
     pub frames: u32,
     pub warmup: u32,
     pub scene: SceneKind,
+    pub picture: Picture,
     pub size: (u32, u32),
     pub json: bool,
 }
@@ -68,6 +69,7 @@ fn measure(gate: &Gate) -> Result<Value, EngineError> {
         frames: gate.frames,
         warmup: gate.warmup,
         scene: gate.scene,
+        picture: gate.picture,
         headless: true,
         size: gate.size,
     })?;
@@ -258,6 +260,7 @@ mod tests {
             warmup: 0,
             scene: SceneKind::Empty,
             size: (64, 64),
+            picture: Default::default(),
             json: false,
         };
         assert_eq!(load(&gate("/nonexistent/base.json".into())).unwrap_err().info.code, "E0008");

@@ -82,8 +82,11 @@ pub(crate) fn image_barrier(
 pub(crate) struct InternalTargets {
     pub color: GpuImage,
     pub depth: GpuImage,
-    /// After tone, dither and color reduction.
-    pub toned: GpuImage,
+    /// After tone, dither and color reduction. `None` when that step writes into the output itself.
+    pub toned: Option<GpuImage>,
+    /// The picture in the mirrors, with `RenderConfig::mirror_scale`. It uses a part of `depth`.
+    pub mirror: Option<GpuImage>,
+    mirror_scale: f32,
     sampler: vk::Sampler,
     pub set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
@@ -92,7 +95,87 @@ pub(crate) struct InternalTargets {
 }
 
 impl InternalTargets {
-    pub fn new(ctx: &VkContext, allocator: &mut GpuAllocator, size: (u32, u32)) -> Result<Self, EngineError> {
+    /// `direct`: without `toned`.
+    pub fn new(
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        size: (u32, u32),
+        direct: bool,
+        mirror_scale: f32,
+    ) -> Result<Self, EngineError> {
+        let device = &ctx.device;
+        let [color, depth, toned, mirror] = Self::images(ctx, allocator, size, direct, mirror_scale)?;
+        let (color, depth) = (color.expect("always made"), depth.expect("always made"));
+        // Linear for the edge search of the anti-aliasing; the plain upscale reads whole texels.
+        let edge = vk::SamplerAddressMode::CLAMP_TO_EDGE;
+        let sampler_ci = vk::SamplerCreateInfo::default()
+            .mag_filter(vk::Filter::LINEAR)
+            .min_filter(vk::Filter::LINEAR)
+            .address_mode_u(edge)
+            .address_mode_v(edge);
+        // SAFETY: valid device and create info.
+        let sampler = unsafe { device.create_sampler(&sampler_ci, None) }.ctx("vkCreateSampler")?;
+        let bindings = [vk::DescriptorSetLayoutBinding::default()
+            .binding(0)
+            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::FRAGMENT)];
+        let layout_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
+        // SAFETY: valid device and bindings.
+        let set_layout =
+            unsafe { device.create_descriptor_set_layout(&layout_ci, None) }.ctx("vkCreateDescriptorSetLayout")?;
+        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 1 }];
+        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes);
+        // SAFETY: valid device and pool sizes.
+        let pool = unsafe { device.create_descriptor_pool(&pool_ci, None) }.ctx("vkCreateDescriptorPool")?;
+        let layouts = [set_layout];
+        let set_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts);
+        // SAFETY: `pool` holds exactly this set.
+        let upscale_set = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?[0];
+        let this = Self { color, depth, toned, mirror, mirror_scale, sampler, set_layout, pool, upscale_set };
+        this.write_set(device);
+        Ok(this)
+    }
+
+    /// Replaces the images. The device must be idle.
+    pub fn resize(
+        &mut self,
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        size: (u32, u32),
+    ) -> Result<(), EngineError> {
+        let [color, depth, toned, mirror] =
+            Self::images(ctx, allocator, size, self.toned.is_none(), self.mirror_scale)?;
+        self.destroy_images(&ctx.device, allocator);
+        (self.color, self.depth) = (color.expect("always made"), depth.expect("always made"));
+        (self.toned, self.mirror) = (toned, mirror);
+        self.write_set(&ctx.device);
+        Ok(())
+    }
+
+    fn write_set(&self, device: &Device) {
+        let Some(toned) = &self.toned else { return };
+        let info = [vk::DescriptorImageInfo::default()
+            .sampler(self.sampler)
+            .image_view(toned.view)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let write = [vk::WriteDescriptorSet::default()
+            .dst_set(self.upscale_set)
+            .dst_binding(0)
+            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+            .image_info(&info)];
+        // SAFETY: no frame in flight uses the set, and all handles are live.
+        unsafe { device.update_descriptor_sets(&write, &[]) };
+    }
+
+    /// Color, depth, toned, mirror.
+    fn images(
+        ctx: &VkContext,
+        allocator: &mut GpuAllocator,
+        size: (u32, u32),
+        direct: bool,
+        mirror_scale: f32,
+    ) -> Result<[Option<GpuImage>; 4], EngineError> {
         let device = &ctx.device;
         let extent = vk::Extent2D { width: size.0, height: size.1 };
         let hdr_use = vk::FormatFeatureFlags::COLOR_ATTACHMENT | vk::FormatFeatureFlags::SAMPLED_IMAGE;
@@ -124,56 +207,47 @@ impl InternalTargets {
             },
         )?;
 
-        let toned = allocator.create_image(
-            device,
-            &ImageDesc::target(
-                "toned",
-                extent,
-                vk::Format::R8G8B8A8_UNORM,
-                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
-            ),
-        )?;
+        let desc = ImageDesc::target(
+            "toned",
+            extent,
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED,
+        );
+        let toned = if direct { None } else { Some(allocator.create_image(device, &desc)?) };
+        if mirror_scale <= 0.0 {
+            return Ok([Some(color), Some(depth), toned, None]);
+        }
+        let part = |v: u32| ((v as f32 * mirror_scale).round() as u32).clamp(1, v);
+        let extent = vk::Extent2D { width: part(size.0), height: part(size.1) };
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
+        let mirror = allocator.create_image(device, &ImageDesc::target("mirror", extent, hdr, usage))?;
+        // Frames without a mirror in view never touch the image, but the descriptor still names this layout.
+        let to_read = [image_barrier(
+            mirror.raw,
+            color_range(1, 1),
+            (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
+            FRAGMENT_READ,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        )];
+        // SAFETY: the image is new and unused.
+        ctx.submit_oneshot(|d, cmd| unsafe {
+            d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
+        })?;
+        Ok([Some(color), Some(depth), toned, Some(mirror)])
+    }
 
-        // Nearest filter by default.
-        // SAFETY: valid device and create info.
-        let sampler =
-            unsafe { device.create_sampler(&vk::SamplerCreateInfo::default(), None) }.ctx("vkCreateSampler")?;
-        let bindings = [vk::DescriptorSetLayoutBinding::default()
-            .binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(1)
-            .stage_flags(vk::ShaderStageFlags::FRAGMENT)];
-        let layout_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
-        // SAFETY: valid device and bindings.
-        let set_layout =
-            unsafe { device.create_descriptor_set_layout(&layout_ci, None) }.ctx("vkCreateDescriptorSetLayout")?;
-        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER, descriptor_count: 1 }];
-        let pool_ci = vk::DescriptorPoolCreateInfo::default().max_sets(1).pool_sizes(&sizes);
-        // SAFETY: valid device and pool sizes.
-        let pool = unsafe { device.create_descriptor_pool(&pool_ci, None) }.ctx("vkCreateDescriptorPool")?;
-        let layouts = [set_layout];
-        let set_ci = vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&layouts);
-        // SAFETY: `pool` holds exactly this set.
-        let upscale_set = unsafe { device.allocate_descriptor_sets(&set_ci) }.ctx("vkAllocateDescriptorSets")?[0];
-        let info = [vk::DescriptorImageInfo::default()
-            .sampler(sampler)
-            .image_view(toned.view)
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-        let write = [vk::WriteDescriptorSet::default()
-            .dst_set(upscale_set)
-            .dst_binding(0)
-            .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .image_info(&info)];
-        // SAFETY: the set is new and all handles are live.
-        unsafe { device.update_descriptor_sets(&write, &[]) };
-        Ok(Self { color, depth, toned, sampler, set_layout, pool, upscale_set })
+    fn destroy_images(&self, device: &Device, allocator: &mut GpuAllocator) {
+        for image in
+            [Some(&self.color), Some(&self.depth), self.toned.as_ref(), self.mirror.as_ref()].into_iter().flatten()
+        {
+            allocator.destroy_image(device, image);
+        }
     }
 
     /// The device must be idle.
     pub fn destroy(&self, device: &Device, allocator: &mut GpuAllocator) {
-        allocator.destroy_image(device, &self.color);
-        allocator.destroy_image(device, &self.depth);
-        allocator.destroy_image(device, &self.toned);
+        self.destroy_images(device, allocator);
         // SAFETY: device is idle and these handles are not used again.
         unsafe {
             device.destroy_descriptor_pool(self.pool, None);
@@ -208,9 +282,9 @@ pub(crate) fn shadow_map(ctx: &VkContext, allocator: &mut GpuAllocator, size: u3
     Ok(image)
 }
 
-/// Timestamps of a frame: start, shadow, engine materials, one per custom shader, sky and blobs, post, UI.
+/// Timestamps of a frame: start, shadow, mirror, engine materials, one per custom shader, sky and blobs, post, UI.
 pub(crate) const fn queries_per_frame(custom_shaders: usize) -> u32 {
-    6 + custom_shaders as u32
+    7 + custom_shaders as u32
 }
 
 pub(crate) struct FrameRecord<'a> {
@@ -224,6 +298,8 @@ pub(crate) struct FrameRecord<'a> {
     /// Layout the output is left in: present source or transfer source.
     pub output_final: vk::ImageLayout,
     pub scene_set: vk::DescriptorSet,
+    /// Set, and pixels to draw (x, y, width, height), of the picture in the mirrors.
+    pub mirror: Option<(vk::DescriptorSet, [u32; 4])>,
     pub env: &'a Environment,
     pub post: &'a PostSettings,
     pub shadow_map: &'a GpuImage,
@@ -259,18 +335,23 @@ pub(crate) fn record_frame(device: &Device, r: &FrameRecord<'_>) -> Result<(), E
         if r.queries != vk::QueryPool::null() {
             device.cmd_reset_query_pool(cmd, r.queries, first_query, count);
         }
-        let (point, layout) = (vk::PipelineBindPoint::GRAPHICS, r.pipelines.scene_layout);
-        device.cmd_bind_descriptor_sets(cmd, point, layout, 0, &[r.scene_set], &[]);
         device.cmd_bind_vertex_buffers(cmd, 0, &[r.resources.vertex_buf.raw], &[0]);
         device.cmd_bind_index_buffer(cmd, r.resources.index_buf.raw, 0, vk::IndexType::UINT32);
     }
+    bind_scene(device, r, r.scene_set);
     stamp(0, vk::PipelineStageFlags2::TOP_OF_PIPE);
     r.levels.record(device, cmd);
     if !r.batcher.shadow().is_empty() {
         record_shadow(device, r);
     }
     stamp(1, vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS);
-    record_forward(device, r, |i| stamp(2 + i, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
+    if let (Some((set, rect)), Some(image)) = (r.mirror, &r.internal.mirror) {
+        bind_scene(device, r, set);
+        record_mirror(device, r, image, rect);
+        bind_scene(device, r, r.scene_set);
+    }
+    stamp(2, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
+    record_forward(device, r, |i| stamp(3 + i, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
     record_post(device, r, || stamp(count as usize - 2, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT));
     stamp(count as usize - 1, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT);
     // SAFETY: `cmd` is recording and no render pass is open.
@@ -323,20 +404,44 @@ fn set_area(device: &Device, cmd: vk::CommandBuffer, extent: vk::Extent2D, (min_
     }
 }
 
+fn bind_scene(device: &Device, r: &FrameRecord<'_>, set: vk::DescriptorSet) {
+    let (point, layout) = (vk::PipelineBindPoint::GRAPHICS, r.pipelines.scene_layout);
+    // SAFETY: `cmd` is recording, and the set belongs to this slot.
+    unsafe { device.cmd_bind_descriptor_sets(r.cmd, point, layout, 0, &[set], &[]) };
+}
+
 fn bind(device: &Device, cmd: vk::CommandBuffer, pipeline: vk::Pipeline) {
     // SAFETY: `cmd` is recording and the pipeline is live.
     unsafe { device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline) };
 }
 
-/// Draws batches of one pipeline. `cull` = whether the pass cares about facing at all.
-fn draw_batches(device: &Device, cmd: vk::CommandBuffer, batches: &[Batch], cull: bool) {
+/// What a pass does with the side a triangle shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Facing {
+    /// Draws both.
+    Any,
+    Normal,
+    /// The view is a mirror image.
+    Flipped,
+}
+
+/// Draws batches of one pipeline.
+fn draw_batches(device: &Device, cmd: vk::CommandBuffer, batches: &[Batch], facing: Facing) {
     let mut state = None;
     for b in batches {
         if state != Some((b.double_sided, b.mirrored)) {
             state = Some((b.double_sided, b.mirrored));
-            let sides = if cull && !b.double_sided { vk::CullModeFlags::BACK } else { vk::CullModeFlags::NONE };
+            let sides = if facing != Facing::Any && !b.double_sided {
+                vk::CullModeFlags::BACK
+            } else {
+                vk::CullModeFlags::NONE
+            };
             // Mirroring turns counter-clockwise triangles clockwise.
-            let front = if b.mirrored { vk::FrontFace::CLOCKWISE } else { vk::FrontFace::COUNTER_CLOCKWISE };
+            let front = if b.mirrored != (facing == Facing::Flipped) {
+                vk::FrontFace::CLOCKWISE
+            } else {
+                vk::FrontFace::COUNTER_CLOCKWISE
+            };
             // SAFETY: `cmd` is recording.
             unsafe {
                 device.cmd_set_cull_mode(cmd, sides);
@@ -400,7 +505,7 @@ fn record_shadow(device: &Device, r: &FrameRecord<'_>) {
         let now = take_pipeline(&mut batches, p);
         if !now.is_empty() {
             bind(device, cmd, pipeline);
-            draw_batches(device, cmd, now, false);
+            draw_batches(device, cmd, now, Facing::Any);
         }
     }
     // SAFETY: the render pass opened above is still open.
@@ -411,16 +516,82 @@ fn record_shadow(device: &Device, r: &FrameRecord<'_>) {
 }
 
 /// Batches of forward pipeline `p`.
-fn draw_forward(device: &Device, r: &FrameRecord<'_>, p: usize, batches: &[Batch]) {
+fn draw_forward(device: &Device, r: &FrameRecord<'_>, p: usize, batches: &[Batch], facing: Facing) {
     if batches.is_empty() {
         return;
     }
     if FORWARD_VARIANTS.get(p).is_some_and(|v| v.depth_first) {
         bind(device, r.cmd, r.pipelines.alpha_depth);
-        draw_batches(device, r.cmd, batches, true);
+        draw_batches(device, r.cmd, batches, facing);
     }
     bind(device, r.cmd, r.pipelines.forward[p]);
-    draw_batches(device, r.cmd, batches, true);
+    draw_batches(device, r.cmd, batches, facing);
+}
+
+/// The scene as the mirror shows it, into the part of `image` that the mirror covers on screen.
+fn record_mirror(device: &Device, r: &FrameRecord<'_>, image: &GpuImage, [x, y, width, height]: [u32; 4]) {
+    let cmd = r.cmd;
+    let (undefined, target, readable) = (
+        vk::ImageLayout::UNDEFINED,
+        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+    );
+    // Glass blends with the color.
+    let blend = (COLOR_WRITE.0, COLOR_WRITE.1 | vk::AccessFlags2::COLOR_ATTACHMENT_READ);
+    let read_before = (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE);
+    let to_write = [
+        image_barrier(image.raw, color_range(1, 1), read_before, blend, undefined, target),
+        image_barrier(
+            r.internal.depth.raw,
+            DEPTH_RANGE,
+            (DEPTH_WRITE.0 | vk::PipelineStageFlags2::FRAGMENT_SHADER, DEPTH_WRITE.1),
+            DEPTH_WRITE,
+            undefined,
+            vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+        ),
+    ];
+    let to_read = [image_barrier(image.raw, color_range(1, 1), COLOR_WRITE, FRAGMENT_READ, target, readable)];
+    let area = vk::Rect2D { offset: vk::Offset2D { x: x as i32, y: y as i32 }, extent: vk::Extent2D { width, height } };
+    let clear = vk::ClearColorValue { float32: r.env.background.extend(1.0).to_array() };
+    let color = [vk::RenderingAttachmentInfo::default()
+        .image_view(image.view)
+        .image_layout(target)
+        .load_op(vk::AttachmentLoadOp::CLEAR)
+        .store_op(vk::AttachmentStoreOp::STORE)
+        .clear_value(vk::ClearValue { color: clear })];
+    let depth = depth_attachment(r.internal.depth.view, vk::AttachmentStoreOp::DONT_CARE);
+    let rendering = vk::RenderingInfo::default()
+        .render_area(area)
+        .layer_count(1)
+        .color_attachments(&color)
+        .depth_attachment(&depth);
+    // SAFETY: `cmd` is recording outside a render pass, both images outlive the frame, and the area lies in both:
+    // the picture is at most as large as the 3D image.
+    unsafe {
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_write));
+        device.cmd_begin_rendering(cmd, &rendering);
+    }
+    set_area(device, cmd, image.extent, (0.0, 1.0));
+    // SAFETY: `cmd` is recording.
+    unsafe { device.cmd_set_scissor(cmd, 0, &[area]) };
+    let mut batches = r.batcher.mirror.batches.as_slice();
+    for p in 0..r.pipelines.forward.len() {
+        draw_forward(device, r, p, take_pipeline(&mut batches, p), Facing::Flipped);
+    }
+    if r.env.sky.is_some() {
+        bind(device, cmd, r.pipelines.sky);
+        // SAFETY: a render pass with a matching pipeline is open; the shader makes its own vertices.
+        unsafe { device.cmd_draw(cmd, 3, 1, 0, 0) };
+    }
+    if !r.batcher.mirror_glass.is_empty() {
+        bind(device, cmd, r.pipelines.glass);
+        draw_batches(device, cmd, &r.batcher.mirror_glass, Facing::Flipped);
+    }
+    // SAFETY: the render pass opened above is still open.
+    unsafe {
+        device.cmd_end_rendering(cmd);
+        device.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
+    }
 }
 
 /// 3D scene at internal resolution. Calls `done(i)` after the engine materials (0), after each custom
@@ -473,13 +644,13 @@ fn record_forward(device: &Device, r: &FrameRecord<'_>, done: impl Fn(usize)) {
         set_area(device, cmd, extent, (0.0, HELD_DEPTH));
         let mut held = held;
         for p in 0..r.pipelines.forward.len() {
-            draw_forward(device, r, p, take_pipeline(&mut held, p));
+            draw_forward(device, r, p, take_pipeline(&mut held, p), Facing::Normal);
         }
     }
     set_area(device, cmd, extent, (HELD_DEPTH, 1.0));
     let engine_pipelines = FORWARD_VARIANTS.len();
     for p in 0..r.pipelines.forward.len() {
-        draw_forward(device, r, p, take_pipeline(&mut batches, p));
+        draw_forward(device, r, p, take_pipeline(&mut batches, p), Facing::Normal);
         if p + 1 >= engine_pipelines {
             done(p + 1 - engine_pipelines);
         }
@@ -560,13 +731,13 @@ fn record_glass(device: &Device, r: &FrameRecord<'_>) {
     for b in scene {
         particles_up_to(b.particles_before);
         bind(device, cmd, r.pipelines.glass);
-        draw_batches(device, cmd, std::slice::from_ref(b), true);
+        draw_batches(device, cmd, std::slice::from_ref(b), Facing::Normal);
     }
     particles_up_to(r.particles);
     if !held.is_empty() {
         set_area(device, cmd, extent, (0.0, HELD_DEPTH));
         bind(device, cmd, r.pipelines.glass);
-        draw_batches(device, cmd, held, true);
+        draw_batches(device, cmd, held, Facing::Normal);
     }
 }
 
@@ -645,7 +816,8 @@ impl Fullscreen {
     }
 }
 
-/// Bloom, tone, dither and color reduction at internal resolution, nearest upscale into the output, `done`, UI.
+/// Bloom, tone, dither and color reduction at internal resolution, upscale into the output, `done`, UI. Without
+/// a `toned` image the internal size is that of the output, and the tone step writes there.
 fn record_post(device: &Device, r: &FrameRecord<'_>, done: impl FnOnce()) {
     let internal = r.internal.color.extent;
     let size = (internal.width, internal.height);
@@ -661,49 +833,54 @@ fn record_post(device: &Device, r: &FrameRecord<'_>, done: impl FnOnce()) {
         vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
     );
-    pipeline_barrier(&[
-        barrier(r.internal.color.raw, COLOR_WRITE, FRAGMENT_READ, target, readable),
-        // Waits for the previous frame's upscale to finish reading.
-        barrier(
-            r.internal.toned.raw,
-            (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE),
-            COLOR_WRITE,
-            undefined,
-            target,
-        ),
-    ]);
-    let (set, has_table) = r.tone_set;
-    if r.post.bloom.is_some() {
-        r.grade.record_bloom(device, r);
-    }
-    let options = usize::from(r.post.bloom.is_some()) * TONE_BLOOM + usize::from(has_table) * TONE_TABLE;
-    let (view, pipeline) = (r.internal.toned.view, r.pipelines.tone[options]);
-    Fullscreen { pipeline, set, view, extent: internal, rect: None, keep: false }.record(device, r, || {});
-    pipeline_barrier(&[
-        barrier(r.internal.toned.raw, COLOR_WRITE, FRAGMENT_READ, target, readable),
-        // COLOR_ATTACHMENT_OUTPUT chains with the acquire semaphore, COPY with a previous screenshot.
-        barrier(
-            r.output_image,
-            (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::COPY, vk::AccessFlags2::NONE),
-            COLOR_WRITE,
-            undefined,
-            target,
-        ),
-    ]);
-    let upscale = Fullscreen {
-        pipeline: r.pipelines.upscale,
-        set: r.internal.upscale_set,
-        view: r.output_view,
-        extent: r.output_extent,
-        rect: Some(upscale_rect(size, (r.output_extent.width, r.output_extent.height))),
-        keep: false,
-    };
-    upscale.record(device, r, || {
+    let scene = barrier(r.internal.color.raw, COLOR_WRITE, FRAGMENT_READ, target, readable);
+    // COLOR_ATTACHMENT_OUTPUT chains with the acquire semaphore, COPY with a previous screenshot.
+    let output = barrier(
+        r.output_image,
+        (vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::COPY, vk::AccessFlags2::NONE),
+        COLOR_WRITE,
+        undefined,
+        target,
+    );
+    let overlay = || {
         done();
         if let Some(ui) = r.ui {
             r.ui_pass.record(device, r.cmd, r.slot, r.pipelines, r.output_extent, ui);
         }
-    });
+    };
+    let tone = |view, extent, after: &mut dyn FnMut()| {
+        let (set, has_table) = r.tone_set;
+        if r.post.bloom.is_some() {
+            r.grade.record_bloom(device, r);
+        }
+        let options = usize::from(r.post.bloom.is_some()) * TONE_BLOOM + usize::from(has_table) * TONE_TABLE;
+        let pipeline = r.pipelines.tone[options];
+        Fullscreen { pipeline, set, view, extent, rect: None, keep: false }.record(device, r, after);
+    };
+    if let Some(toned) = &r.internal.toned {
+        // Waits for the previous frame's upscale to finish reading.
+        let read_before = (vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::NONE);
+        pipeline_barrier(&[scene, barrier(toned.raw, read_before, COLOR_WRITE, undefined, target)]);
+        tone(toned.view, internal, &mut || {});
+        pipeline_barrier(&[barrier(toned.raw, COLOR_WRITE, FRAGMENT_READ, target, readable), output]);
+        let upscale = Fullscreen {
+            pipeline: r.pipelines.upscale,
+            set: r.internal.upscale_set,
+            view: r.output_view,
+            extent: r.output_extent,
+            rect: Some(upscale_rect(size, (r.output_extent.width, r.output_extent.height))),
+            keep: false,
+        };
+        upscale.record(device, r, overlay);
+    } else {
+        pipeline_barrier(&[scene, output]);
+        let mut overlay = Some(overlay);
+        tone(r.output_view, r.output_extent, &mut || {
+            if let Some(overlay) = overlay.take() {
+                overlay();
+            }
+        });
+    }
     let output_dst = if r.output_final == vk::ImageLayout::TRANSFER_SRC_OPTIMAL {
         (vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_READ)
     } else {

@@ -9,7 +9,7 @@ use ash::{Device, vk};
 use crate::core::error::{self, EngineError, VkCtx};
 use crate::render::RenderConfig;
 use crate::render::context::VkContext;
-use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, F_BLEND, FORWARD_VARIANTS};
+use crate::render::material::{ALPHA_DEPTH_FEATURES, F_ALPHA_TEST, F_BLEND, F_MIRROR, FORWARD_VARIANTS};
 use crate::render::overlay::UI_ATTRIBUTES;
 use crate::render::resource::Vertex;
 
@@ -170,13 +170,14 @@ impl Pipelines {
         };
 
         // Every pipeline of the renderer is created below. Add new ones here.
+        let without = if config.mirror_scale > 0.0 { !0 } else { !F_MIRROR };
         let scene = |features| PipelineDesc {
             name: "forward",
             vert: spv!("forward.vert"),
             frag: Some(spv!("forward.frag")),
             layout: scene_layout,
             vertices: Vertices::Mesh(&[0, 1, 2, 3]),
-            constants: [features & !F_BLEND, texture_slots],
+            constants: [features & !F_BLEND & without, texture_slots],
             color: Color::Replace(formats.internal_color),
             depth: Some(formats.internal_depth),
             depth_write: true,
@@ -184,6 +185,10 @@ impl Pipelines {
             depth_bias: false,
         };
         for v in &FORWARD_VARIANTS {
+            if v.features & F_MIRROR & !without != 0 {
+                this.forward.push(null);
+                continue;
+            }
             let desc = if v.depth_first {
                 // The depth draw has done the alpha test.
                 PipelineDesc { depth_write: false, depth_equal: true, ..scene(v.features & !F_ALPHA_TEST) }
@@ -207,7 +212,7 @@ impl Pipelines {
             device,
             &PipelineDesc {
                 name: "glass",
-                constants: [!0, texture_slots],
+                constants: [without, texture_slots],
                 color: Color::Add(formats.internal_color),
                 depth_write: false,
                 ..scene(!0)
@@ -296,7 +301,8 @@ impl Pipelines {
                 ..fullscreen("bloom up", spv!("bloom_up.frag"), formats.internal_color)
             },
         )?;
-        this.upscale = this.create(device, &fullscreen("upscale", spv!("upscale.frag"), formats.output))?;
+        let upscale: &[u8] = if config.anti_alias { spv!("upscale_aa.frag") } else { spv!("upscale.frag") };
+        this.upscale = this.create(device, &fullscreen("upscale", upscale, formats.output))?;
         this.ui = this.create(
             device,
             &PipelineDesc {

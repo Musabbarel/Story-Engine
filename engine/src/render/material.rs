@@ -32,6 +32,8 @@ pub struct MaterialDesc {
     pub emissive_texture: Option<Texture>,
     pub normal_map: Option<NormalMap>,
     pub reflective: Option<Reflective>,
+    /// Shows the scene around it: ice, water, glass, a wall mirror. Needs `RenderConfig::mirror_scale`.
+    pub mirror: Option<Mirror>,
     pub flow: Option<Flow>,
     pub wind: Option<Wind>,
     /// PS1: vertices jump between whole internal pixels.
@@ -55,6 +57,7 @@ impl Default for MaterialDesc {
             emissive_texture: None,
             normal_map: None,
             reflective: None,
+            mirror: None,
             flow: None,
             wind: None,
             snap: false,
@@ -78,6 +81,27 @@ pub struct Reflective {
     pub metallic: f32,
     /// 0 = mirror, 1 = matte.
     pub roughness: f32,
+}
+
+/// Mirror image of the real scene, for flat surfaces that face any way (docs/ai/materials.md). The surface is the plane
+/// of the largest triangle of the object; where the mesh leaves this plane, `Environment::reflection` or the sky shows.
+/// The picture covers texture and light by `reflectance`, times the alpha of the texture on a surface without
+/// `opacity`: scratches with alpha 0 stay matt.
+#[derive(Clone, Copy, Debug)]
+pub struct Mirror {
+    /// Share of the mirror image when looking straight at the surface; it rises to 1 along the surface. Water 0.02, ice
+    /// and glass 0.04, a wall mirror 0.9.
+    pub reflectance: f32,
+    /// 0 = sharp, 1 = blurred and weaker along the surface.
+    pub roughness: f32,
+    /// How far the normal map moves the picture. 1 = right for things far behind the surface, less for close ones.
+    pub distortion: f32,
+}
+
+impl Default for Mirror {
+    fn default() -> Self {
+        Self { reflectance: 0.04, roughness: 0.0, distortion: 0.3 }
+    }
 }
 
 /// Scrolls texture and normal map along a direction map: water, smoke, conveyor belts.
@@ -123,6 +147,7 @@ pub(crate) const F_WIND: u32 = 64;
 pub(crate) const F_SNAP: u32 = 128;
 pub(crate) const F_AFFINE: u32 = 256;
 pub(crate) const F_BLEND: u32 = 512;
+pub(crate) const F_MIRROR: u32 = 1024;
 
 /// What a forward pipeline can do. A material uses the first one that has all it needs.
 pub(crate) struct ForwardVariant {
@@ -132,14 +157,16 @@ pub(crate) struct ForwardVariant {
     pub depth_first: bool,
 }
 
-/// Chosen by measurement, see docs/ai/materials.md. From cheap to dear.
-pub(crate) const FORWARD_VARIANTS: [ForwardVariant; 6] = [
+/// Chosen by measurement, see docs/ai/materials.md. From cheap to dear. The last one is only built with
+/// `RenderConfig::mirror_scale`.
+pub(crate) const FORWARD_VARIANTS: [ForwardVariant; 7] = [
     ForwardVariant { features: F_UNLIT | F_EMISSIVE_TEX, depth_first: false },
     ForwardVariant { features: F_EMISSIVE_TEX | F_WIND, depth_first: false },
     ForwardVariant { features: F_EMISSIVE_TEX | F_WIND | F_NORMAL_MAP, depth_first: false },
-    ForwardVariant { features: !F_ALPHA_TEST, depth_first: false },
+    ForwardVariant { features: !F_ALPHA_TEST & !F_MIRROR, depth_first: false },
     ForwardVariant { features: ALPHA_DEPTH_FEATURES, depth_first: true },
-    ForwardVariant { features: !0, depth_first: false },
+    ForwardVariant { features: !F_MIRROR, depth_first: false },
+    ForwardVariant { features: !F_ALPHA_TEST, depth_first: false },
 ];
 
 /// Leaves, twigs, fences.
@@ -164,14 +191,54 @@ pub(crate) struct GpuMaterial {
     wind_speed: f32,
     flags: u32,
     opacity: f32,
+    mirror_reflectance: f32,
+    mirror_roughness: f32,
+    mirror_distortion: f32,
+    pad: f32,
 }
-const _: () = assert!(size_of::<GpuMaterial>() == 112);
+const _: () = assert!(size_of::<GpuMaterial>() == 128);
+
+/// Position in the list of forward pipelines. `custom` = the custom shader.
+fn pipeline(flags: u32, custom: Option<u8>) -> u8 {
+    match custom {
+        Some(c) => FORWARD_VARIANTS.len() as u8 + c,
+        None => FORWARD_VARIANTS.iter().position(|v| flags & !v.features == 0).expect("`set_mirror` checks") as u8,
+    }
+}
+
+impl GpuMaterial {
+    /// `available` = `RenderConfig::mirror_scale` is on.
+    pub fn set_mirror(
+        &mut self,
+        material: &mut Material,
+        mirror: Option<Mirror>,
+        available: bool,
+    ) -> Result<(), EngineError> {
+        let bad = |what: &str, limit: &str| Err(EngineError::new(error::INVALID_MATERIAL, "mirror", what, limit));
+        if mirror.is_some() && !available {
+            return bad("mirror with RenderConfig::mirror_scale 0", "mirror_scale above 0, for example 0.5");
+        }
+        if mirror.is_some() && self.flags & F_ALPHA_TEST != 0 {
+            return bad("mirror together with alpha_cutoff", "opacity for holes, or no mirror");
+        }
+        let m = mirror.unwrap_or(Mirror { reflectance: 0.0, roughness: 0.0, distortion: 0.0 });
+        self.flags = self.flags & !F_MIRROR | if mirror.is_some() { F_MIRROR } else { 0 };
+        self.mirror_reflectance = m.reflectance.clamp(0.0, 1.0);
+        self.mirror_roughness = m.roughness.clamp(0.0, 1.0);
+        self.mirror_distortion = m.distortion;
+        material.mirror = mirror.is_some();
+        material.pipeline = pipeline(self.flags, material.custom);
+        Ok(())
+    }
+}
 
 pub struct Material {
     /// Position in the material buffer.
     pub(crate) slot: u32,
     /// Position in the list of forward pipelines, custom ones last.
     pub(crate) pipeline: u8,
+    pub(crate) custom: Option<u8>,
+    pub(crate) mirror: bool,
     pub(crate) double_sided: bool,
     pub(crate) unlit: bool,
     /// Has an opacity.
@@ -189,6 +256,7 @@ impl MaterialDesc {
         &self,
         slot: u32,
         custom_shaders: usize,
+        mirrors: bool,
         resolve: impl Fn(Texture, bool) -> Result<u32, EngineError>,
     ) -> Result<(Material, GpuMaterial), EngineError> {
         let bad = |what: &str, limit: &str| EngineError::new(error::INVALID_MATERIAL, "create_material", what, limit);
@@ -234,16 +302,15 @@ impl MaterialDesc {
             | flag(self.snap, F_SNAP)
             | flag(self.affine, F_AFFINE)
             | flag(self.opacity.is_some(), F_BLEND);
-        let pipeline = match &self.custom {
-            Some(c) => FORWARD_VARIANTS.len() + c.shader.0 as usize,
-            None => FORWARD_VARIANTS.iter().position(|v| flags & !v.features == 0).expect("the last one has all"),
-        };
+        let custom = self.custom.map(|c| c.shader.0);
         let reflective = self.reflective.unwrap_or(Reflective { metallic: 0.0, roughness: 1.0 });
         let flow = self.flow.map_or((0.0, 0.0), |f| (f.speed, f.strength));
         let wind = self.wind.unwrap_or(Wind { strength: 0.0, speed: 0.0 });
-        let material = Material {
+        let mut material = Material {
             slot,
-            pipeline: pipeline as u8,
+            pipeline: pipeline(flags, custom),
+            custom,
+            mirror: false,
             double_sided: self.double_sided,
             unlit: self.unlit,
             glass: self.opacity.is_some(),
@@ -252,7 +319,7 @@ impl MaterialDesc {
             grow: 1.0 + 2.0 * wind.strength.abs(),
             textures: textures.map(|(t, _)| t.map(|t| t.array)),
         };
-        let gpu = GpuMaterial {
+        let mut gpu = GpuMaterial {
             base_color: self.base_color,
             alpha_cutoff: self.alpha_cutoff.unwrap_or(0.0),
             emissive: self.emissive,
@@ -267,7 +334,9 @@ impl MaterialDesc {
             wind_speed: wind.speed,
             flags,
             opacity: self.opacity.unwrap_or(1.0).clamp(0.0, 1.0),
+            ..GpuMaterial::default()
         };
+        gpu.set_mirror(&mut material, self.mirror, mirrors)?;
         Ok((material, gpu))
     }
 }

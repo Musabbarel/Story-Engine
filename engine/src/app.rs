@@ -46,6 +46,25 @@ impl std::fmt::Display for SceneKind {
     }
 }
 
+/// How the 3D image of a built-in scene is made. The default is that of `RenderConfig`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Picture {
+    pub size: RenderSize,
+    /// `RenderConfig::anti_alias`
+    pub anti_alias: bool,
+    /// `RenderConfig::smooth_textures`
+    pub smooth_textures: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RenderSize {
+    #[default]
+    Default,
+    Fixed(u32, u32),
+    /// `RenderConfig::native`
+    Native,
+}
+
 /// A renderer with a built-in scene. Frames run on a 60 Hz scene clock.
 struct Stage {
     renderer: Renderer,
@@ -63,9 +82,11 @@ enum Content {
 
 impl Stage {
     /// `size` counts without a window.
-    fn new(kind: SceneKind, window: Option<&Window>, size: (u32, u32)) -> Result<Self, EngineError> {
+    fn new(kind: SceneKind, picture: Picture, window: Option<&Window>, size: (u32, u32)) -> Result<Self, EngineError> {
         let mut config = match kind {
-            SceneKind::Night { .. } => NightScene::config(),
+            SceneKind::Night { features } => {
+                RenderConfig { mirror_scale: if features.mirror() { 0.5 } else { 0.0 }, ..NightScene::config() }
+            }
             _ => RenderConfig::default(),
         };
         if let SceneKind::Stress { triangles, draws } = kind {
@@ -74,6 +95,13 @@ impl Stage {
             config.max_instances = config.max_instances.max(draws as usize);
             config.max_vertices = config.max_vertices.max(triangles.saturating_mul(2));
             config.max_indices = config.max_indices.max(triangles.saturating_mul(6));
+        }
+        config.anti_alias = picture.anti_alias;
+        config.smooth_textures = picture.smooth_textures;
+        match picture.size {
+            RenderSize::Default => {}
+            RenderSize::Fixed(w, h) => config.internal_size = (w, h),
+            RenderSize::Native => config.native = true,
         }
         let mut renderer = match window {
             Some(w) => Renderer::new(w, &config)?,
@@ -139,6 +167,7 @@ pub struct BenchOptions {
     pub frames: u32,
     pub warmup: u32,
     pub scene: SceneKind,
+    pub picture: Picture,
     /// No window.
     pub headless: bool,
     /// Output size without a window, and the window size asked for.
@@ -172,6 +201,8 @@ pub struct Allocs {
 #[derive(Serialize)]
 pub struct GpuPasses {
     pub shadow: MeanP99Max,
+    /// The picture in mirrors.
+    pub mirror: MeanP99Max,
     /// The whole 3D pass, with `custom` and `sky`.
     pub forward: MeanP99Max,
     /// Custom material shaders by name.
@@ -251,6 +282,7 @@ impl BenchReport {
             format!("cpu thread ms: {}", gpu(self.cpu_thread_ms.as_ref())),
             format!("gpu ms:        {}", gpu(self.gpu_ms.as_ref())),
             format!("  shadow:      {}", gpu(passes.map(|p| &p.shadow))),
+            format!("  mirror:      {}", gpu(passes.map(|p| &p.mirror))),
             format!("  forward:     {}", gpu(passes.map(|p| &p.forward))),
             format!("    sky+blobs: {}", gpu(passes.map(|p| &p.sky))),
             passes.map_or(String::new(), |p| {
@@ -264,6 +296,10 @@ impl BenchReport {
             format!(
                 "shadow map:    {} casters in {} calls, {} blob shadows",
                 d.shadow_casters, d.shadow_draw_calls, d.blobs
+            ),
+            format!(
+                "mirror:        {} instances in {} calls, {} triangles",
+                d.mirror_instances, d.mirror_draw_calls, d.mirror_triangles
             ),
             format!("               {} poses, {} coarse, {} particles", d.poses, d.low_detail, d.particles),
             format!(
@@ -403,6 +439,7 @@ impl Bench {
             gpu_ms: has_gpu.then(|| gpu(&|g| g.total_ms)),
             gpu_pass_ms: has_gpu.then(|| GpuPasses {
                 shadow: gpu(&|g| g.shadow_ms),
+                mirror: gpu(&|g| g.mirror_ms),
                 forward: gpu(&|g| g.forward_ms),
                 custom: custom.map(|(i, name)| (name.clone(), gpu(&|g| g.custom_ms[i]))).collect(),
                 sky: gpu(&|g| g.sky_ms),
@@ -424,6 +461,7 @@ impl Bench {
 /// Live view state.
 struct View {
     scene: SceneKind,
+    picture: Picture,
     angle: f32,
     paused: bool,
     title_at: Instant,
@@ -490,12 +528,13 @@ impl App {
     /// only have one.
     fn start(&mut self) -> Result<(), EngineError> {
         self.bench = None;
-        let (scene, warmup, frames) = match &self.mode {
-            Mode::Bench(o) => (o.scene, o.warmup, o.frames),
+        let (scene, picture, warmup, frames) = match &self.mode {
+            Mode::Bench(o) => (o.scene, o.picture, o.warmup, o.frames),
             // Samples live from one title to the next. Twice the expected number leaves room.
-            Mode::View(v) => (v.scene, 0, TARGET_FPS),
+            Mode::View(v) => (v.scene, v.picture, 0, TARGET_FPS),
         };
-        self.bench = Some(Bench::new(Stage::new(scene, self.window.as_ref(), OUTPUT_SIZE)?, warmup, frames));
+        let stage = Stage::new(scene, picture, self.window.as_ref(), OUTPUT_SIZE)?;
+        self.bench = Some(Bench::new(stage, warmup, frames));
         Ok(())
     }
 
@@ -517,6 +556,7 @@ impl App {
             KeyCode::KeyC,
             KeyCode::KeyH,
             KeyCode::KeyL,
+            KeyCode::KeyM,
             KeyCode::KeyP,
             KeyCode::KeyU,
             KeyCode::KeyW,
@@ -634,8 +674,8 @@ impl ApplicationHandler for App {
 }
 
 /// Opens a window and shows a scene until it is closed or Escape is pressed.
-pub fn run_view(scene: SceneKind) -> Result<(), EngineError> {
-    let view = View { scene, angle: 0.0, paused: false, title_at: Instant::now() };
+pub fn run_view(scene: SceneKind, picture: Picture) -> Result<(), EngineError> {
+    let view = View { scene, picture, angle: 0.0, paused: false, title_at: Instant::now() };
     App::new(Mode::View(view)).run().map(|_| ())
 }
 
@@ -654,7 +694,7 @@ pub fn view_keys(scene: SceneKind) -> String {
 pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, EngineError> {
     let frames = opts.frames;
     if opts.headless {
-        let mut bench = Bench::new(Stage::new(opts.scene, None, opts.size)?, opts.warmup, frames);
+        let mut bench = Bench::new(Stage::new(opts.scene, opts.picture, None, opts.size)?, opts.warmup, frames);
         while !bench.done(&opts) {
             bench.frame(opts.size, None)?;
         }
@@ -668,6 +708,7 @@ pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, EngineError> {
 
 pub struct RunOptions {
     pub scene: SceneKind,
+    pub picture: Picture,
     pub frames: u32,
     pub size: (u32, u32),
     pub screenshot: Option<PathBuf>,
@@ -707,7 +748,7 @@ impl RunReport {
 
 /// Renders a built-in scene without a window, as fast as possible. The scene clock runs at 60 frames per second.
 pub fn run_headless(opts: RunOptions) -> Result<RunReport, EngineError> {
-    let mut stage = Stage::new(opts.scene, None, opts.size)?;
+    let mut stage = Stage::new(opts.scene, opts.picture, None, opts.size)?;
     let mut scopes = Scopes::default();
     let (mut per_frame_max, mut total) = (0, 0);
     let mut screenshot = None;

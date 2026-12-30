@@ -12,6 +12,7 @@ use crate::render::FRAMES_IN_FLIGHT;
 use crate::render::alloc::{GpuAllocator, GpuBuffer, MemoryKind};
 use crate::render::light::{Environment, Probe, Reach, ShadowView, pick_lights};
 use crate::render::material::Material;
+use crate::render::mirror::MirrorView;
 use crate::render::resource::{MaterialHandle, Mesh, MeshHandle, ResourceStore};
 
 /// Right-handed, Y up, looks down -Z by default. Distances in meters, angles in radians.
@@ -24,12 +25,13 @@ pub struct Camera {
     pub(crate) ray_right: Vec3,
     pub(crate) ray_down: Vec3,
     aspect: f32,
-    z_near: f32,
+    pub(crate) z_near: f32,
     z_far: f32,
     planes: [Vec4; 6],
     /// For `DrawItem::held`.
     pub(crate) held_view_proj: Mat4,
     held_planes: [Vec4; 6],
+    held_fov: f32,
 }
 
 /// Part of the depth range that belongs to held items: they are in front of everything else.
@@ -68,6 +70,7 @@ impl Camera {
             planes,
             held_view_proj,
             held_planes,
+            held_fov: fov_y_radians,
         }
         .with_held_fov(fov_y_radians)
     }
@@ -79,7 +82,35 @@ impl Camera {
         let view = look_at_mat4(self.eye, self.eye + self.forward, -self.ray_down.normalize());
         self.held_view_proj = perspective(fov_y_radians, self.aspect, near, far) * view;
         self.held_planes = frustum_planes(&self.held_view_proj);
+        self.held_fov = fov_y_radians;
         self
+    }
+
+    /// The same view for an image of another shape.
+    pub(crate) fn with_aspect(&self, aspect: f32) -> Self {
+        if (self.aspect - aspect).abs() < 1e-5 {
+            return *self;
+        }
+        let (up, fov) = (-self.ray_down.normalize(), 2.0 * self.ray_down.length().atan());
+        Self::perspective(self.eye, self.eye + self.forward, up, fov, aspect, self.z_near, self.z_far)
+            .with_held_fov(self.held_fov)
+    }
+
+    /// The mirror image of this camera, looking at the scene itself: what it sees at a place on screen is what this
+    /// camera sees there in a mirror in `plane` (unit normal).
+    pub(crate) fn mirrored(&self, plane: Vec4) -> Self {
+        let n = plane.truncate();
+        let turn = |v: Vec3| v - n * (2.0 * v.dot(n));
+        let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| turn(a).extend(0.0));
+        let mirror = Mat4::from_cols(x, y, z, (n * (-2.0 * plane.w)).extend(1.0));
+        Self {
+            view_proj: self.view_proj * mirror,
+            eye: mirror.transform_point3(self.eye),
+            forward: turn(self.forward),
+            ray_right: turn(self.ray_right),
+            ray_down: turn(self.ray_down),
+            ..*self
+        }
     }
 
     /// `Frame::depth` in shaders/common.glsl.
@@ -111,7 +142,7 @@ pub(crate) fn frustum_planes(view_proj: &Mat4) -> [Vec4; 6] {
     [w + x, w - x, w + y, w - y, z, w - z].map(|p| p / p.truncate().length())
 }
 
-pub(crate) fn sphere_inside(planes: &[Vec4; 6], center: Vec3, radius: f32) -> bool {
+pub(crate) fn sphere_inside(planes: &[Vec4], center: Vec3, radius: f32) -> bool {
     planes.iter().all(|p| p.dot(center.extend(1.0)) >= -radius)
 }
 
@@ -145,6 +176,19 @@ pub struct DrawItem {
     /// field of view of `Camera::with_held_fov`. `transform` stays in world space, and light and received
     /// shadows are those of that place. Never casts a shadow.
     pub held: bool,
+    /// Whether mirrors show it (`MaterialDesc::mirror`). They never show held items, blob shadows, particles, bloom
+    /// and themselves.
+    pub in_mirrors: InMirrors,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InMirrors {
+    #[default]
+    Yes,
+    /// Saves its triangles.
+    No,
+    /// Not drawn outside of mirrors: the body of a first-person player.
+    Only,
 }
 
 /// Position in the poses of a `DrawList`.
@@ -157,7 +201,21 @@ pub const MAX_POSES: usize = 16;
 impl DrawItem {
     /// Ambient light only, no shadow.
     pub fn new(mesh: MeshHandle, material: MaterialHandle, transform: Mat4) -> Self {
-        Self { mesh, material, transform, baked: Baked::None, casts_shadow: false, pose: None, held: false }
+        Self {
+            mesh,
+            material,
+            transform,
+            baked: Baked::None,
+            casts_shadow: false,
+            pose: None,
+            held: false,
+            in_mirrors: InMirrors::Yes,
+        }
+    }
+
+    /// Drawn outside of mirrors.
+    pub(crate) fn seen(&self) -> bool {
+        self.in_mirrors != InMirrors::Only
     }
 }
 
@@ -202,6 +260,10 @@ impl DrawList {
         self.blobs.clear();
         self.bones.clear();
         self.pose_count = 0;
+    }
+
+    pub(crate) fn items(&self) -> &[DrawItem] {
+        &self.items
     }
 
     /// Items, without blob shadows.
@@ -274,6 +336,10 @@ pub struct FrameStats {
     pub particles: u32,
     /// Instances with an opacity, contained in `instances`.
     pub glass: u32,
+    /// The picture in the mirrors. 0 = its pass did not run. Not contained in the counts above.
+    pub mirror_instances: u32,
+    pub mirror_draw_calls: u32,
+    pub mirror_triangles: u64,
 }
 
 /// `Instance` in shaders/common.glsl, std430.
@@ -323,11 +389,11 @@ pub(crate) struct Batch {
 }
 
 /// Entries, their sort keys, and the batches made from them.
-struct Pass {
+pub(crate) struct Pass {
     entries: Vec<Entry>,
     /// (sort key, index into `entries`).
     keys: Vec<(u64, u32)>,
-    batches: Vec<Batch>,
+    pub batches: Vec<Batch>,
     max: usize,
 }
 
@@ -430,9 +496,14 @@ pub(crate) struct Batcher {
     pub glass: Vec<Batch>,
     glass_entries: Vec<Entry>,
     shadow: Pass,
+    /// What the mirror shows.
+    pub mirror: Pass,
+    pub mirror_glass: Vec<Batch>,
+    mirror_glass_entries: Vec<Entry>,
     /// First instance and number of blob shadows.
     pub blobs: (u32, u32),
-    /// Per slot `max_instances` each for the forward pass, the shadow pass and blobs. Always mapped.
+    /// Per slot `max_instances` each for the forward pass, the shadow pass, blobs and, with mirrors, the mirror pass.
+    /// Always mapped.
     pub ring: GpuBuffer,
     pub stride: u64,
     /// Bones of `MAX_POSES` poses per slot, always mapped.
@@ -448,9 +519,15 @@ pub(crate) struct Batcher {
 const LOD_STEP: f32 = 0.25;
 
 impl Batcher {
-    pub fn new(device: &Device, allocator: &mut GpuAllocator, max_instances: usize) -> Result<Self, EngineError> {
+    pub fn new(
+        device: &Device,
+        allocator: &mut GpuAllocator,
+        max_instances: usize,
+        mirrors: bool,
+    ) -> Result<Self, EngineError> {
+        let mirrored = if mirrors { max_instances } else { 0 };
         // 256 is the largest storage buffer offset alignment Vulkan allows a driver to ask for.
-        let stride = ((3 * max_instances * size_of::<GpuInstance>()) as u64).next_multiple_of(256);
+        let stride = (((3 * max_instances + mirrored) * size_of::<GpuInstance>()) as u64).next_multiple_of(256);
         let usage = vk::BufferUsageFlags::STORAGE_BUFFER;
         let bytes = stride * FRAMES_IN_FLIGHT as u64;
         Ok(Self {
@@ -459,6 +536,9 @@ impl Batcher {
             glass: Vec::with_capacity(max_instances),
             glass_entries: Vec::with_capacity(max_instances),
             shadow: Pass::new(max_instances),
+            mirror: Pass::new(mirrored),
+            mirror_glass: Vec::with_capacity(mirrored),
+            mirror_glass_entries: Vec::with_capacity(mirrored),
             blobs: (0, 0),
             ring: allocator.create_buffer(device, bytes, usage, MemoryKind::Upload, "instance ring")?,
             stride,
@@ -470,7 +550,7 @@ impl Batcher {
                 "bone ring",
             )?,
             lod_eye: Vec3::INFINITY,
-            lod: Lod { pixels: 0.0, internal_height: 1 },
+            lod: Lod { pixels: 0.0, mirror_pixels: 0.0, internal_height: 1 },
         })
     }
 
@@ -486,14 +566,17 @@ impl Batcher {
     pub fn prepare(
         &mut self,
         slot: usize,
-        camera: &Camera,
+        views: &Views<'_>,
         env: &Environment,
-        shadow: Option<&ShadowView>,
         list: &DrawList,
         resources: &ResourceStore,
     ) -> FrameStats {
+        let Views { camera, shadow, mirror } = *views;
         self.forward.clear();
         self.shadow.clear();
+        self.mirror.clear();
+        self.mirror_glass.clear();
+        self.mirror_glass_entries.clear();
         self.glass.clear();
         self.glass_entries.clear();
         let mut stats =
@@ -509,6 +592,8 @@ impl Batcher {
         }
         // The coarse level is for diameter / distance below this.
         let low_below = self.lod.pixels / camera.pixels_per_radian(self.lod.internal_height);
+        let mirror_low_below = self.lod.mirror_pixels / camera.pixels_per_radian(self.lod.internal_height);
+        let mirror_lod_eye = mirror.map_or(Vec3::ZERO, |m| m.image(self.lod_eye));
 
         for item in &list.items {
             let Some((mesh, material)) = resources.lookup(item.mesh, item.material) else {
@@ -533,14 +618,21 @@ impl Batcher {
             let scale = scale_squared.into_iter().fold(0.0, f32::max).sqrt();
             let radius = sphere_radius * scale * material.grow;
             let planes = if item.held { &camera.held_planes } else { &camera.planes };
-            let visible = sphere_inside(planes, center, radius);
+            let visible = item.seen() && sphere_inside(planes, center, radius);
+            let mirrored_in = mirror.filter(|v| {
+                !item.held
+                    && item.in_mirrors != InMirrors::No
+                    && v.sees(center, radius)
+                    // The mirror itself, and the ground around a lake. A custom shader can move vertices out of the box.
+                    && (material.grow > 1.0 || v.in_front(m, box_min, box_max))
+            });
             // Glass lets the light through.
             let casts =
                 item.casts_shadow && !item.held && !material.glass && shadow.is_some_and(|s| s.sees(center, radius));
             if !visible {
                 stats.culled += 1;
             }
-            if !visible && !casts {
+            if !visible && !casts && mirrored_in.is_none() {
                 continue;
             }
 
@@ -555,7 +647,7 @@ impl Batcher {
                     (page.saturating_add(2), [pack(scale), pack(offset), 0, 0, 0, 0])
                 }
             };
-            let lit = visible && !material.unlit;
+            let lit = (visible || mirrored_in.is_some()) && !material.unlit;
             let (light_index, light_weight) = if lit && env.lights.iter().any(Option::is_some) {
                 let reach = Reach {
                     center,
@@ -587,7 +679,7 @@ impl Batcher {
             // By distance, not by depth: turning the head changes nothing.
             let low = mesh.low_count > 0 && 2.0 * radius < low_below * center.distance(self.lod_eye);
             let mirrored = m.determinant() < 0.0;
-            let state = |pipeline: u8| {
+            let state = |pipeline: u8, low: bool| {
                 u8::from(!item.held) << 7
                     | pipeline << 3
                     | u8::from(low) << 2
@@ -600,10 +692,10 @@ impl Batcher {
                 let depth = (center - camera.eye).dot(camera.forward);
                 let order = u64::from(item.held) << 32 | u64::from(far_first(depth));
                 let start = self.glass_entries.len() as u32;
-                self.glass.push(Batch { order, start, depth, ..Batch::new(state(0), &entry, resources) });
+                self.glass.push(Batch { order, start, depth, ..Batch::new(state(0, low), &entry, resources) });
                 self.glass_entries.push(entry);
             } else if visible {
-                if !full && self.forward.add(state(material.pipeline), mesh, material, depth, entry) {
+                if !full && self.forward.add(state(material.pipeline, low), mesh, material, depth, entry) {
                     stats.low_detail += u32::from(low);
                 } else {
                     stats.rejected += 1;
@@ -611,22 +703,42 @@ impl Batcher {
             }
             if casts {
                 // Order does not matter for a depth-only pass.
-                self.shadow.add(state(u8::from(material.alpha_shadow)), mesh, material, 0, entry);
+                self.shadow.add(state(u8::from(material.alpha_shadow), low), mesh, material, 0, entry);
+            }
+            if let Some(m) = mirrored_in {
+                let low = mesh.low_count > 0 && 2.0 * radius < mirror_low_below * center.distance(mirror_lod_eye);
+                if self.mirror.entries.len() + self.mirror_glass.len() == self.max_instances {
+                    stats.rejected += 1;
+                } else if material.glass {
+                    let depth = (center - m.camera.eye).dot(m.camera.forward);
+                    let (order, start) = (u64::from(far_first(depth)), self.mirror_glass_entries.len() as u32);
+                    let batch = Batch::new(state(0, low), &entry, resources);
+                    self.mirror_glass.push(Batch { order, start, depth, ..batch });
+                    self.mirror_glass_entries.push(entry);
+                } else {
+                    let depth = m.camera.depth_key(center);
+                    self.mirror.add(state(material.pipeline, low), mesh, material, depth, entry);
+                }
             }
         }
 
-        // SAFETY: the ring is mapped, holds 3 * `max_instances` instances per slot, and the GPU is done with
+        let parts = if self.mirror.max > 0 { 4 } else { 3 };
+        // SAFETY: the ring is mapped, holds `parts` * `max_instances` instances per slot, and the GPU is done with
         // `slot`. `GpuInstance` is plain floats and integers; slab and slot offsets are aligned beyond its 4 bytes.
         let out = unsafe {
             let first = self.ring.memory.mapped.add(slot * self.stride as usize).cast::<GpuInstance>();
-            std::slice::from_raw_parts_mut(first, 3 * self.max_instances)
+            std::slice::from_raw_parts_mut(first, parts * self.max_instances)
         };
         stats.triangles = self.forward.finish(resources, out, 0);
-        self.glass.sort_unstable_by_key(|b| (b.order, b.start));
-        for (i, b) in self.glass.iter_mut().enumerate() {
-            b.first_instance = (self.forward.entries.len() + i) as u32;
-            out[b.first_instance as usize] = self.glass_entries[b.start as usize].instance;
-            stats.triangles += u64::from(b.index_count / 3);
+        stats.triangles += finish_glass(&mut self.glass, &self.glass_entries, out, self.forward.entries.len());
+        if mirror.is_some() {
+            let first = 3 * self.max_instances;
+            stats.mirror_triangles = self.mirror.finish(resources, out, first);
+            let next = first + self.mirror.entries.len();
+            stats.mirror_triangles += finish_glass(&mut self.mirror_glass, &self.mirror_glass_entries, out, next);
+            let glass = self.mirror_glass.len();
+            stats.mirror_instances = (self.mirror.entries.len() + glass) as u32;
+            stats.mirror_draw_calls = (self.mirror.batches.len() + glass) as u32;
         }
         self.shadow.finish(resources, out, self.max_instances);
 
@@ -664,11 +776,33 @@ impl Batcher {
     }
 }
 
+/// Sorts far to near, writes the instances from `first` on, and returns the triangle count.
+fn finish_glass(glass: &mut [Batch], entries: &[Entry], out: &mut [GpuInstance], first: usize) -> u64 {
+    glass.sort_unstable_by_key(|b| (b.order, b.start));
+    let mut triangles = 0;
+    for (i, b) in glass.iter_mut().enumerate() {
+        b.first_instance = (first + i) as u32;
+        out[first + i] = entries[b.start as usize].instance;
+        triangles += u64::from(b.index_count / 3);
+    }
+    triangles
+}
+
+/// From where the scene is drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct Views<'a> {
+    pub camera: &'a Camera,
+    pub shadow: Option<&'a ShadowView>,
+    pub mirror: Option<&'a MirrorView>,
+}
+
 /// When to use the coarse detail level.
 #[derive(Clone, Copy)]
 pub(crate) struct Lod {
     /// Below this diameter on screen.
     pub pixels: f32,
+    /// The same in the mirror.
+    pub mirror_pixels: f32,
     pub internal_height: u32,
 }
 

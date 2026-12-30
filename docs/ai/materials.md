@@ -8,7 +8,8 @@ let wall = renderer.create_material(&MaterialDesc {
 })?;
 ```
 
-Every option is off by default. An option that is off costs nothing on the GPU. Materials are fixed once made.
+Every option is off by default. An option that is off costs nothing on the GPU. Materials are fixed once made,
+except for `mirror`.
 Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 
 | Option | What it does |
@@ -22,6 +23,7 @@ Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 | `emissive`, `emissive_texture` | light the surface gives off, times a mask texture: windows. Does not light others |
 | `normal_map` | bumps. Tangent space, +y up, array with `srgb: false`. X and Y are read, Z is rebuilt |
 | `reflective` | `metallic`, `roughness` (0 = mirror): highlights and `Environment::reflection` |
+| `mirror` | shows the real scene: ice, water, glass, a wall mirror (below) |
 | `flow` | scrolls texture and normal map along a direction map: `map` (red, green; 0.5 = still), `speed`, `strength` |
 | `wind` | sways vertices with their height above the object's origin: `strength` m per m, `speed` rad/s |
 | `snap`, `affine` | PS1 look: jumping vertices, warping textures |
@@ -36,6 +38,45 @@ Loading textures: `docs/ai/render.md`. Lights: `docs/ai/lighting.md`.
 - Shadows follow `alpha_cutoff` and `wind`. A custom shader casts a solid shadow.
 
 E0403 names what is wrong: a stale texture, a layer out of range, a normal or flow map in an sRGB array.
+
+## Mirrors
+
+```rust
+let config = RenderConfig { mirror_scale: 0.5, ..RenderConfig::default() };   // 0 = no mirrors, the default
+let ice = renderer.create_material(&MaterialDesc {
+    texture: Some(scratches),                    // alpha = polish: 0 is matt
+    normal_map: Some(NormalMap { texture: bumps, strength: 0.05 }),
+    mirror: Some(Mirror { reflectance: 0.08, roughness: 0.05, distortion: 0.3 }),
+    ..MaterialDesc::default() })?;
+```
+
+A flat surface that faces any way shows everything in front of it at the right place, also what moves. Example:
+`cargo run --release -p story-engine --example mirrors` writes `target/shots/mirror_{ice,water,glass,wall}.png`.
+
+| | `reflectance` | with |
+|---|---|---|
+| ice | 0.04 to 0.1 | `texture` with scratches in the alpha, weak normal map |
+| water | 0.02 to 0.04 | dark `base_color`, normal map, `flow` for waves that move |
+| glass pane | 0.04 to 0.25 | `opacity` |
+| wall mirror | 0.9 | dark `base_color` |
+
+- **Which plane**: the one of the largest triangle of the object, or the opposite side of a slab, whichever faces the
+  eye. So a flat box works, also one made of a scaled cube, and a pane mirrors on both sides. Elsewhere on the mesh the
+  fallback shows. A flat mesh needs `double_sided` to mirror on its back.
+- **One plane per frame has a picture**: the one with the largest rectangle on screen. Surfaces in one plane count
+  together and share it. The choice changes only when another plane is 1.25 times larger. All other mirrors show the
+  fallback: `Environment::reflection`, or the sky without one. A mirror on a wall beside a frozen lake can lose to the
+  lake: use `renderer.set_mirror(lake, None)` in that room.
+- **What it shows**: solid things, glass, characters and the sky, with light, shadow and fog. Not held items, blob
+  shadows, particles or bloom, and no mirror in a mirror. `DrawItem::in_mirrors`: `Yes`, `No`, or `Only`, which is for the
+  body of a first-person player.
+- **Cost**: no mirror in view = no pass. The pass draws only the rectangle of the surface and what can be seen in it. It
+  reuses the shadow map and the light choice. `renderer.mirror` may change every frame: `max_distance` (100 m; 0 = no
+  picture), `lod_pixels` (150: coarse levels early). Numbers: `render.md`.
+- `renderer.set_mirror(material, Some(..) | None)` makes any material a mirror, also one from a package:
+  `level.package` names them in the order of `level.materials`.
+- An eye closer than 1 cm to the plane sees the fallback.
+- E0403: `mirror` with `mirror_scale` 0, or together with `alpha_cutoff`.
 
 ## Custom material shader
 
@@ -93,7 +134,7 @@ Compile again after every engine update; an old file is refused with E0412.
 `story-engine bench` reports GPU time per custom shader under `gpu_pass_ms.custom`. The parts of the 3D pass overlap on
 the GPU, so `custom` and `sky` are estimates; compare totals with and without for the true cost.
 
-## Pipelines and why there are six
+## Pipelines and why there are seven
 
 One shader source, `forward.frag`, with a feature mask as specialization constant: the mask removes code at
 load, and a flag test at run time skips what one material does not use. A material gets the first entry of
@@ -107,6 +148,8 @@ with everything on, GPU p99 of the 3D pass:
 | one pipeline for each of the 10 combinations in use | 4.3 to 4.4 |
 | 4, alpha test as cheap depth draw first, then equal-depth shading | 3.85 |
 | 6, the above + plain and normal-mapped without the rest | 3.7 |
+
+The seventh, everything with `mirror`, exists only with `mirror_scale` above 0.
 
 So branches on flags are nearly free here. What pays off is keeping `discard` out of the large shader and
 giving the two most common materials a small one. Mirrored and double-sided objects need no pipelines; both

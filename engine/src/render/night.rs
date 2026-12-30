@@ -16,10 +16,10 @@ use crate::render::models::{self, Model, person_actions, person_skeleton, person
 use crate::render::scene::build_box_mesh;
 use crate::render::{
     Baked, BlobShadow, Bloom, Camera, CubemapHandle, Custom, CustomShader, DrawItem, DrawList, Environment, Flow, Fog,
-    Layers, Light, LightmapDesc, LightmapHandle, MAX_LIGHTS, MaterialDesc, MaterialHandle, MeshDesc, MeshHandle, Moon,
-    NormalMap, ParticleLayer, Probe, ProbeGrid, Reflective, RenderConfig, Renderer, Shadow, Sky, SkyTextureHandle,
-    Spot, Sun, Texture, TextureArrayDesc, TextureArrayHandle, TextureData, Vertex, Wind, coarse_indices,
-    light_direction, rgb9e5,
+    Layers, Light, LightmapDesc, LightmapHandle, MAX_LIGHTS, MaterialDesc, MaterialHandle, MeshDesc, MeshHandle,
+    Mirror, Moon, NormalMap, ParticleLayer, Probe, ProbeGrid, Reflective, RenderConfig, Renderer, Shadow, Sky,
+    SkyTextureHandle, Spot, Sun, Texture, TextureArrayDesc, TextureArrayHandle, TextureData, Vertex, Wind,
+    coarse_indices, light_direction, rgb9e5,
 };
 use crate::ui::{DEFAULT_FONT, Font, Ui};
 
@@ -62,11 +62,12 @@ features! {
     21 BLOOM "bloom";
     22 TABLE "table";
     23 UI "ui";
+    24 MIRROR "mirror";
 }
 
 impl NightFeatures {
     pub const NONE: Self = Self(0);
-    /// Everything but `retro`, which is a style and not part of the look we want.
+    /// Everything but `retro`, which is a style and not part of the look we want, and `mirror` (a wet road).
     pub const ALL: Self = Self(0xFE_FFFF);
 
     /// `none`, `all`, or names separated by commas.
@@ -86,12 +87,17 @@ impl NightFeatures {
         Ok(Self(set))
     }
 
+    /// The scene needs `RenderConfig::mirror_scale`.
+    pub(crate) fn mirror(self) -> bool {
+        self.has(MIRROR)
+    }
+
     fn has(self, f: Self) -> bool {
         self.0 & f.0 != 0
     }
 
     /// Keys of the live view and what they switch.
-    pub const KEYS: [(char, &str, Self); 17] = [
+    pub const KEYS: [(char, &str, Self); 18] = [
         ('1', "baked light", Self(LIGHTMAP.0 | PROBES.0)),
         ('2', "lamps", LIGHTS),
         ('3', "shadows", Self(SHADOW.0 | BLOBS.0)),
@@ -106,6 +112,7 @@ impl NightFeatures {
         ('C', "color table", TABLE),
         ('H', "hands in front", HELD),
         ('L', "detail levels", LOD),
+        ('M', "wet road mirrors", MIRROR),
         ('P', "particles", PARTICLES),
         ('U', "UI", UI),
         ('W', "walking people", WALK),
@@ -995,7 +1002,8 @@ fn street_cubemap(r: &mut Renderer, zenith: Vec3, horizon: Vec3) -> Result<Cubem
 fn build_ground(b: &mut Builder<'_>) -> Result<(), EngineError> {
     let (asphalt, snow) = (b.color(C::Asphalt), b.color(C::Snow));
     let shader = b.r.custom_shader("wet_asphalt").filter(|_| b.f.has(CUSTOM));
-    let road = MaterialDesc { reflective: b.reflective(0.0, 0.42), ..MaterialDesc::default() };
+    let mirror = b.f.has(MIRROR).then_some(Mirror { reflectance: 0.05, roughness: 0.15, distortion: 0.3 });
+    let road = MaterialDesc { reflective: b.reflective(0.0, 0.42), mirror, ..MaterialDesc::default() };
     let road = match shader {
         Some(shader) => MaterialDesc {
             custom: Some(Custom {

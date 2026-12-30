@@ -14,7 +14,7 @@ use crate::render::alloc::{
 };
 use crate::render::context::VkContext;
 use crate::render::light::{MAX_LIGHTMAP_LAYERS, MAX_LIGHTMAP_PAGES, from_rgb9e5, rgb9e5};
-use crate::render::material::{GpuMaterial, Material, MaterialDesc, Texture};
+use crate::render::material::{GpuMaterial, Material, MaterialDesc, Mirror, Texture};
 
 /// Compact 24-byte vertex layout:
 /// - `pos`: 12B (`R32G32B32_SFLOAT`, offset 0)
@@ -146,6 +146,8 @@ pub struct Mesh {
     pub(crate) sphere_radius: f32,
     pub(crate) box_min: Vec3,
     pub(crate) box_max: Vec3,
+    /// For mirrors.
+    pub(crate) facings: [Facing; 3],
 }
 
 pub(crate) struct MeshSkin {
@@ -207,11 +209,46 @@ impl Mesh {
             sphere_radius,
             box_min,
             box_max,
+            facings: facings(vertices, indices),
         })
     }
 }
 
 pub type MeshHandle = Handle<Mesh>;
+
+/// A side of a mesh, and the one opposite.
+#[derive(Clone, Copy)]
+pub(crate) struct Facing {
+    /// Cross product of two sides of the largest triangle there.
+    pub area: Vec3,
+    /// How far the mesh reaches along the normal.
+    pub low: f32,
+    pub high: f32,
+}
+
+/// The three largest: which one is the surface can depend on the scale of an object, as in a flat box made of a cube.
+fn facings(vertices: &[Vertex], indices: &[u32]) -> [Facing; 3] {
+    let at = |i: u32| Vec3::from_array(vertices[i as usize].pos);
+    let mut found = [Vec3::ZERO; 3];
+    for t in indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(at);
+        let n = (b - a).cross(c - a);
+        let parallel = |m: &Vec3| n.dot(*m).abs() > 0.9999 * n.length() * m.length();
+        let smallest = |a: &usize, b: &usize| found[*a].length_squared().total_cmp(&found[*b].length_squared());
+        let place = found
+            .iter()
+            .position(|m| *m != Vec3::ZERO && parallel(m))
+            .unwrap_or_else(|| (0..3).min_by(smallest).expect("three places"));
+        if n.length_squared() > found[place].length_squared() * 1.0001 {
+            found[place] = n;
+        }
+    }
+    found.map(|area| {
+        let n = area.normalize_or_zero();
+        let along = || vertices.iter().map(|v| n.dot(Vec3::from_array(v.pos)));
+        Facing { area, low: along().fold(f32::INFINITY, f32::min), high: along().fold(f32::NEG_INFINITY, f32::max) }
+    })
+}
 
 /// Bounding box, and the radius of a sphere around its center that holds all vertices.
 pub(crate) fn bounds(vertices: &[Vertex]) -> (Vec3, Vec3, f32) {
@@ -327,6 +364,8 @@ pub(crate) struct ResourceStore {
     pub black_sky: GpuImage,
     pub black_table: GpuImage,
     custom_shaders: usize,
+    /// Materials may be mirrors.
+    mirrors: bool,
     next_mesh_id: u16,
 }
 
@@ -402,6 +441,7 @@ impl ResourceStore {
             black_sky,
             black_table,
             custom_shaders: caps.custom_shaders.len(),
+            mirrors: caps.mirror_scale > 0.0,
             next_mesh_id: 0,
         })
     }
@@ -638,12 +678,27 @@ impl ResourceStore {
         };
         self.check_room(0, 1)?;
         let slot = *self.free_materials.last().expect("`check_room` was asked");
-        let (material, gpu) = desc.build(slot, self.custom_shaders, resolve)?;
+        let (material, gpu) = desc.build(slot, self.custom_shaders, self.mirrors, resolve)?;
         self.free_materials.pop();
         // SAFETY: the buffer is mapped and holds `max_materials` items. The GPU does not read `slot`: it was
         // never used, or `destroy_material` waited for the GPU.
         unsafe { self.material_buf.memory.mapped.cast::<GpuMaterial>().add(slot as usize).write(gpu) };
         Ok(self.materials.spawn(material).expect("as many slots as pool places"))
+    }
+
+    /// `false` for a stale handle.
+    pub fn set_mirror(
+        &mut self,
+        ctx: &VkContext,
+        handle: MaterialHandle,
+        mirror: Option<Mirror>,
+    ) -> Result<bool, EngineError> {
+        let Some(material) = self.materials.get_mut(handle) else { return Ok(false) };
+        ctx.wait_idle()?;
+        // SAFETY: the buffer is mapped, `create_material` wrote this item, and the GPU is idle.
+        let gpu = unsafe { &mut *self.material_buf.memory.mapped.cast::<GpuMaterial>().add(material.slot as usize) };
+        gpu.set_mirror(material, mirror, self.mirrors)?;
+        Ok(true)
     }
 
     pub fn destroy_material(&mut self, ctx: &VkContext, handle: MaterialHandle) -> Result<bool, EngineError> {

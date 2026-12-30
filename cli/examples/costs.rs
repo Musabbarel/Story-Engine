@@ -25,7 +25,14 @@ fn load() -> String {
 fn bench(features: NightFeatures) -> Vec<BenchReport> {
     let run = |_| {
         let scene = SceneKind::Night { features };
-        let opts = BenchOptions { frames: 300, warmup: 60, scene, headless: true, size: app::OUTPUT_SIZE };
+        let opts = BenchOptions {
+            frames: 300,
+            warmup: 60,
+            scene,
+            picture: app::Picture::default(),
+            headless: true,
+            size: app::OUTPUT_SIZE,
+        };
         app::run_bench(opts).unwrap_or_else(|e| panic!("{e}"))
     };
     (0..RUNS).map(run).collect()

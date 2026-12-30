@@ -1,6 +1,7 @@
 # Rendering
 
-`story_engine::render`. The 3D scene is drawn at 427x240 into an HDR target, with particles in a second pass. A
+`story_engine::render`. The 3D scene is drawn into an HDR target, 427x240 unless you choose [another size](#picture-size),
+with particles in a second pass. A
 pass of that size does bloom, exposure, tone curve, color table, ordered dither and color reduction. The next one
 scales the result up, nearest, to the output and draws the UI over it in full resolution. A shadow map is drawn
 first when it is needed.
@@ -10,7 +11,7 @@ Lights, shadows, fog, sky, lightmaps: `docs/ai/lighting.md`. Material options an
 
 Compiled examples: `render` for the basics, `layers` for characters, held items, UI, bloom and color table
 (`cargo run -p story-engine --example layers`), `glass` for see-through surfaces and loaded models
-(`cargo run --release -p story-engine-pack --example glass`).
+(`cargo run --release -p story-engine-pack --example glass`), `mirrors` for ice, water, panes and wall mirrors.
 
 ## See a frame
 
@@ -22,7 +23,8 @@ night scene (the list is printed at start). A switch builds the scene again, whi
 
 Headless uses a fixed camera, writes frame 30 as a 1280x720 PNG (`--size 1920x1080` for another size) and prints JSON: draw counts, GPU memory,
 validation messages, allocations. It holds no timings, so two equal runs print equal reports. No display server
-is needed, only a Vulkan 1.3 driver. `--features none|all|fog,sky,...` picks features of the night scene.
+is needed, only a Vulkan 1.3 driver. `--features none|all|fog,sky,...` picks features of the night scene;
+`all,mirror` adds a wet road that mirrors. `--render WxH|native`, `--aa` and `--smooth` set the picture, here and in `bench`.
 
 ## Start
 
@@ -37,6 +39,10 @@ let mut renderer = Renderer::new(&window, &config)?;          // winit window; d
 | Field | Default | Meaning |
 |---|---|---|
 | `internal_size` | (427, 240) | 3D resolution |
+| `native` | false | 3D resolution = output size, below |
+| `anti_alias` | false | smooths edges, below |
+| `smooth_textures` | false | blends texels and mips instead of square texels |
+| `mirror_scale` | 0 | side of the mirror picture relative to the 3D image, at most 1; 0 = no mirrors (`materials.md`) |
 | `pipeline_cache` | `~/.cache/story-engine/pipelines.bin` | `None` = no file |
 | `max_meshes` | 4096 | |
 | `max_texture_arrays` | 64 | |
@@ -49,6 +55,25 @@ let mut renderer = Renderer::new(&window, &config)?;          // winit window; d
 | `max_ui_quads` | 4096 | per frame |
 | `upload_bytes_per_frame` | 1 MiB | of a loading level |
 | `custom_shaders` | none | compiled material shaders, at most 8 |
+
+## Picture size
+
+Retro: the default. Sharp:
+
+```rust
+let config = RenderConfig { native: true, anti_alias: true, smooth_textures: true, shadow_size: 2048, ..Default::default() };
+```
+
+- `native` draws at the size of the output and follows it. There is no upscale pass then, and no bars. A new size waits
+  for the GPU and makes the targets again, in that frame only. The aspect of the camera is corrected for you.
+- `internal_size` with any size works as before: scaled up, nearest.
+- What changes with a larger picture: `post.color_levels` starts at 256 when `native`, because 32 levels with dither are
+  a retro look. Bloom adds a level per doubling of the height and keeps its size on screen. `lod_pixels` counts pixels of
+  the 3D image, so more objects get their full detail: raise it to save time. The material option `snap` jumps by such
+  pixels too and is hardly visible. UI, screenshots and particles do not change.
+- `anti_alias` is FXAA: one pass over the finished picture before the UI, and none of the others changes. MSAA was not
+  tried: it needs HDR and depth targets with several samples and does not smooth `alpha_cutoff` edges. FXAA works
+  per frame, so thin things such as far branches can still flicker when the camera moves.
 
 ## Load resources
 
@@ -102,7 +127,8 @@ renderer.draw((width, height), &camera, &env, &draws, &mut scopes)?;
   meters. Pass `renderer.aspect()`, not the window's aspect: the image is letterboxed into the window.
 - `env` is the lighting, `Environment::default()` to begin with.
 - `transform` is translation, rotation and scale. A negative scale mirrors the mesh. No shear.
-- `DrawItem` also has `baked` (where its baked light comes from) and `casts_shadow`; see `lighting.md`.
+- `DrawItem` also has `baked` (where its baked light comes from) and `casts_shadow`; see `lighting.md`. `in_mirrors`:
+  `materials.md`.
 - Order does not matter. Items outside the view are culled by bounding sphere; items with equal mesh
   and material become one instanced draw call; draws are sorted by pipeline, then front to back.
 - `draw` returns `Outcome::Skipped` when the size has a zero side or the window changed under it. Go on
@@ -114,8 +140,8 @@ After a frame:
 
 | Call | Gives |
 |---|---|
-| `stats()` | `submitted`, `culled`, `rejected`, `instances`, `draw_calls`, `triangles`, `low_detail`, `poses`, `particles`, shadow casters, blobs |
-| `take_gpu_times()` | total, shadow, forward, custom, sky (with blobs and particles), post (with bloom) and UI ms of the newest finished frame, two frames late |
+| `stats()` | `submitted`, `culled`, `rejected`, `instances`, `draw_calls`, `triangles`, `low_detail`, `poses`, `particles`, shadow casters, blobs, `mirror_instances` (0 = no mirror pass), `mirror_draw_calls`, `mirror_triangles` |
+| `take_gpu_times()` | total, shadow, mirror, forward, custom, sky (with blobs and particles), post (with bloom) and UI ms of the newest finished frame, two frames late |
 | `gpu_memory()` | bytes reserved from the driver, and used |
 | `late_pipelines()` | must be 0 |
 | `read_pixels()`, `save_png(path)` | last frame, headless only |
@@ -224,7 +250,7 @@ let baked = light.sample(center);                    // for what moves
 
 ## Upscale
 
-A whole-number scale is used when it fills at least 80% of the window's limiting side, otherwise the exact
+For a fixed `internal_size`. A whole-number scale is used when it fills at least 80% of the window's limiting side, otherwise the exact
 aspect fit with uneven nearest pixels. The rest is black. `upscale_rect` computes it.
 
 | Output | Image | Scale |
@@ -263,6 +289,22 @@ The last row is the highest of 5 runs, alternating with the version before (4.86
 material and hands them on, instead of every pixel reading them. The upscale to 1080p takes about 0.5 ms more than to
 720p; it is bound by memory, not by its shader. 1080p with everything on is at the 5 ms budget, without reserve.
 
+Larger pictures, GPU ms, Iris Xe, `bench --headless --frames 240 --scene night --features all[,mirror] --render native
+--size S`, median of 3 runs, machine load 4 to 23. The wet road covers the lower half; its picture (`mirror_scale` 0.5)
+holds 397 objects, each a draw call of its own:
+
+| Size | mean | p99 | mean with mirror | p99 with mirror | mirror pass, mean |
+|---|---|---|---|---|---|
+| 427x240 | 1.80 | 3.84 | 1.66 | 4.56 | 0.37 |
+| 854x480 | 2.54 | 6.97 | 2.98 | 7.29 | 0.52 |
+| 1280x720 | 4.71 | 11.38 | 5.13 | 9.93 | 0.78 |
+| 1920x1080 | 7.23 | 12.51 | 7.55 | 13.10 | 1.08 |
+
+The clock of the GPU moves with the load, so the runs differ by up to 1 ms in the mean and more in the p99: where the mirror
+seems to make a frame faster, that is noise. CPU time of the main thread was 2.1 to 2.5 ms in all rows. `--aa` raised the post passes
+from 0.56 to 1.43 ms at 1280x720 and from 0.95 to 2.16 ms at 1920x1080. The full night street at native 720p and above misses
+the 5 ms budget at p99: use a smaller `internal_size` or fewer features there.
+
 ## Errors
 
 | Code | When |
@@ -291,6 +333,7 @@ material and hands them on, instead of every pixel reading them. The upscale to 
     bindings.rs   the one descriptor set of the scene shaders, one copy per frame in flight
     pipeline.rs   the fixed pipeline list, pipeline cache file
     pass.rs       targets, upscale rectangle, recording of all passes
+    mirror.rs     which mirror gets the picture, the view behind it
     grade.rs      bloom images, color table, inputs of the tone pass
     overlay.rs    UI pass
     level.rs      loader thread, upload per frame, `Level`

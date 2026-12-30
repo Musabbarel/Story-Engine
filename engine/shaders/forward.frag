@@ -10,6 +10,8 @@ layout(set = 0, binding = 5) uniform sampler2DArray u_lightmap_direction;
 layout(set = 0, binding = 6) uniform sampler2DShadow u_shadow;
 layout(set = 0, binding = 7) uniform samplerCube u_reflection;
 
+layout(set = 0, binding = 13) uniform sampler2D u_mirror;
+
 layout(location = 0) in vec3 v_world;
 layout(location = 1) in vec3 v_normal;
 layout(location = 2) in vec3 v_uv;
@@ -127,6 +129,36 @@ void add_light(inout Lit lit, vec3 n, vec3 v, vec3 l, vec3 color, bool glossy, v
     }
 }
 
+// What a mirror shows towards `v`: the picture of this frame, or the environment when another plane has it.
+vec3 mirror_image(vec3 n, vec3 face_n, vec3 v, float rough) {
+    vec4 plane = frame.mirror_plane;
+    if ((frame.flags & S_MIRROR) == 0u || abs(dot(plane.xyz, v_world) + plane.w) > 0.02
+        || dot(plane.xyz, face_n) < 0.95) {
+        vec3 dir = reflect(-v, n);
+        return (frame.flags & S_REFLECTION) != 0u ? textureLod(u_reflection, dir, rough * frame.reflection_max_lod).rgb
+                                                  : sky_base(dir, rough * frame.sky_max_lod);
+    }
+    // How a tilted normal turns the reflected ray, put on the screen. Right for things far away.
+    vec3 tilt = n - face_n;
+    vec3 turn = (dot(n, v) * tilt - dot(tilt, v) * face_n) * MAT.mirror_distortion
+              / max(dot(-v, frame.ray_forward.xyz), 0.3);
+    vec2 uv = gl_FragCoord.xy / (2.0 * frame.half_size)
+            + vec2(dot(turn, frame.ray_right.xyz) / dot(frame.ray_right.xyz, frame.ray_right.xyz),
+                   dot(turn, frame.ray_down.xyz) / dot(frame.ray_down.xyz, frame.ray_down.xyz));
+    vec4 rect = frame.mirror_rect;
+    vec3 sum = textureLod(u_mirror, clamp(uv, rect.xy, rect.zw), 0.0).rgb;
+    if (rough <= 0.0) {
+        return sum;
+    }
+    const vec2 RING[8] = vec2[8](vec2(0.4, 0.1), vec2(-0.1, 0.4), vec2(-0.4, -0.1), vec2(0.1, -0.4),
+                                 vec2(0.6, 0.7), vec2(-0.7, 0.6), vec2(-0.6, -0.7), vec2(0.7, -0.6));
+    vec2 radius = rough * 0.04 * vec2(frame.half_size.y / frame.half_size.x, 1.0);
+    [[unroll]] for (int i = 0; i < 8; i++) {
+        sum += textureLod(u_mirror, clamp(uv + RING[i] * radius, rect.xy, rect.zw), 0.0).rgb;
+    }
+    return sum / 9.0;
+}
+
 void main() {
     uint flags = v_material.x;
     vec3 face_n = normalize(gl_FrontFacing ? v_normal : -v_normal);
@@ -232,7 +264,7 @@ void main() {
         }
         color = base * lit.diffuse * cover + lit.specular;
 
-        if (glossy && (frame.flags & S_REFLECTION) != 0u) {
+        if (glossy && (frame.flags & S_REFLECTION) != 0u && !feature(flags, F_MIRROR)) {
             // Environment BRDF fit by Karis.
             vec4 r = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
             float nv = clamp(dot(n, v), 0.0, 1.0);
@@ -241,6 +273,17 @@ void main() {
             vec3 mirror = textureLod(u_reflection, reflect(-v, n), rough * frame.reflection_max_lod).rgb;
             color += mirror * (f0 * ab.x + ab.y);
         }
+    }
+    if (feature(flags, F_MIRROR)) {
+        vec3 v = normalize(frame.eye - v_world);
+        float rough = MAT.mirror_roughness, straight = MAT.mirror_reflectance;
+        // Schlick, weaker along rough surfaces. Bumps may turn the normal away from the eye.
+        float away = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+        float share = straight + max(1.0 - rough - straight, 0.0) * away * away * away * away * away;
+        // On a solid surface the alpha of the texture is free to say where it is polished.
+        share *= feature(flags, F_BLEND) ? 1.0 : clamp(alpha, 0.0, 1.0);
+        color = mix(color, mirror_image(n, face_n, v, rough), share);
+        cover += (1.0 - cover) * share;
     }
     out_color = vec4(apply_fog(color + emissive, v_world, v_haze * cover), cover);
 }

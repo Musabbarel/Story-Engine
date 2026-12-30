@@ -49,6 +49,8 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
 - `run` shows a scene in a window with a moving camera until it is closed or Escape is pressed. For people.
 - `run --headless` renders a built-in scene (default: sample) without a window or display server, writes frame FRAME
   (default: the last) as PNG and prints the state as JSON. This is how you look at your work.
+- `run` and `bench` take `--render WxH|native` (3D size, default 427x240), `--aa` (smooth edges), `--smooth` (blended texels);
+  `--features all,mirror` adds planar reflections to the night scene.
 - `bench` skips W warm-up frames (default 60), measures N frames (N >= 1) at 60 FPS and prints frame, CPU and GPU
   mean/p99/max ms, GPU ms per pass, draw counts, GPU memory, allocations per frame, device, resolution, present mode,
   monitor refresh (null when unknown). `--scene stress` takes `--triangles T` and `--draws D`; `--scene night` takes `--features LIST`. `--headless` uses no window.
@@ -76,7 +78,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p story-engine --example pools|core|input|systems|render|lighting|physics|drive|fps)
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p story-engine --example pools|core|input|systems|render|lighting|mirrors|physics|drive|fps)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
@@ -133,7 +135,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/costs.md` (generated): measured cost per night-scene feature and CPU bench, share of the budget.
 - `docs/ai/errors.md` (generated): every error code.
 - `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
-- `docs/ai/materials.md`: material options, custom material shaders.
+- `docs/ai/materials.md`: material options, mirrors (ice, water, glass, wall; example `--example mirrors`), custom material shaders.
 - `docs/ai/render.md`: loading meshes, textures, materials, whole levels; drawing, characters, held items, UI, particles,
   bloom, detail levels; headless screenshots; changing the renderer. Run `--example render`, `--example layers`, and `--example glass` in story-engine-pack.
 - `docs/ai/pools.md`: `Pool<T>`, handles, full-pool policies.
