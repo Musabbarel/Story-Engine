@@ -30,6 +30,10 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
     angine check PATH... [--json]
     angine explain <code> [--json]
+    angine explain --markdown > docs/ai/errors.md     # after adding an error code; a test checks it
+    angine bench --headless --frames N [--scene ...] --save-baseline FILE | --baseline FILE   # docs/ai/bench.md
+    angine new system NAME DIR                        # DIR/NAME.rs: working system with spec and test
+    cargo run --release -p angine-cli --example costs # writes docs/ai/costs.md, about 10 min or more
     angine help
 
     cargo run --release -p angine-game                    # binary: test-dunyasi, the playable test world (window)
@@ -52,7 +56,7 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
-No other commands exist. `new` and the like are planned, not built.
+No other commands exist. `new scene`, `new prop` and the like are planned, not built.
 
 ## Repo map
 
@@ -73,6 +77,7 @@ No other commands exist. `new` and the like are planned, not built.
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
+    engine/src/combat/explosion.rs  explosives, blasts, chains      docs/ai/explosives.md
     engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
@@ -119,6 +124,9 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 
 ## Docs for agents
 
+- `docs/ai/bench.md`: baseline gate, what can fail it and why.
+- `docs/ai/costs.md` (generated): measured cost per night-scene feature and CPU bench, share of the budget.
+- `docs/ai/errors.md` (generated): every error code.
 - `docs/ai/lighting.md`: `Environment`, lights, shadow, lightmap and probe data, sky, fog, measured cost.
 - `docs/ai/materials.md`: material options, custom material shaders.
 - `docs/ai/render.md`: loading meshes, textures, materials, whole levels; drawing, characters, held items, UI, particles,
@@ -132,6 +140,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 - `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.
+- `docs/ai/explosives.md`: explosive files, thrown and placed charges, blasts, shielding, chains; example `--example explosives`.
 - `docs/ai/npc.md`: NPC files, waypoint routes, states, story link, perception; example `--example npc`.
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.

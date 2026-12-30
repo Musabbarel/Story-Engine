@@ -9,7 +9,7 @@ use serde::Deserialize;
 use crate::core::error::{self, AngineError, ErrorInfo};
 
 /// Fixed 60 Hz steps for a time in seconds, at least one.
-fn steps(seconds: f32) -> u32 {
+pub(super) fn steps(seconds: f32) -> u32 {
     ((seconds * 60.0).round() as u32).max(1)
 }
 
@@ -290,30 +290,40 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// Collects the problems of one file.
-struct Check<'a> {
-    file: &'a str,
-    errors: Vec<AngineError>,
+pub(super) struct Check<'a> {
+    pub file: &'a str,
+    pub errors: Vec<AngineError>,
+    /// For a name that is not registered.
+    pub unknown: &'static ErrorInfo,
+    /// For a number out of range.
+    pub invalid: &'static ErrorInfo,
 }
 
 impl Check<'_> {
-    fn push(&mut self, info: &'static ErrorInfo, field: &str, measured: impl Into<String>, limit: impl Into<String>) {
+    pub fn push(
+        &mut self,
+        info: &'static ErrorInfo,
+        field: &str,
+        measured: impl Into<String>,
+        limit: impl Into<String>,
+    ) {
         self.errors.push(AngineError::new(info, format!("{} {field}", self.file), measured, limit));
     }
 
-    fn name<'n>(&mut self, field: &str, value: &str, known: impl Iterator<Item = &'n str> + Clone) -> u16 {
+    pub fn name<'n>(&mut self, field: &str, value: &str, known: impl Iterator<Item = &'n str> + Clone) -> u16 {
         match known.clone().position(|n| n == value) {
             Some(i) => i as u16,
             None => {
                 let hint = known.min_by_key(|n| distance(value, n)).map_or("no names registered".into(), str::to_owned);
-                self.push(error::ITEM_UNKNOWN_NAME, field, value, hint);
+                self.push(self.unknown, field, value, hint);
                 0
             }
         }
     }
 
-    fn number(&mut self, field: &str, v: f32, min: f32, max: f32) -> f32 {
+    pub fn number(&mut self, field: &str, v: f32, min: f32, max: f32) -> f32 {
         if !(v >= min && v <= max) {
-            self.push(error::ITEM_VALUE_INVALID, field, v.to_string(), format!("{min} to {max}"));
+            self.push(self.invalid, field, v.to_string(), format!("{min} to {max}"));
             return min;
         }
         v
@@ -431,6 +441,40 @@ fn convert(name: &str, raw: File, names: &Names, c: &mut Check) -> Item {
     Item { name: name.to_owned(), model, socket, action, buffer, clips, sounds }
 }
 
+/// `(name, path, text)` of every `*.ron` in `dir`, sorted, and what could not be read.
+pub(super) fn read_folder(dir: &Path, info: &'static ErrorInfo) -> (Vec<(String, String, String)>, Vec<AngineError>) {
+    let unreadable = |path: &Path, e: std::io::Error| {
+        let limit = "a readable folder of .ron files";
+        AngineError::new(info, path.display().to_string(), e.to_string(), limit)
+    };
+    let (mut files, mut errors) = (Vec::new(), Vec::new());
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => return (files, vec![unreadable(dir, e)]),
+    };
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(e) => {
+                errors.push(unreadable(dir, e));
+                continue;
+            }
+        };
+        if path.extension().is_none_or(|x| x != "ron") {
+            continue;
+        }
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                files.push((name, path.display().to_string(), text));
+            }
+            Err(e) => errors.push(unreadable(&path, e)),
+        }
+    }
+    files.sort();
+    (files, errors)
+}
+
 /// The loaded items, sorted by name.
 #[derive(Debug, Default)]
 pub struct ItemSet(Vec<Item>);
@@ -443,7 +487,8 @@ impl ItemSet {
         for &(name, label, text) in files {
             match crate::core::data_ron().from_str::<File>(text) {
                 Ok(raw) => {
-                    let mut check = Check { file: label, errors: Vec::new() };
+                    let (unknown, invalid) = (error::ITEM_UNKNOWN_NAME, error::ITEM_VALUE_INVALID);
+                    let mut check = Check { file: label, errors: Vec::new(), unknown, invalid };
                     items.push(convert(name, raw, names, &mut check));
                     errors.append(&mut check.errors);
                 }
@@ -456,33 +501,7 @@ impl ItemSet {
 
     /// Every `*.ron` in `dir`.
     pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<AngineError>> {
-        let dir = dir.as_ref();
-        let unreadable = |path: &Path, e: std::io::Error| {
-            let limit = "a readable folder of .ron files";
-            AngineError::new(error::ITEM_FILE_UNREADABLE, path.display().to_string(), e.to_string(), limit)
-        };
-        let entries = std::fs::read_dir(dir).map_err(|e| vec![unreadable(dir, e)])?;
-        let (mut files, mut errors) = (Vec::new(), Vec::new());
-        for entry in entries {
-            let path = match entry {
-                Ok(entry) => entry.path(),
-                Err(e) => {
-                    errors.push(unreadable(dir, e));
-                    continue;
-                }
-            };
-            if path.extension().is_none_or(|x| x != "ron") {
-                continue;
-            }
-            match std::fs::read_to_string(&path) {
-                Ok(text) => {
-                    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                    files.push((name, path.display().to_string(), text));
-                }
-                Err(e) => errors.push(unreadable(&path, e)),
-            }
-        }
-        files.sort();
+        let (files, mut errors) = read_folder(dir.as_ref(), error::ITEM_FILE_UNREADABLE);
         let borrowed: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str())).collect();
         match Self::parse(&borrowed, names) {
             Ok(set) if errors.is_empty() => Ok(set),

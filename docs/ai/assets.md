@@ -35,7 +35,7 @@ Every file goes through the engine's own reader and all errors are printed at on
 | `budgets.ron` | budgets |
 | `input.ron`, `bindings.ron`, `menu.ron`, `*.input.ron` | input bindings |
 | file in `lang/` or `play/`, a folder with `lang/`, or `story.ron` | story folder; `play/*.ron` scripts are played |
-| file in `items/`, `npcs/`, or next to `points.ron` | items / npcs folder |
+| file in `items/`, `explosives/`, `npcs/`, or next to `points.ron` | items / explosives / npcs folder |
 | file in `tables/` | the game's own data table: listed under `not checked` |
 | file in `effects/`, `characters/`, `input/` | particle effect / character / input bindings |
 
@@ -46,7 +46,7 @@ Names across files: the character name is the file stem of `characters/<name>.ro
 `character` and actions, and item clips, are checked against those files. Character clip names
 and event times are checked against the animations of the models in the same run. A missing
 source means those names are not checked. Never checked, because only the game has the lists:
-noises, item models, sockets, sounds, damage kinds and events, character event names, and budget
+noises, item models, sockets, sounds, damage kinds and events (also of explosives), character event names, and budget
 system names and values (only the syntax of `budgets.ron`). The report lists these under
 `not checked` (`not_checked` in JSON).
 

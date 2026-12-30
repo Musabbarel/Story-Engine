@@ -497,3 +497,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: Test dünyası hata düzeltmeleri (Opus-2) temiz kopyada GEÇTİ (477 test, clippy, fmt, play_stress 25), varlıklar bit düzeyinde yeniden üretildi, commit edildi. Kullanıcının oyun kaydı yeni sürümde oynatıldı: GPU %1 3,7 ms, en kötü simülasyon adımı 14,7 ms, bir karede 175 ms işlemci işi (yük 15); G2'de aranacak. G3 patlayıcı Opus-1'e verildi.
+
+## 2026-12-30 03:39
+- Ajan: alt ajan (Opus 5.6), G3 patlayıcı sistemi (motor tarafı)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `Explosives` yazıldı: RON dosyaları (E0560-E0563), tutma, fırlatma, yerleştirme, fitil, çarpma, hasar ve olay tetikleri, duvar koruması, itme, kırma (`Fractures::blast`), adım başına 8 patlamalı zincir, kayıt. `Bodies::parts` ve `Character::knock` eklendi, `angine check` `explosives/` klasörünü denetliyor. Temiz kopyada 477 test geçti, 0 kaldı, 12 atlandı; clippy ve fmt temiz. 8 patlama aynı adımda (yük 8-9): `Explosives::step` ortalama 1,79 ms, p99 2,37 ms, en kötü 2,68 ms; duvarlı sahnede 2,30 / 3,36 / 3,72 ms; ayırma 0. Oyuna bağlanmadı.
+
+## 2026-12-30 03:42
+- Ajan: F10 alt ajanı (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `angine bench --save-baseline/--baseline` (5 tekrar; sayılar birebir, süreler paylı; CPU için `cpu_thread_ms`), `angine new system`, `angine explain --markdown` + docs/ai/errors.md, docs/ai/costs.md (`--example costs`), docs/ai/bench.md. Temiz kopyada (yarım `vehicle` kodu çıkarılmış) clippy temiz; test 496 geçti, 1 kaldı (the_example_data_is_clean, başkalarının yarım örnek verisi), 26 atlandı; fmt farkı yalnız başkalarının dosyalarında. Maliyet sayfası yük 14-17 altında ölçüldü. Boş makinede gürültü ölçümü yapılmadı.
+
+## 2026-12-30 04:16
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: F10 parçaları (Sonnet-2) ve patlayıcı motor tarafı (Opus-1) birlikte temiz kopyada GEÇTİ (497 test, clippy, fmt), commit edildi. Gerileme kapısı değişmeyen derlemede hata verdi; sebep GPU saatinin 100-1300 MHz arasında gezmesi, `gpu_ms.p99` kapıdan çıkarıldı. Makine sakinken gece sahnesi 1080p kare %1 16,67 ms ölçüldü.

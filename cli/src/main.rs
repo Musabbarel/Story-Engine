@@ -1,10 +1,13 @@
-//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `check`, `explain`, `help`.
+//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `check`, `new`, `explain`, `help`.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod baseline;
 mod check;
+mod doc;
+mod new;
 
 use angine_engine::app::{self, BenchOptions, RunOptions, SceneKind};
 use angine_engine::core::error::{self, AngineError};
@@ -21,7 +24,7 @@ const DEFAULT_TRIANGLES: u32 = 100_000;
 const DEFAULT_DRAWS: u32 = 500;
 /// Sort keys hold 16 bits per material, and the stress scene makes one material per draw.
 const MAX_DRAWS: u32 = 65_536;
-const COMMANDS: &str = "run, bench, shader, pack, check, explain, help";
+const COMMANDS: &str = "run, bench, shader, pack, check, new, explain, help";
 
 const HELP: &str = "\
 angine - engine command for agents
@@ -43,6 +46,8 @@ USAGE
       N frames at 60 FPS, print frame/CPU/GPU times, draw counts and allocations.
       stress [--triangles T] [--draws D]: T triangles (default 100000) in D draw
       calls (default 500). night [--features LIST]: a lit street, LIST as for run.
+      --headless --save-baseline FILE: run 5 times and store the result. --headless
+      --baseline FILE: run 5 times, compare, exit 1 if worse (docs/ai/bench.md).
   angine shader FILE.glsl --out FILE.spv
       Compile a material shader (docs/ai/materials.md). Load the result with
       CustomShader::load. Needs glslc.
@@ -52,8 +57,13 @@ USAGE
   angine check PATH... [--json]
       Check .glb/.gltf files and game data (story, items, npcs, effects, characters,
       input, budgets.ron) in files or folders. Layout: docs/ai/assets.md.
+  angine new system NAME DIR
+      Write DIR/NAME.rs, a working gameplay system with its test, and print the
+      lines that register it.
   angine explain <code> [--json]
       Print cause and fix for an error code such as E0101.
+  angine explain --markdown
+      Print all codes as Markdown (docs/ai/errors.md).
   angine help
       Print this text.
 
@@ -68,6 +78,9 @@ enum Command {
     Run { scene: SceneKind, frames: u32, size: (u32, u32), screenshot: Option<PathBuf>, at: u32 },
     Bench { frames: u32, warmup: u32, scene: SceneKind, headless: bool, size: (u32, u32), json: bool },
     Explain { code: String, json: bool },
+    ErrorsDoc,
+    NewSystem { name: String, dir: PathBuf },
+    Gate(baseline::Gate),
     Pack { input: PathBuf, out: PathBuf, bake: Option<check::Bake>, json: bool },
     Check { paths: Vec<PathBuf>, json: bool },
 }
@@ -175,6 +188,7 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
             let (mut frames, mut warmup, mut headless, mut json) = (None, DEFAULT_WARMUP, false, false);
             let (mut scene, mut triangles, mut draws, mut features) = ("empty", None, None, None);
             let mut size = app::OUTPUT_SIZE;
+            let mut gate = None;
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--frames" => frames = Some(parse_num(a, &mut it, 1)?),
@@ -182,12 +196,19 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
                     "--headless" => headless = true,
                     "--size" => size = parse_size(a, &mut it)?,
                     "--json" => json = true,
+                    "--baseline" | "--save-baseline" => {
+                        if gate.is_some() {
+                            let limit = "one of --baseline, --save-baseline";
+                            return Err(arg_err(error::BAD_VALUE, a, "both or twice", limit));
+                        }
+                        gate = Some((PathBuf::from(value(a, &mut it, "a .json path")?), a == "--save-baseline"));
+                    }
                     "--scene" => scene = one_of(a, &mut it, &["empty", "stress", "night"])?,
                     "--features" => features = Some(NightFeatures::parse(value(a, &mut it, "all, none or names")?)?),
                     "--triangles" => triangles = Some(parse_num(a, &mut it, 1)?),
                     "--draws" => draws = Some(parse_num(a, &mut it, 1)?),
                     _ => {
-                        let known = "--frames N, --warmup W, --size WxH, --scene empty|stress|night, --triangles T, --draws D, --features LIST, --headless, --json";
+                        let known = "--frames N, --warmup W, --size WxH, --scene empty|stress|night, --triangles T, --draws D, --features LIST, --headless, --baseline FILE, --save-baseline FILE, --json";
                         return Err(arg_err(error::UNKNOWN_ARGUMENT, a, format!("`{a}`"), known));
                     }
                 }
@@ -209,7 +230,15 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
             } else {
                 SceneKind::Empty
             };
-            Ok(Command::Bench { frames, warmup, scene, headless, size, json })
+            let Some((path, save)) = gate else {
+                return Ok(Command::Bench { frames, warmup, scene, headless, size, json });
+            };
+            if !headless {
+                // A window can only be made once per process, and its present timing is not the engine's.
+                let limit = "--headless with --baseline or --save-baseline";
+                return Err(arg_err(error::HEADLESS_REQUIRED, "bench", "no --headless", limit));
+            }
+            Ok(Command::Gate(baseline::Gate { path, save, frames, warmup, scene, size, json }))
         }
         "shader" => {
             let (mut source, mut out) = (None, None);
@@ -229,7 +258,22 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
         }
         "pack" => check::parse_pack(&mut it),
         "check" => check::parse_check(&mut it),
+        "new" => {
+            let words: Vec<&String> = it.collect();
+            match words[..] {
+                [kind, name, dir] if kind == "system" => {
+                    Ok(Command::NewSystem { name: name.clone(), dir: PathBuf::from(dir) })
+                }
+                [kind, ..] if kind != "system" => {
+                    Err(arg_err(error::BAD_VALUE, "new", format!("`{kind}`"), "system (no scene or prop yet)"))
+                }
+                _ => Err(arg_err(error::MISSING_VALUE, "new", format!("{} words", words.len()), "system NAME DIR")),
+            }
+        }
         "explain" => {
+            if args[1..] == ["--markdown"] {
+                return Ok(Command::ErrorsDoc);
+            }
             let (mut code, mut json) = (None, false);
             for a in it {
                 match a.as_str() {
@@ -267,6 +311,9 @@ fn run(args: &[String], out: &mut impl Write) -> Result<(), AngineError> {
                 say(&format!("{} {}\n  cause: {}\n  fix: {}", info.code, info.name, info.cause, info.fix));
             }
         }
+        Command::ErrorsDoc => say(doc::errors_markdown().trim_end()),
+        Command::NewSystem { name, dir } => say(&new::system(&name, &dir)?),
+        Command::Gate(gate) => baseline::run(&gate, &mut say)?,
         Command::Pack { input, out, bake, json } => check::pack(&input, &out, bake, json, &mut say)?,
         Command::Check { paths, json } => check::check(&paths, json, &mut say)?,
         Command::Shader { source, out } => {
@@ -416,6 +463,20 @@ mod tests {
         }
         assert_eq!(code(parse(&a(&["run", "--size", "10x10"]))), "E0407");
         assert_eq!(code(parse(&a(&["explain"]))), "E0003");
+    }
+
+    #[test]
+    fn parses_baseline_and_new() {
+        let gate = ["bench", "--headless", "--frames", "5", "--baseline", "b.json"];
+        assert!(matches!(parse(&a(&gate)).unwrap(), Command::Gate(g) if !g.save && g.frames == 5));
+        assert_eq!(code(parse(&a(&["bench", "--frames", "5", "--save-baseline", "b.json"]))), "E0407");
+        let both = ["bench", "--frames", "5", "--baseline", "a", "--save-baseline", "b"];
+        assert_eq!(code(parse(&a(&both))), "E0004");
+        let new = Command::NewSystem { name: "door".into(), dir: "src".into() };
+        assert_eq!(parse(&a(&["new", "system", "door", "src"])).unwrap(), new);
+        assert_eq!(code(parse(&a(&["new", "scene", "x", "src"]))), "E0004");
+        assert_eq!(code(parse(&a(&["new", "system", "door"]))), "E0003");
+        assert_eq!(parse(&a(&["explain", "--markdown"])).unwrap(), Command::ErrorsDoc);
     }
 
     #[test]

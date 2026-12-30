@@ -415,6 +415,7 @@ G2 Kare hızı (Sonnet; ölçüm overseer):
 G3 Patlayıcı sistemi (tasarım ve çekirdek Opus veya Carbon, oyuna bağlama Sonnet; `engine/src/combat/explosion.rs`, `docs/ai/explosives.md`, `engine/examples/explosives.rs`):
 
 - [ ] Veri: `game/data/explosives/*.ron`: iç ve dış yarıçap, hasar, itme, azalma eğrisi, fitil süresi, tetik (süre, çarpma, hasar alma, hikaye olayı), parçacık, ses, ışık parlaması, kamera sarsıntısı. Hatalı alan kodlu hata verir, `angine check` denetler.
+- [~] Motor tarafı (2026-12-30, Opus): commit edildi, 497 test GEÇTİ. 8 bomba + 128 uyanık cisim + 8 kırılan panel aynı adımda, yük 3: patlama ortalama 1,30, %1 2,12, en kötü 3,30 ms; fizik ve kırılma dahil en kötü 4,3 ms; ayırma 0. Eksik: durağan pencere camı duvar gibi korur; aynı adımdaki ikinci patlama yeni kopan parçayı itmez. Kalan: oyuna bağlama, bağımsız test.
 - [ ] Etki: yarıçaptaki hedefler sabit kapasiteli sorguyla bulunur; duvar arkası ışınla kontrol edilir ve korunur; aynı `Damage` olayı üretilir (NPC, sandık, cam patlayıcıyı ayrıca bilmez); cisimler ve oyuncu itilir; kırılabilir nesne F8 yolundan kırılır, parçalar merkezden dışa savrulur.
 - [ ] Zincirleme: patlayan varil yanındakini patlatır; adım başına üst sınır, kalanı sonraki adıma kalır. Sıra belirlidir, kayıt ve oynatma bit düzeyinde aynı.
 - [ ] Test dünyası: atılabilen el bombası (basılı tut, bırakınca at, yerde seker) ve vurulunca patlayan varil; yanında cam, sandık, tuğla duvar.
@@ -571,8 +572,8 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 ### F10 AI katmanı ve örnek oyun
 
 - [ ] API'yi gözden geçir, tekrarlanan yolları sil, sürüm 1 olarak sabitle. (Carbon)
-- [ ] `api.md`, `costs.md`, `errors.md` üretimi ve CI güncellik denetimi. (Sonnet)
-- [ ] `bench` gerileme kapısı. (Sonnet)
+- [~] `api.md`, `costs.md`, `errors.md` üretimi ve CI güncellik denetimi. (Sonnet) `errors.md` ve `costs.md` üretiliyor, `errors.md` güncelliğini test denetliyor; `api.md` yok.
+- [x] `bench` gerileme kapısı. (Sonnet) `bench --save-baseline` / `--baseline`: sayılar tam eşit, GPU ortalaması +%30, ana thread süresi +%60. Planlanan %5 bu makinede gürültü yüzünden tutmuyor. GPU %1 kapıdan çıkarıldı: tümleşik GPU saati 100-1300 MHz arasında gezdiği için aynı derleme 1,46 veya 4,27 ms veriyor.
 - [ ] `techniques.md`: bölüm 8.6 tablosu, örnek ve ölçülen maliyetle. (Sonnet)
 - [ ] `systems.md`: ajanın kendi sistemini yazma rehberi. (Sonnet)
 - [ ] 5 dakikalık örnek: avluda sigara, arabaya binme, gece sürüşü, kontrol noktası, kırılan bir cam. (Sonnet, varlıklar Astra)
@@ -580,6 +581,9 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - [ ] Uçtan uca ajan testi: temiz bağlamlı ajan yalnızca dokümanla 1 dakikalık oyun ve bir özel sistem yazar. (Neon)
 - [ ] Linux ve Windows paketi. (Sonnet)
 - Kabul: örnek oyun ve ajanın yazdığı oyun bölüm 4 bütçelerini tutar. Ajan motor kaynak kodunu okumadan bitirir.
+
+- F10 parçaları (2026-12-30): `angine explain --markdown`, `angine new system`, `costs` örneği commit edildi, 497 test GEÇTİ. `new scene` ve `new prop` yok (sahne biçimi yok).
+- Sakin makine ölçümü (2026-12-30 03:58, yük 1): gece sahnesi hepsi açık 1080p kare %1 16,67 ms, en kötü 16,84; GPU %1 4,5-5,1 ms, ortalama 2,0-2,8. Kullanıcı kaydı 720p: kare %1 17,7 ms, en kötü 28 ms; en kötü adım 21 ms. Gece sahnesi 60 FPS TUTUYOR, oyunda tek tük uzun simülasyon adımı var (G2).
 
 ### F11 Devir teslim
 

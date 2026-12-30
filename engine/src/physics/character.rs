@@ -313,6 +313,18 @@ impl Character {
         Pose::at(position + Vec3::Y * (0.5 * self.height()))
     }
 
+    /// An impulse from outside in newton seconds, such as the push of `Explosives::step`. An upward part lifts the
+    /// character off the ground; without one a character on the ground keeps its feet. At most 15 m/s.
+    pub fn knock(&mut self, impulse: Vec3) {
+        if !impulse.is_finite() {
+            return;
+        }
+        self.velocity += (impulse / self.config.mass).clamp_length_max(15.0);
+        if impulse.y > 0.0 {
+            self.ground = None;
+        }
+    }
+
     /// Its body: despawn it together with the character.
     pub const fn body(&self) -> Handle<Body> {
         self.body

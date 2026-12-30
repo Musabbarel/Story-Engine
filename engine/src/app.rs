@@ -205,6 +205,8 @@ pub struct BenchReport {
     pub cpu_work_ms: MeanP99Max,
     /// Mean time blocked in fence wait and image acquire.
     pub cpu_blocked_ms: f64,
+    /// CPU time of the main thread inside the frame section: steady when other programs load the machine.
+    pub cpu_thread_ms: Option<MeanP99Max>,
     /// None when the queue does not support timestamps.
     pub gpu_ms: Option<MeanP99Max>,
     pub gpu_pass_ms: Option<GpuPasses>,
@@ -246,6 +248,7 @@ impl BenchReport {
                 self.cpu_work_ms.text(),
                 self.cpu_blocked_ms
             ),
+            format!("cpu thread ms: {}", gpu(self.cpu_thread_ms.as_ref())),
             format!("gpu ms:        {}", gpu(self.gpu_ms.as_ref())),
             format!("  shadow:      {}", gpu(passes.map(|p| &p.shadow))),
             format!("  forward:     {}", gpu(passes.map(|p| &p.forward))),
@@ -290,6 +293,7 @@ struct Bench {
     frame_ms: Vec<f64>,
     cpu_ms: Vec<f64>,
     blocked_ms: Vec<f64>,
+    thread_ms: Vec<f64>,
     gpu: Vec<GpuTimes>,
     allocs: Vec<u64>,
 }
@@ -308,6 +312,7 @@ impl Bench {
             frame_ms: samples(),
             cpu_ms: samples(),
             blocked_ms: samples(),
+            thread_ms: samples(),
             gpu: Vec::with_capacity(frames as usize),
             allocs: Vec::with_capacity(frames as usize),
         }
@@ -320,7 +325,9 @@ impl Bench {
         let start = Instant::now();
         measure::section_begin();
         let t = self.scopes.begin();
+        let cpu_before = measure::thread_cpu_ms();
         let result = self.stage.draw(size, self.drawn, orbit, &mut self.scopes);
+        let thread_ms = measure::thread_cpu_ms().zip(cpu_before).map(|(after, before)| after - before);
         self.scopes.end(Scope::Frame, t);
         let allocs = measure::section_end();
         self.drawn = self.drawn.wrapping_add(1);
@@ -341,6 +348,7 @@ impl Bench {
         self.cpu_ms.push(s.last_ms(Scope::Frame));
         // Headless frames have no acquire; its last value then stays 0.
         self.blocked_ms.push(s.last_ms(Scope::FenceWait) + s.last_ms(Scope::Acquire));
+        self.thread_ms.extend(thread_ms);
         self.allocs.push(allocs);
         self.gpu.extend(gpu);
         Ok(())
@@ -351,7 +359,7 @@ impl Bench {
     }
 
     fn clear_samples(&mut self) {
-        for samples in [&mut self.frame_ms, &mut self.cpu_ms, &mut self.blocked_ms] {
+        for samples in [&mut self.frame_ms, &mut self.cpu_ms, &mut self.blocked_ms, &mut self.thread_ms] {
             samples.clear();
         }
         self.gpu.clear();
@@ -391,6 +399,7 @@ impl Bench {
             cpu_ms: MeanP99Max::of(&self.cpu_ms),
             cpu_work_ms: MeanP99Max::of(&work),
             cpu_blocked_ms: measure::mean(&self.blocked_ms),
+            cpu_thread_ms: (!self.thread_ms.is_empty()).then(|| MeanP99Max::of(&self.thread_ms)),
             gpu_ms: has_gpu.then(|| gpu(&|g| g.total_ms)),
             gpu_pass_ms: has_gpu.then(|| GpuPasses {
                 shadow: gpu(&|g| g.shadow_ms),

@@ -1,5 +1,5 @@
 //! Runtime fracture. See docs/ai/fracture.md for the fixed-step order and body budget.
-use crate::combat::Damage;
+use crate::combat::{BLAST_SPEED, Damage};
 use crate::core::error::{AngineError, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
@@ -316,6 +316,7 @@ impl Fractures {
                     b,
                     i,
                     Strike { point, direction: Vec3::ZERO, strength: 0.0, radius: f32::INFINITY, solved: false },
+                    None,
                 );
                 count += 1;
             }
@@ -328,10 +329,34 @@ impl Fractures {
             return false;
         }
         let Some(i) = self.objects.iter().position(|o| o.owns(h) && strength > o.threshold) else { return false };
-        self.release(b, i, strike);
+        self.release(b, i, strike, None);
         true
     }
-    fn release(&mut self, b: &mut Bodies, id: usize, strike: Strike) {
+    /// The material of the object `h` belongs to, and whether that object is still whole. `None` for
+    /// bodies without a fracture record and for loose pieces.
+    pub fn part(&self, h: Handle<Body>) -> Option<(Material, bool)> {
+        self.objects.iter().find(|o| o.owns(h)).map(|o| (o.material, o.intact == Some(h)))
+    }
+    /// An explosion at `center` hits the object of body `h` with `strength` N s at its nearest point.
+    /// `impulse_at(metres)` is what reaches a piece that far away: more than the threshold detaches it,
+    /// and every piece that comes loose flies away from `center`, at most `BLAST_SPEED`.
+    pub fn blast(
+        &mut self,
+        b: &mut Bodies,
+        h: Handle<Body>,
+        center: Vec3,
+        strength: f32,
+        impulse_at: &dyn Fn(f32) -> f32,
+    ) -> bool {
+        if !center.is_finite() || !strength.is_finite() {
+            return false;
+        }
+        let Some(i) = self.objects.iter().position(|o| o.owns(h) && strength > o.threshold) else { return false };
+        let strike = Strike { point: center, direction: Vec3::ZERO, strength, radius: 0.0, solved: false };
+        self.release(b, i, strike, Some(impulse_at))
+    }
+    /// False when nothing came loose: only a blast on an object that is broken already.
+    fn release(&mut self, b: &mut Bodies, id: usize, strike: Strike, blast: Option<&dyn Fn(f32) -> f32>) -> bool {
         let Strike { point, direction, strength, radius, solved } = strike;
         let o = &mut self.objects[id];
         let parent = o.intact.and_then(|h| b.get(h));
@@ -346,7 +371,11 @@ impl Fractures {
                 continue;
             }
             let distance = point.distance_squared(world(p.center));
-            if distance <= radius * radius || o.material == Material::Ceramic {
+            let hit = match blast {
+                Some(impulse_at) => impulse_at(distance.sqrt()) > o.threshold,
+                None => distance <= radius * radius,
+            };
+            if hit || o.material == Material::Ceramic {
                 direct |= 1 << i;
             }
             if distance < nearest.0 {
@@ -354,6 +383,10 @@ impl Fractures {
             }
         }
         if direct == 0 {
+            // A blast asks once for each standing piece: those out of reach must not fall one by one.
+            if blast.is_some() && o.intact.is_none() {
+                return false;
+            }
             direct = nearest.1;
         }
         let removed = direct | o.unsupported(o.detached | direct);
@@ -377,7 +410,10 @@ impl Fractures {
                 p.state = State::Gone;
             } else {
                 let mut velocity = parent.map_or(Vec3::ZERO, |body| body.velocity_at(center)) - inherited;
-                if direct & (1 << i) != 0 {
+                if let Some(impulse_at) = blast {
+                    let speed = (impulse_at(point.distance(center)) / p.mass).min(BLAST_SPEED);
+                    velocity += (center - point).try_normalize().unwrap_or(Vec3::Y) * speed;
+                } else if direct & (1 << i) != 0 {
                     velocity += kick;
                 }
                 let spin = parent.map_or(Vec3::ZERO, Body::spin);
@@ -394,6 +430,7 @@ impl Fractures {
                 b.despawn(h);
             }
         }
+        true
     }
 
     /// Once per step, after consuming all hits. Returns the number of new bodies.

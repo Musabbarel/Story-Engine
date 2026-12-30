@@ -409,6 +409,11 @@ impl Bodies {
     pub fn iter(&self) -> impl Iterator<Item = (Handle<Body>, &Body)> {
         self.pool.iter()
     }
+    /// The placed shapes of one body. Empty for a stale handle.
+    pub fn parts(&self, body: Handle<Body>) -> impl Iterator<Item = &Collider> {
+        let parts = self.pool.get(body).map_or(&[][..], |b| &b.parts[..b.part_count as usize]);
+        parts.iter().map(|&i| &self.colliders[i as usize])
+    }
     /// The body behind `ObjectId::Moving`, from a query or an impact.
     pub fn handle(&self, object: ObjectId) -> Option<Handle<Body>> {
         match object {

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use angine_engine::anim::{Bone, Character, Clip, Skeleton, Tracks, Transform};
-use angine_engine::combat::{ClipInfo, ItemSet, Markers, Names as ItemNames};
+use angine_engine::combat::{ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Markers, Names as ItemNames};
 use angine_engine::core::error::{self, AngineError};
 use angine_engine::core::input::ActionMap;
 use angine_engine::core::system::Scheduler;
@@ -144,6 +144,7 @@ enum Kind {
     Character,
     Story,
     Items,
+    Explosives,
     Npcs,
     Effect,
     Input,
@@ -158,6 +159,7 @@ impl Kind {
             Kind::Character => "characters",
             Kind::Story => "story",
             Kind::Items => "items",
+            Kind::Explosives => "explosives",
             Kind::Npcs => "npcs",
             Kind::Effect => "effects",
             Kind::Input => "input",
@@ -199,6 +201,7 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
     }
     match folder(dir) {
         "items" => whole(Kind::Items, dir),
+        "explosives" => whole(Kind::Explosives, dir),
         "npcs" => whole(Kind::Npcs, dir),
         "effects" => file(Kind::Effect),
         "tables" => file(Kind::Table),
@@ -510,6 +513,42 @@ fn items(run: &mut Run, known: &Actions) {
     }
 }
 
+fn explosives(run: &mut Run) {
+    // Particle effects are files, so their names are known when the run includes them.
+    let effects: Vec<String> =
+        run.of(Kind::Effect).iter().map(|p| p.file_stem().unwrap_or_default().to_string_lossy().into_owned()).collect();
+    for dir in run.of(Kind::Explosives) {
+        run.not_checked.insert("explosive damage kind, sound and event names (the game supplies the lists)".into());
+        let have = !effects.is_empty();
+        if !have {
+            run.not_checked.insert("explosive effect names (no effects/*.ron among the paths)".into());
+        }
+        let mut names: [BTreeSet<String>; 4] = Default::default();
+        names[1].extend(effects.iter().cloned());
+        const FIELDS: [&str; 4] = ["kind", "effect", "sound", "triggers.Event"];
+        let errors = learning(
+            &mut names,
+            |names| {
+                let [kinds, effects, sounds, events] =
+                    names.each_ref().map(|n| n.iter().map(String::as_str).collect::<Vec<_>>());
+                let names = ExplosiveNames { kinds: &kinds, effects: &effects, sounds: &sounds, events: &events };
+                ExplosiveSet::load_dir(&dir, &names).err().unwrap_or_default()
+            },
+            |names, e| {
+                if e.info.code != error::EXPLOSIVE_UNKNOWN_NAME.code {
+                    return false;
+                }
+                match FIELDS.iter().position(|f| *f == field(e)) {
+                    Some(1) if have => false,
+                    Some(i) => names[i].insert(e.measured.clone()),
+                    None => false,
+                }
+            },
+        );
+        run.errors.extend(errors);
+    }
+}
+
 fn story(run: &mut Run) {
     for dir in run.of(Kind::Story) {
         if let Err(StoryErrors(e)) = Story::load_dir(&dir) {
@@ -554,6 +593,7 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     let known = characters(&mut run);
     story(&mut run);
     items(&mut run, &known);
+    explosives(&mut run);
     npcs(&mut run, &known);
     tables(&mut run);
     for path in run.of(Kind::Effect) {

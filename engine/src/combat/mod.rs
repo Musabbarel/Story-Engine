@@ -1,9 +1,11 @@
-//! Items, weapons and damage. Docs: docs/ai/items.md.
+//! Items, weapons, damage (docs/ai/items.md) and explosives (docs/ai/explosives.md).
 //!
 //! The engine knows no "sword" or "gun": an item file configures one use-action, and every way of
 //! hurting something ends in the same `Damage` event.
 
 mod ballistics;
+mod explosion;
+mod explosive;
 mod item;
 mod melee;
 #[cfg(test)]
@@ -11,6 +13,8 @@ mod tests;
 mod weapon;
 
 pub use ballistics::{Ballistics, BallisticsSave, Casing, MARKS, Mark, Projectile, SHELLS, SHOTS};
+pub use explosion::{BLAST_SPEED, BLASTS, Blast, BlastScene, Charge, Explosives, ExplosivesSave, ExplosivesStats};
+pub use explosive::{Explosive, ExplosiveNames, ExplosiveSet, Falloff, Flash, Shake};
 pub use item::{ActionDef, ClipInfo, ClipName, Item, ItemSet, Marker, Markers, MeleeDef, Names, ShotDef, SoundName};
 pub use melee::{MAX_TARGETS, Melee, MeleeSave};
 pub use weapon::{Recoil, Weapon, WeaponInput, WeaponOut, WeaponSave, WeaponState};

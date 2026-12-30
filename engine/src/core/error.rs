@@ -33,6 +33,21 @@ catalog! {
     UNKNOWN_ERROR_CODE = "E0005", "unknown_error_code",
         "`angine explain` was given a code that is not in the catalog.",
         "Use a code printed in an error message, for example E0001. The error shows all valid codes.";
+    NEW_NAME_INVALID = "E0006", "new_name_invalid",
+        "`angine new` was given a name that cannot be used for a Rust module and type.",
+        "Use snake_case such as door_timer.";
+    NEW_FILE_FAILED = "E0007", "new_file_failed",
+        "`angine new` could not create the file: it already exists or the folder is not writable.",
+        "Choose another name or folder. Existing files are never overwritten.";
+    BASELINE_FILE = "E0008", "baseline_file",
+        "The bench baseline file cannot be read or written, or is not a baseline of this version.",
+        "Check the path, or make it again with `angine bench ... --save-baseline FILE`.";
+    BASELINE_MISMATCH = "E0009", "baseline_mismatch",
+        "The baseline was made on another device or with another resolution, scene, build type or frame count.",
+        "Run with the settings shown in sınır, or save a new baseline on this machine.";
+    BENCH_REGRESSION = "E0010", "bench_regression",
+        "Values of this bench run are worse than the baseline by more than allowed.",
+        "Find the change that did it. If it is intended, save a new baseline.";
     VULKAN_LOADER_MISSING = "E0100", "vulkan_loader_missing",
         "The Vulkan loader library (libvulkan.so.1) could not be loaded.",
         "Install the Vulkan loader and a GPU driver (Linux: vulkan-icd-loader plus vulkan-intel, vulkan-radeon or nvidia-utils).";
@@ -177,6 +192,18 @@ catalog! {
     ITEM_CLIP_MISSING = "E0554", "item_clip_missing",
         "An item has no clip for an action it needs.",
         "Add draw, idle, use and holster under `clips`; a Shoot item also needs reload.";
+    EXPLOSIVE_FILE_UNREADABLE = "E0560", "explosive_file_unreadable",
+        "The explosives folder or an explosive file cannot be read.",
+        "Check the path and permissions of explosives/*.ron.";
+    EXPLOSIVE_PARSE = "E0561", "explosive_parse",
+        "An explosive file is not valid RON for the explosive format (syntax, unknown field, missing field).",
+        "Fix the line and column shown. Format: docs/ai/explosives.md.";
+    EXPLOSIVE_UNKNOWN_NAME = "E0562", "explosive_unknown_name",
+        "An explosive file uses a damage kind, particle effect, sound or story event that does not exist.",
+        "Use the closest registered name shown in sınır, or register the new one.";
+    EXPLOSIVE_VALUE_INVALID = "E0563", "explosive_value_invalid",
+        "A number in an explosive file is out of range or not finite, or a trigger is listed twice.",
+        "Set the named field inside the printed range. Metres, seconds, newton seconds.";
     AUDIO_FILE_UNREADABLE = "E0900", "audio_file_unreadable",
         "A sound file could not be opened or read.",
         "Check the path and permissions of the .wav or .ogg file.";

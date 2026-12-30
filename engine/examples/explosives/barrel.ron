@@ -1,0 +1,8 @@
+// A fuel barrel: any hit sets it off, so a row of them goes up one after the other.
+(
+    inner: 0.8, outer: 4.0, damage: 120.0, kind: "blast", impulse: 300.0,
+    triggers: [Damage, Event("alarm")],
+    effect: "flash", sound: "boom",
+    flash: (color: (1.0, 0.6, 0.3), intensity: 60.0, seconds: 0.25),
+    shake: (strength: 0.8, seconds: 0.7),
+)

@@ -63,6 +63,30 @@ impl Scopes {
     }
 }
 
+// ----------------------------------------------------------- thread time
+
+/// CPU time used by the calling thread, in ms. Unlike wall time it does not count waiting or preemption.
+/// `None` where it is not available (only Linux so far). Never allocates.
+pub fn thread_cpu_ms() -> Option<f64> {
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    {
+        #[repr(C)]
+        struct Timespec {
+            seconds: i64,
+            nanos: i64,
+        }
+        unsafe extern "C" {
+            fn clock_gettime(clock: i32, out: *mut Timespec) -> i32;
+        }
+        let mut t = Timespec { seconds: 0, nanos: 0 };
+        // SAFETY: CLOCK_THREAD_CPUTIME_ID (3) writes one timespec into the valid struct given.
+        let ok = unsafe { clock_gettime(3, &mut t) } == 0;
+        ok.then_some(t.seconds as f64 * 1e3 + t.nanos as f64 / 1e6)
+    }
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+    None
+}
+
 // ----------------------------------------------------------- percentiles
 
 pub fn mean(v: &[f64]) -> f64 {

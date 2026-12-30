@@ -111,7 +111,7 @@ fn the_example_data_is_clean() {
     assert_eq!((code, stderr.as_str()), (0, ""), "{stdout}");
     let v = json(&stdout);
     assert_eq!(v["warnings"].as_array().unwrap().len(), 0, "{stdout}");
-    for (kind, n) in [("story", 4), ("items", 3), ("npcs", 5), ("effects", 10), ("input", 1)] {
+    for (kind, n) in [("story", 4), ("items", 3), ("explosives", 2), ("npcs", 5), ("effects", 10), ("input", 1)] {
         assert_eq!(v["checked"][kind], n, "{kind}: {stdout}");
     }
     assert!(!v["not_checked"].as_array().unwrap().is_empty(), "{stdout}");
@@ -123,6 +123,11 @@ fn every_problem_of_every_kind_is_reported_at_once() {
     t.write("model.glb", b"junk");
     t.write("effects/a.ron", "(oops: 1)");
     t.write("items/b.ron", "(model: ");
+    t.write(
+        "explosives/bomb.ron",
+        "(inner: 9, outer: 5, damage: 1, kind: \"k\", impulse: 1, triggers: [Damage], effect: \"b\", sound: \"s\", \
+         flash: (color: (1, 1, 1), intensity: 1, seconds: 1), shake: (strength: 1, seconds: 1))",
+    );
     t.write("npcs/points.ron", "(points: [(name: \"a\", at: (0, 0, 0))])");
     t.write("npcs/c.ron", "(character: \"x\", start: \"nowhere\")");
     t.write("story/story.ron", "(flags: ");
@@ -133,12 +138,12 @@ fn every_problem_of_every_kind_is_reported_at_once() {
     t.write("mystery.ron", "()");
     let (code, stdout, stderr) = angine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1, "{stdout}");
-    for code in ["E0701", "E1001", "E1052", "E0304", "E0203"] {
+    for code in ["E0701", "E1001", "E1052", "E0304", "E0203", "E0562", "E0563"] {
         if code != "E1001" {
             assert_fixed_format(&stderr, code);
         }
     }
-    for file in ["model.glb", "a.ron", "b.ron", "c.ron", "d.ron", "budgets.ron", "input.ron", "story.ron"] {
+    for file in ["model.glb", "a.ron", "b.ron", "bomb.ron", "c.ron", "d.ron", "budgets.ron", "input.ron", "story.ron"] {
         assert!(stderr.contains(file), "{file} not reported:\n{stderr}");
     }
     assert!(stderr.contains("nowhere"), "{stderr}");
