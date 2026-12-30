@@ -448,9 +448,9 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 
 Hedef: `target/shots/hedef-buz.png` tarzında bir oyun (donmuş göl, karlı orman, üç karakter, buzda yansıma) bu motorla sorunsuz çalışsın. Hepsi seçenek: oyunu yapan ajan açar veya kapatır. Kapalıyken maliyet 0 ve bugünkü görüntü aynı kalır.
 
-- [ ] Çizim boyutu seçeneği: küçük çizip büyütme (varsayılan 427x240), sabit başka boyut, veya doğrudan pencere boyutunda (native; pencere değişince uyar). (Opus-1)
-- [ ] Keskin modda kenar yumuşatma gerekli mi: ölç ve resimle karar ver; gerekiyorsa seçenek. (Opus-1)
-- [ ] Ayna yansıması: malzeme seçeneği. Buz, su, cam, duvar aynası; her yöndeki düz yüzey. Hareketli ve iskeletli nesneler yansır. Yüzey görünmüyorsa geçiş hiç çizilmez; boyut, uzaklık ve sade model ayarı var. (Opus-1)
+- [x] Çizim boyutu seçeneği: küçük çizip büyütme (varsayılan 427x240), sabit başka boyut, veya doğrudan pencere boyutunda (native; pencere değişince uyar). (Opus-1)
+- [x] Keskin modda kenar yumuşatma: gerekli çıktı, FXAA seçeneği (`anti_alias`, 720p'de 0,87 ms). (Opus-1)
+- [x] Ayna yansıması: malzeme seçeneği. Buz, su, cam, duvar aynası; her yöndeki düz yüzey. Hareketli ve iskeletli nesneler yansır. Yüzey görünmüyorsa geçiş hiç çizilmez; boyut, uzaklık ve sade model ayarı var. (Opus-1)
 - [x] Bütçe profili: `retro` (bugünkü sınırlar, varsayılan) ve `detailed` (karakter, bitki, doku sınırları yüksek). `check` ve `pack` aynı profili okur. Sınırlar ölçümle kesinleşir. (Astra-1)
 - [x] Kanıt sahnesi (`sample/winter_lake`): donmuş göl, orman, üç karakter, bank, termos. Kendi modellerimiz, hedef resmin kopyası değil. (Astra-1)
 - [ ] Ölçüm, boş makinede: 427x240, 854x480, 1280x720, 1920x1080; yansıma açık ve kapalı. Kabul: 1280x720'de kare %1 ≤ 16,67 ms. Tutmazsa gerçek sayıyı yaz, sınırı gevşetme. (overseer)
