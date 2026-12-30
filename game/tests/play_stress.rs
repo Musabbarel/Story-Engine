@@ -69,7 +69,7 @@ fn empty_magazine_reload_and_swap() {
     for i in [2, 1, 0] {
         take(&mut d, i);
     }
-    assert_eq!(d.game.world().owned, [true; 3]);
+    assert_eq!(d.game.world().owned[..3], [true; 3]);
     d.look_at(vec3(2., 10., -5.));
     for _ in 0..13 {
         d.click();
@@ -123,7 +123,7 @@ fn carry_blocks_fire_and_reset_releases() {
     d.walk(-10., -3., 220);
     d.tap(F5);
     assert!(d.game.world().carried.is_none());
-    assert_eq!(d.game.world().owned, [false; 3]);
+    assert_eq!(d.game.world().owned, [false; 4]);
 }
 
 #[test]

@@ -9,6 +9,8 @@
         (id: "crate", prompt: "prompt.crate", distance: 2.0, kind: Press),
         (id: "carried", prompt: "prompt.put_down", distance: 3.0, kind: Press),
         (id: "guard", prompt: "prompt.talk", distance: 2.5, kind: Press, do: [StartDialogue("guard")]),
+        (id: "grenade", prompt: "prompt.grenade", distance: 2.5, kind: Press),
+        (id: "barrel", prompt: "prompt.barrel", distance: 2.0, kind: Press),
     ],
     triggers: [
         (id: "checkpoint_01", on: Enter(Sphere(center: (0.0, 0.0, 9.0), radius: 1.5)), repeat: 5.0,

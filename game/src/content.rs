@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use angine_engine::anim::{Character, Clip, Skeleton};
-use angine_engine::combat::{ClipInfo, ItemSet, Names};
+use angine_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Names};
 use angine_engine::core::error::{self, AngineError};
 use angine_engine::core::input::ActionMap;
 use angine_engine::particles::Effect;
@@ -13,12 +13,19 @@ use glam::Mat4;
 use serde::Deserialize;
 
 /// Item names, in slot order.
-pub const ITEMS: [&str; 3] = ["pistol", "sword", "cup"];
+pub const ITEMS: [&str; 4] = ["pistol", "sword", "cup", "grenade"];
+/// The slot of the thrown item.
+pub const GRENADE: usize = 3;
+/// Damage kinds of items and explosives.
+pub const KINDS: [&str; 3] = ["bullet", "blade", "blast"];
+/// `KINDS` index of blast damage.
+pub const BLAST: u16 = 2;
 /// Sound names items and materials may use; `SoundBank` generates them.
-pub const SOUNDS: [&str; 9] = ["shot", "step", "hit", "glass", "wood", "brick", "ceramic", "door", "click"];
-/// Animation marker names in `characters/*.ron`: the combat markers, then footsteps.
-pub const EVENTS: [&str; 5] = ["hit_start", "hit_end", "eject", "reload_done", "foot"];
-pub const EFFECTS: [&str; 6] = ["muzzle", "spark", "dust_glass", "dust_wood", "dust_brick", "dust_ceramic"];
+pub const SOUNDS: [&str; 10] = ["shot", "step", "hit", "glass", "wood", "brick", "ceramic", "door", "click", "boom"];
+/// Animation marker names in `characters/*.ron`: the combat markers, footsteps, and the frame a throw lets go.
+pub const EVENTS: [&str; 6] = ["hit_start", "hit_end", "eject", "reload_done", "foot", "release"];
+pub const EFFECTS: [&str; 9] =
+    ["muzzle", "spark", "dust_glass", "dust_wood", "dust_brick", "dust_ceramic", "explosion", "smoke", "blast_dust"];
 
 /// One model with a skeleton and its actions.
 pub struct Rig {
@@ -50,6 +57,9 @@ pub struct Content {
     pub person: Rig,
     pub hands: Rig,
     pub items: ItemSet,
+    pub explosives: ExplosiveSet,
+    /// Grenades in a stack, from `items/grenade.ron`.
+    pub stack: u8,
     pub effects: Vec<Arc<Effect>>,
     /// (effect, sound) indices by `fracture::Material`.
     pub materials: [(usize, usize); 5],
@@ -102,17 +112,27 @@ impl Content {
 
         let clips: Vec<ClipInfo> =
             hands.character.actions().iter().filter_map(|a| hands.character.clip_info(a.name(), &EVENTS)).collect();
-        let names = Names {
-            models: &ITEMS,
-            sockets: &["hand_r"],
-            sounds: &SOUNDS,
-            clips: &clips,
-            kinds: &["bullet", "blade"],
-            events: &[],
-        };
+        let names =
+            Names { models: &ITEMS, sockets: &["hand_r"], sounds: &SOUNDS, clips: &clips, kinds: &KINDS, events: &[] };
         let items = ItemSet::load_dir(data.join("items"), &names)?;
         if let Some(missing) = ITEMS.iter().find(|n| items.get(n).is_none()) {
             return Err(vec![fail(format!("items/{missing}.ron"), "no such item", "one file per slot")]);
+        }
+        let ActionDef::Consume { uses, .. } = items.get(ITEMS[GRENADE]).expect("checked above").action else {
+            return Err(vec![fail("items/grenade.ron", "not Consume", "use: Consume(..)")]);
+        };
+        let stack = u8::try_from(uses).map_err(|_| vec![fail("items/grenade.ron", uses.to_string(), "1..=255")])?;
+        if hands.character.action("grenade_hold").is_none() {
+            return Err(vec![fail("hands.ron", "no grenade_hold", "an action grenade_hold")]);
+        }
+        let lets_go = |(_, event): (_, usize)| EVENTS.get(event) == Some(&"release");
+        if !hands.character.action("grenade_throw").is_some_and(|a| a.markers().any(lets_go)) {
+            return Err(vec![fail("hands.ron", "no release in grenade_throw", "an event `release`")]);
+        }
+        let names = ExplosiveNames { kinds: &KINDS, effects: &EFFECTS, sounds: &SOUNDS, events: &[] };
+        let explosives = ExplosiveSet::load_dir(data.join("explosives"), &names)?;
+        if let Some(missing) = ["barrel", "grenade"].iter().find(|n| explosives.id(n).is_none()) {
+            return Err(vec![fail(format!("explosives/{missing}.ron"), "no such explosive", "barrel and grenade")]);
         }
         if hands.skeleton.socket("hand_r").is_none() {
             return Err(vec![fail("hands.glb", "no bone hand_r", "a bone named hand_r")]);
@@ -136,6 +156,6 @@ impl Content {
             *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)?);
         }
         let map = ActionMap::load(&data.join("input.ron")).map_err(|e| vec![e])?;
-        Ok(Content { data: data.to_owned(), level, person, hands, items, effects, materials, map })
+        Ok(Content { data: data.to_owned(), level, person, hands, items, explosives, stack, effects, materials, map })
     }
 }

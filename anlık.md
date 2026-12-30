@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 01:42. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 05:31 (sistem saati; aşağıdaki 05:40-05:42 kayıtları saatten ileri yazılmış). Temizlik sonrası kontrol yapıldı: 3/3 çalışıyor, pencere 36,5 / 127 birim, çalışanların context'i en çok 164k. Bildirim bekleniyor. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -8,12 +8,12 @@ Son güncelleme: 2026-12-30 01:42. `/clear` sonrası önce bu dosyanın tamamın
 
 ## İlk yapılacaklar (/clear sonrası)
 
-Overseer 30 Aralık 01:40 civarı kendini temizledi (context 608k idi). Kullanıcı gece modunun sürmesini istedi; dönünce test dünyası ekranında açılacak.
+Overseer 05:42'de kendini ikinci kez temizledi (context 300k, token tasarrufu; compact sayısı 0). Kullanıcı gece modunun sürmesini istedi.
 
-1. Context ölçüldü (01:37): overseer 67k, Opus-1 75k, Sonnet-2 182k; Opus-2 637k ve Carbon-1/2 yalnızca temiz bağlamla başlar. 380k ayarı yerinde, ama gerçek compact henüz olmadı: ilkinde `~/.agents/context-guard/` sayacına bak.
-2. Kullanıcı 01:39-01:46 oynadı, beğendi; istekleri `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). Gece modunu kapatmadı, sürüyor. Dağıtım (biri boşalınca, hepsi `freshContext: true`): Opus-2 hata düzeltmesi commit edilince Sonnet-2 G1 + G2 kare sınırı; Opus-2 G3 patlayıcı çekirdeği; 05:05 sonrası Astra-1 G4 kollar; sonra G5. G1 ve G3 ikisi de `game/` ister: G3 önce yalnızca `engine/` tarafı, oyuna bağlama G1'den sonra. Kayıt: `target/oynanis/kullanici-0139.rec` (12.974 adım); ekransız oynatma başlangıç noktasında kalıyor, sebep 6. hata olabilir, düzeltmeden sonra yeniden dene.
-3. (05:25) Sonnet-2'nin G1 + G2 teslimi temiz kopyada doğrulanıyor (`son_temiz`; `errors.md` araçsız üretildi; tüm testler `--no-fail-fast` ile yeniden koşulacak). Geçince commit et, sonra Sonnet-2'ye ver: patlayıcı 5 hatası (`engine/tests/explosives_stress.rs`, Astra-2; kayıt hatası için karar: denge değeri değişince kayıt GEÇERLİ kalır, testi ve belgeyi ona göre değiştir) + G3 oyuna bağlama. Çalışanlar: Opus-2 (F7 araç fiziği; 05:09'da ilk gerçek compact çalıştı, 1/2), Astra-1 (05:24, G4 kollar + `item_grenade` ve `barrel_01-04` modelleri; `pack/examples/test_assets.rs`, glb'ler, `hands.ron` onun). Sonra: F7 oyuna bağlama, G5 `angine new game`. G2 sonucu: oyunda gerçek takılma yok.
-4. 05:47 zamanlanmış görev (`scheduled-task:050e6734-ad0d-4206-941a-36ca59ed0b08`): Gemini'ye tek iş (Neon-1 G3 testi veya Carbon-2 F2b hız). İlk koşuda `context-guard` kancasını doğrula.
+1. `kota.py` ve `context.py` çalıştır. 400k sınırı Claude'da kanıtlandı: Opus-2 05:09'da 346k'den 84k'ye indi, sayaç `~/.agents/context-guard/` içinde. Gemini kancası 06:12'de Carbon-2 koşusunda çalışırken görüldü ve context boyunu doğru okudu (94k); durdurma anı (380k) henüz yaşanmadı.
+2. **Sabah (kullanıcı dönünce) sun:** düzeltilmiş oyunu pencerede aç, kısa gece özeti ver, gece modunu sor. Pencerede birlikte denenecek: tekerlek, 30 FPS, çömelme, gamepad, ses. Kalıcı kopyadan derle: `git archive HEAD` ile `target/oynanis/src` (yeni boş klasör), `cargo build --release -p angine-game`; `--record` ile başlat (`/tmp` içindeki kopya yolu ikiliye gömülür, yeniden başlatmada kaybolur). Kullanıcının istekleri: `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). FPS cevabı: kaydında oyundan gelen takılma bulunmadı, düşüş ajanların derlemesindendi; boş makinede oynayıp doğrulasın.
+3. (05:42) G1 + G2 ve patlayıcı testleri commit cc859df. Çalışanlar (3/3): Sonnet-2 (05:40, patlayıcı 5 hatası + oyuna bağlama; `engine/src/combat/`, `game/`), Astra-1 (05:24, G4 kollar + `item_grenade`, `barrel_01-04`; `pack/examples/test_assets.rs`, glb'ler, `hands.ron`), Opus-2 (F7 araç fiziği; `engine/src/vehicle/`, `physics/{bodies,body,shape}.rs`, `error.rs` araç satırları). Teslimde: HEAD'den temiz kopya + yalnızca o ajanın dosyaları, `bash .tools/overseer/dogrula.sh '<ek komutlar>'` (arka planda, `t3_background_wait`), sonra `temizden.py` + `yedek_sec.sh`. `error.rs` ve `errors.md` ortak: başkasının satırını çıkar, `angine explain --markdown` ile yeniden üret. Sonra: F7 oyuna bağlama (Sonnet), G5 `angine new game`, F2b parçacık hızı (Carbon-2), araçların bağımsız testi (Neon-1 veya Astra-2).
+4. 05:47 zamanlanmış görev geldi: Gemini kotası açılmış olmalı, ama 3/3 dolu olduğu için iş başlatılmadı. Patlayıcı bağımsız testi zaten bitti (Astra-2). İlk yer boşalınca: Carbon-2, F2b hız (`freshContext: true`). İlk Gemini koşusunda `context-guard` kancasını doğrula. Claude penceresi 07:32'de sıfırlanır; 05:42'de 35 birim kullanılmış.
 5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
 
 ## Kota planı (gece)
@@ -29,14 +29,14 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta. G3 motor tarafı kabul edildi, commit 75cbd44 |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (04:20, temiz bağlamla): F7 araç fiziği |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta. G1 + G2 teslim edildi, doğrulama sürüyor |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Patlayıcı testini teslim etti: 5 hata (`engine/tests/explosives_stress.rs`, commit edilmedi) |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (05:24, temiz bağlamla): G4 kollar ve patlayıcı modelleri |
-| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. F7 Opus-2'ye geçti, bu işi geri verme. Gemini kotası yaklaşık 05:45 |
-| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (yaklaşık 05:45): F2b hız işi, canlıda değişiklik yok; temiz bağlamla yeniden başlat |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (07:05, temiz bağlamla): F2b parçacık hızını bitirme ve inceleme, iş kopyası `/tmp/angine-f2b-work` |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. F7 araç fiziği teslim (06:54); G3+G4 commitinden sonra temiz kopyada doğrula, commit et (`touch` fizik çekirdeği değişti: `play_stress` de koş) |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (06:58, temiz bağlamla): F7 araçları oyuna bağlama (Avlu / Yol / Göl). Önceki teslimi (G3) temiz kopyada `target/temiz_kopya.ja6S`, 530 test geçti, `play_stress` + `tour` sürüyor; sonra G4 ile commit |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR (06:50, temiz bağlamla): F8b kırılma bağımsız testi, `engine/tests/fracture_stress.rs` |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. G4 teslim, Sonnet-2 ile birlikte commit edilecek (`hands.ron` `release` olayına muhtaç) |
+| Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
+| Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU: Gemini HAFTALIK kotası doldu, 4 Ocak 23:00 civarı açılır. İşi Opus-1 aldı |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |
 
@@ -44,7 +44,8 @@ Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 
 ## Kullanıcı kuralları (bu projede verdiği)
 
-- **KESİN: hiçbir ajan (overseer dahil) 400k context'i geçemez** (30 Aralık). 2 compact sonrası alt ajana `/clear`; overseer 2 compact sonrası kullanıcıdan `/clear` ister, gece modunda sormaz. Uygulama: sistem promptu bölüm 8, `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `~/.agents/context_guard.py` (yedekler `~/.agents/yedek/`). Gerçek Gemini koşusunda henüz denenmedi: ilk Carbon işinde bak. Her teslimde ve her yeni görevden önce `python3 .tools/overseer/context.py`: 300k üstündeki ajana iş vermeden önce temiz bağlam, 400k'ye yaklaşanı durdur. Kural `AGENT_RULES.md` içinde de var.
+- **KESİN: hiçbir ajan (overseer dahil) 400k context'i geçemez** (30 Aralık). 2 compact sonrası alt ajana `/clear`; overseer 2 compact sonrası kullanıcıdan `/clear` ister, gece modunda sormaz. Uygulama: sistem promptu bölüm 8, `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `~/.agents/context_guard.py` (yedekler `~/.agents/yedek/`). Her teslimde ve her yeni görevden önce `python3 .tools/overseer/context.py`: 300k üstündeki ajana iş vermeden önce temiz bağlam, 400k'ye yaklaşanı durdur. Kural `AGENT_RULES.md` içinde de var.
+- **Gemini 4 Ocak 2027 23:00 civarına kadar yok** (haftalık kota). O zamana kadar Neon/Carbon işleri Astra veya Opus'a gider.
 - Gemini: aynı anda en fazla 2 ajan (Carbon + Neon toplam), hepsi `medium`. Kota 5 saatte yaklaşık 9-11M girdi token'ı (3 pencerenin kaydından tahmin); mümkünse teker teker çalıştır.
 - Astra: kod da yazabilir, `medium`. Kota hızlı bitti; ağır işlerde teker teker çalıştır.
 - 3B işleri kullanıcının ekranında pencerede göster. Kullanıcı motor yapmadı; sade Türkçe anlat, "eli5" sever.
@@ -58,7 +59,7 @@ Yerel ajanlara `/clear` sonrası ulaşılamayabilir.
 
 ## Teslim döngüsü
 
-Yardımcılar `.tools/overseer/` içinde (git dışı):
+Yardımcılar `.tools/overseer/` içinde (git dışı; `kopyala.sh <yollar>` 1. adımı yapar, yolları `son_dosyalar`'a yazar):
 
 1. Yeni boş klasör aç (`mktemp -d`), `git archive HEAD | tar -x -C $T`, yalnızca teslim edilen dosyaları kopyala. Yolu `.tools/overseer/son_temiz` dosyasına yaz.
 2. `export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=$PWD/target/temiz`. Temiz kopya ASLA canlı klasörle aynı target'ı kullanmaz (sürücü çökmesi yaptı).

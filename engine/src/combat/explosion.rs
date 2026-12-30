@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Damage, Explosive, ExplosiveSet, Flash, NOBODY, Shake};
 use crate::core::error::{AngineError, SAVED_STATE_INVALID};
-use crate::core::event::EventQueue;
+use crate::core::event::{EventQueue, PushOutcome};
 use crate::core::pool::{Handle, Pool, PoolSave, WhenFull};
 use crate::fracture::{DEBRIS, Fractures, Material};
 use crate::physics::{
@@ -25,6 +25,10 @@ const TARGETS: usize = 256;
 const SHIELDS: usize = 512;
 /// A moving body shields what is behind it when its box is at least this large in two directions.
 const SHIELD_SIZE: f32 = 0.75;
+/// What a body leans on may be this far in front of its surface and still not hide it.
+const LEAN: f32 = 0.01;
+/// Closer to the surface than this is contact noise.
+const TOUCH: f32 = 0.002;
 
 /// One explosive in the world or in a hand.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -72,7 +76,7 @@ pub struct ExplosivesStats {
     pub rejected: u64,
     /// Blasts with more bodies in reach than they can handle, or steps with too many shields.
     pub truncated: u64,
-    /// Damage events the queue had no room for.
+    /// Damage events lost to a full queue: refused, or pushed out by a newer one.
     pub damage_lost: u64,
     /// Charges dropped because something else despawned their body.
     pub orphaned: u64,
@@ -81,6 +85,8 @@ pub struct ExplosivesStats {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExplosivesSave {
     kinds: Vec<String>,
+    /// Full fuse of each kind when saved.
+    fuses: Vec<Option<u32>>,
     charges: PoolSave<Charge>,
     waiting: Vec<Handle<Charge>>,
     layers: Layers,
@@ -314,11 +320,11 @@ impl Explosives {
         let scene = Scene { world: s.world, moving: &self.shields };
         let filter = Filter { layers: self.layers, exclude: Some(Bodies::object(h)) };
         let points = [nearest, body.center(), middle + up, middle - up, middle + side, middle - side];
-        // Where each ray meets a shield. 1 cm short: what the body leans on does not hide it.
+        // Where each ray meets a shield.
         let count = if half.max_element() * 2.5 < SHIELD_SIZE { 2 } else { points.len() };
         let mut blocked = [f32::INFINITY; 6];
         for (blocked, p) in blocked.iter_mut().zip(points).take(count) {
-            let hit = scene.raycast(center, p - center, p.distance(center) - 0.01, filter);
+            let hit = scene.raycast(center, p - center, p.distance(center) - TOUCH, filter);
             *blocked = hit.map_or(f32::INFINITY, |hit| hit.distance);
         }
         let blocked = &blocked[..count];
@@ -326,7 +332,7 @@ impl Explosives {
         if blocked.iter().all(|d| *d == f32::INFINITY) {
             return 1.0;
         }
-        if blocked.iter().all(|d| *d < nearest.distance(center) - 0.01) {
+        if blocked.iter().all(|d| *d < nearest.distance(center) - LEAN) {
             return 0.0;
         }
         let (mut seen, mut all) = (0.0, 0.0);
@@ -342,7 +348,16 @@ impl Explosives {
                 continue;
             }
             all += 1.0;
-            if blocked >= entry.min(length) - 0.01 {
+            let end = entry.min(length);
+            // Within `LEAN` of the surface, a shield hides only when the body's surface is past it:
+            // then a ray back from just behind the surface meets it from outside.
+            let hidden = blocked < end - TOUCH
+                && (blocked < end - LEAN || {
+                    let dir = to / length;
+                    let back = scene.raycast(center + dir * (end + TOUCH * 0.5), -dir, end - blocked + TOUCH, filter);
+                    back.is_some_and(|hit| !hit.started_inside)
+                });
+            if !hidden {
                 seen += 1.0;
             }
         }
@@ -354,6 +369,12 @@ impl Explosives {
         let mut push = Vec3::ZERO;
         let Some(charge) = self.charges.get(h).copied() else { return push };
         let own = charge.body.and_then(|b| s.bodies.get(b));
+        if charge.body.is_some() && own.is_none() {
+            // An earlier blast of this step despawned it.
+            self.charges.despawn(h);
+            self.stats.orphaned += 1;
+            return push;
+        }
         let center = own.map_or(charge.position, Body::center);
         let e = &self.set.all()[usize::from(charge.kind)];
         let (outer, impulse, damage, kind) = (e.outer, e.impulse, e.damage, e.kind);
@@ -410,7 +431,8 @@ impl Explosives {
                     impulse: if motion == Motion::Kinematic { strength } else { 0.0 },
                     kind,
                 };
-                self.stats.damage_lost += u64::from(!s.damage.push(hit).is_stored());
+                // Anything else is a lost event: this one, or the oldest one it pushed out.
+                self.stats.damage_lost += u64::from(s.damage.push(hit) != PushOutcome::Stored);
             }
             if o.object == s.player {
                 // Some lift, or the ground would swallow the push.
@@ -439,6 +461,7 @@ impl Explosives {
     pub fn save(&self) -> ExplosivesSave {
         ExplosivesSave {
             kinds: self.set.all().iter().map(|e| e.name.clone()).collect(),
+            fuses: self.set.all().iter().map(|e| e.fuse).collect(),
             charges: self.charges.snapshot(),
             waiting: self.waiting.iter().copied().collect(),
             layers: self.layers,
@@ -460,7 +483,8 @@ impl Explosives {
         let all: &[Charge] = charges.as_slice();
         for (i, c) in all.iter().enumerate() {
             let Some(e) = kinds.get(usize::from(c.kind)) else { return Err(bad("kind")) };
-            if c.fuse.is_some_and(|left| e.fuse.is_none_or(|full| left > full)) {
+            let saved = save.fuses.get(usize::from(c.kind)).copied().flatten();
+            if c.fuse.is_some_and(|left| e.fuse.is_none() || saved.is_none_or(|full| left > full)) {
                 return Err(bad("fuse"));
             }
             if !c.position.is_finite() {
@@ -473,6 +497,10 @@ impl Explosives {
         let twice = |(i, h)| save.waiting[..i].contains(h) || !charges.contains(*h);
         if save.waiting.iter().enumerate().any(twice) {
             return Err(bad("waiting"));
+        }
+        // A fuse that a balance change made shorter must not refuse the save.
+        for (_, c) in charges.iter_mut() {
+            c.fuse = c.fuse.zip(kinds[usize::from(c.kind)].fuse).map(|(left, full)| left.min(full));
         }
         self.charges = charges;
         self.waiting.clear();

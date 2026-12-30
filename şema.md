@@ -119,25 +119,25 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ 8.5 Oyun içeriği ekleme | 270-317 |
 | ↳ 8.6 İstenen görsel teknikler | 319-345 |
 | 9. Devir dosyası: `yapılacakskill.md` | 347-353 |
-| 10. Fazlar | 355-602 |
+| 10. Fazlar | 355-603 |
 | ↳ Lisans (kullanıcı kararı, 2026-12-29) | 367-379 |
 | ↳ Test dünyası (kullanıcı için) | 381-394 |
-| ↳ Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30) | 396-438 |
-| ↳ F0 Kurulum ve ölçüm | 440-449 |
-| ↳ F1 Çekirdek | 451-461 |
-| ↳ F2 Temel render | 463-482 |
-| ↳ F3 Varlık hattı | 484-495 |
-| ↳ F4 Işık | 497-509 |
-| ↳ F5 Fizik | 511-523 |
-| ↳ F6 Karakter ve hikaye | 525-541 |
-| ↳ F7 Araç ve uzun yol | 543-551 |
-| ↳ F8 Parçalama | 553-561 |
-| ↳ F9 Ses, kayıt, menü | 563-571 |
-| ↳ F10 AI katmanı ve örnek oyun | 573-587 |
-| ↳ F11 Devir teslim | 589-593 |
-| ↳ F12 Diğer motorlarla kıyaslama | 595-602 |
-| 11. Riskler | 604-620 |
-| 12. Araştırma kaynakları | 622-668 |
-| ↳ Benzer oyunların mağaza gereksinimleri | 640-646 |
-| ↳ Varlık kaynakları ve lisans (2026-12-29) | 648-661 |
-| ↳ Araştırmada bulunamayanlar | 663-668 |
+| ↳ Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30) | 396-439 |
+| ↳ F0 Kurulum ve ölçüm | 441-450 |
+| ↳ F1 Çekirdek | 452-462 |
+| ↳ F2 Temel render | 464-483 |
+| ↳ F3 Varlık hattı | 485-496 |
+| ↳ F4 Işık | 498-510 |
+| ↳ F5 Fizik | 512-524 |
+| ↳ F6 Karakter ve hikaye | 526-542 |
+| ↳ F7 Araç ve uzun yol | 544-552 |
+| ↳ F8 Parçalama | 554-562 |
+| ↳ F9 Ses, kayıt, menü | 564-572 |
+| ↳ F10 AI katmanı ve örnek oyun | 574-588 |
+| ↳ F11 Devir teslim | 590-594 |
+| ↳ F12 Diğer motorlarla kıyaslama | 596-603 |
+| 11. Riskler | 605-621 |
+| 12. Araştırma kaynakları | 623-669 |
+| ↳ Benzer oyunların mağaza gereksinimleri | 641-647 |
+| ↳ Varlık kaynakları ve lisans (2026-12-29) | 649-662 |
+| ↳ Araştırmada bulunamayanlar | 664-669 |

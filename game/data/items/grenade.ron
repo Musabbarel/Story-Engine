@@ -1,0 +1,6 @@
+// A stack of `uses`. Holding `fire` draws back, letting go throws; data/explosives/grenade.ron is what lands.
+(
+    model: "grenade", socket: "hand_r",
+    clips: { "idle": "grenade_idle", "use": "grenade_throw" },
+    use: Consume(amount: 0.0, uses: 5),
+)

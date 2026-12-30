@@ -415,18 +415,19 @@ G2 Kare hızı (Sonnet; ölçüm overseer):
 
 G3 Patlayıcı sistemi (tasarım ve çekirdek Opus veya Carbon, oyuna bağlama Sonnet; `engine/src/combat/explosion.rs`, `docs/ai/explosives.md`, `engine/examples/explosives.rs`):
 
-- [ ] Veri: `game/data/explosives/*.ron`: iç ve dış yarıçap, hasar, itme, azalma eğrisi, fitil süresi, tetik (süre, çarpma, hasar alma, hikaye olayı), parçacık, ses, ışık parlaması, kamera sarsıntısı. Hatalı alan kodlu hata verir, `angine check` denetler.
-- [~] Motor tarafı (2026-12-30, Opus): commit edildi, 497 test GEÇTİ. 8 bomba + 128 uyanık cisim + 8 kırılan panel aynı adımda, yük 3: patlama ortalama 1,30, %1 2,12, en kötü 3,30 ms; fizik ve kırılma dahil en kötü 4,3 ms; ayırma 0. Eksik: durağan pencere camı duvar gibi korur; aynı adımdaki ikinci patlama yeni kopan parçayı itmez. Kalan: oyuna bağlama, bağımsız test.
-- [ ] Etki: yarıçaptaki hedefler sabit kapasiteli sorguyla bulunur; duvar arkası ışınla kontrol edilir ve korunur; aynı `Damage` olayı üretilir (NPC, sandık, cam patlayıcıyı ayrıca bilmez); cisimler ve oyuncu itilir; kırılabilir nesne F8 yolundan kırılır, parçalar merkezden dışa savrulur.
-- [ ] Zincirleme: patlayan varil yanındakini patlatır; adım başına üst sınır, kalanı sonraki adıma kalır. Sıra belirlidir, kayıt ve oynatma bit düzeyinde aynı.
-- [ ] Test dünyası: atılabilen el bombası (basılı tut, bırakınca at, yerde seker) ve vurulunca patlayan varil; yanında cam, sandık, tuğla duvar.
-- [x] Bağımsız test (Astra, 2026-12-30): 5 hata, `engine/tests/explosives_stress.rs`; 36.000 adım belirlenimci, ayırma 0. Düzeltme Sonnet'te. Karar: denge değeri değişince eski kayıt geçerli kalır. Kapsam: aynı adımda 8 patlama, duvar arkası, sıfır mesafe, dolu havuz, patlarken kayıt.
-- [ ] Kabul: 8 patlama aynı adımda, adım başına ayırma 0, süre ölçülür ve yazılır; kare %1 ≤ 16,67 ms.
+- [x] Veri: `game/data/explosives/*.ron`: iç ve dış yarıçap, hasar, itme, azalma eğrisi, fitil süresi, tetik (süre, çarpma, hasar alma, hikaye olayı), parçacık, ses, ışık parlaması, kamera sarsıntısı. Hatalı alan kodlu hata verir, `angine check` denetler.
+- [x] Motor tarafı (2026-12-30, Opus): commit edildi, 497 test GEÇTİ. 8 bomba + 128 uyanık cisim + 8 kırılan panel aynı adımda, yük 3: patlama ortalama 1,30, %1 2,12, en kötü 3,30 ms; fizik ve kırılma dahil en kötü 4,3 ms; ayırma 0. Eksik: durağan pencere camı duvar gibi korur; aynı adımdaki ikinci patlama yeni kopan parçayı itmez. Bağımsız test ve oyuna bağlama bitti.
+- [x] Etki: yarıçaptaki hedefler sabit kapasiteli sorguyla bulunur; duvar arkası ışınla kontrol edilir ve korunur; aynı `Damage` olayı üretilir (NPC, sandık, cam patlayıcıyı ayrıca bilmez); cisimler ve oyuncu itilir; kırılabilir nesne F8 yolundan kırılır, parçalar merkezden dışa savrulur.
+- [x] Zincirleme: patlayan varil yanındakini patlatır; adım başına üst sınır, kalanı sonraki adıma kalır. Sıra belirlidir, kayıt ve oynatma bit düzeyinde aynı.
+- [x] Test dünyası: atılabilen el bombası (basılı tut, bırakınca at, yerde seker) ve vurulunca patlayan varil; yanında cam, sandık, tuğla duvar.
+- [x] Bağımsız test (Astra, 2026-12-30): 5 hata, `engine/tests/explosives_stress.rs`; 36.000 adım belirlenimci, ayırma 0. Dördü düzeltildi; beşincisi (denge değeri) hata değil, karar. Karar: denge değeri değişince eski kayıt geçerli kalır. Kapsam: aynı adımda 8 patlama, duvar arkası, sıfır mesafe, dolu havuz, patlarken kayıt.
+- [~] Kabul: 8 patlama aynı adımda, adım başına ayırma 0, süre ölçülür ve yazılır; kare %1 ≤ 16,67 ms. Oyunda 3 bomba + 4 varil, yük 18-20: adım ortalama 0,25-0,40, GPU %1 3,8 ms, kare %1 23,5-27,7 ms, ayırma 0. Kare %1 boş makinede yeniden ölçülecek.
+- G3 + G4 sonucu (2026-12-30): temiz kopyada 530 test + `play_stress` 25 + `tour` GEÇTİ. Kayıt düzeni değişti, eski oyun kayıtları açılmaz. Kalan: pencerede deneme, parlama şiddeti (en parlak anda fazla), NPC'nin patlamaya tepkisi, taşınan varilin patlaması, patlamayla tuğla kırma testi.
 
 G4 FPV kolları (varlık Astra, bağlama Sonnet; `pack/examples/test_assets.rs`, `game/assets/hands.glb`, `game/data/characters/hands.ron`):
 
-- [ ] Birinci şahıs iskeletinde kol başına yalnızca `lower_arm` ve `hand` kemiği var; dirsek ve üst kol yok, bu yüzden boru gibi görünüyor. `person.glb` iskeletinde `upper_arm` + `lower_arm` + `hand` var, dirsek bükülüyor. Yap: FPV'ye `upper_arm_l/r` ekle, dirsekte ve bilekte yumuşak ağırlık, bilek incelmesi, kol kıvrımı, avuç + başparmak + birleşik dört parmak (2 eklem). `humanoid` kemik adlarıyla aynı kalsın.
-- [ ] Klipler: tabanca tutma, şarjör değiştirme, kılıç savurma, fincan, bomba atma, boş el; dirsek her klipte bükülsün, kol ekran kenarından kopuk görünmesin. 60 derece FOV'da ve 4 hareketten resim.
+- [x] Birinci şahıs iskeletinde kol başına yalnızca `lower_arm` ve `hand` kemiği var; dirsek ve üst kol yok, bu yüzden boru gibi görünüyor. `person.glb` iskeletinde `upper_arm` + `lower_arm` + `hand` var, dirsek bükülüyor. Yap: FPV'ye `upper_arm_l/r` ekle, dirsekte ve bilekte yumuşak ağırlık, bilek incelmesi, kol kıvrımı, avuç + başparmak + birleşik dört parmak (2 eklem). `humanoid` kemik adlarıyla aynı kalsın.
+- [x] Klipler: tabanca tutma, şarjör değiştirme, kılıç savurma, fincan, bomba atma, boş el; dirsek her klipte bükülsün, kol ekran kenarından kopuk görünmesin. 60 derece FOV'da ve 4 hareketten resim. Sonuç: 872 üçgen, 13 kemik, 11 klip; tabanca modeli hâlâ düz kutu, ayrıca iyileştirilecek.
 
 G5 Motorla gelen başlangıç oyunu (Sonnet; F3b ve F10 ile):
 

@@ -143,7 +143,6 @@ fn cover_and_openings() {
 }
 
 #[test]
-#[ignore = "bug: 6 mm wall leaks full blast to a touching target"]
 fn very_thin_wall_touching_target() {
     let panel = wall(0, V::X, V::new(0.003, 1., 1.));
     assert_eq!(hit(&[panel], V::ZERO, V::X * 1.103, V::splat(0.1)), 0.);
@@ -236,7 +235,6 @@ fn capacities_and_nearest_first() {
 }
 
 #[test]
-#[ignore = "bug: damage_lost misses recycled damage"]
 fn recycling_damage_queue_reports_displaced_hits() {
     let mut g = Game::new(4);
     g.d = EventQueue::new(1, WhenFull::RecycleOldest);
@@ -401,18 +399,22 @@ impl Drop for Files {
 }
 
 #[test]
-#[ignore = "bug: restore accepts changed damage with unchanged file names"]
-fn changed_damage_same_names() {
+fn changed_balance_keeps_the_save() {
     let mut g = Game::new(4);
     let h = g.hold(V::ZERO, NOBODY);
     g.e.arm(h);
     let dir = Files::new("changed");
     dir.write("barrel.ron", BARREL);
-    dir.write("grenade.ron", &GRENADE.replace("100.0", "900.0"));
+    // Ten times the damage and a shorter fuse, under the same names.
+    dir.write("grenade.ron", &GRENADE.replace("100.0", "900.0").replace("Fuse(1.5)", "Fuse(0.5)"));
     let mut other = Explosives::new(ExplosiveSet::load_dir(&dir.0, &NAMES).unwrap(), 4);
-    let err = other.restore(&g.e.save(), &g.b).unwrap_err();
-    assert!(err.to_string().contains("E1302"));
-    assert_eq!(other.iter().count(), 0);
+    other.restore(&g.e.save(), &g.b).unwrap();
+    assert_eq!(other.iter().next().unwrap().1.fuse, Some(30));
+    g.e = other;
+    g.spawn(V::X * 0.5);
+    g.e.detonate(h);
+    g.blast(NOBODY);
+    assert_eq!(g.d.drain().next().unwrap().amount, 900.);
 }
 
 #[test]
@@ -518,7 +520,6 @@ fn fracture_body_pressure() {
 }
 
 #[test]
-#[ignore = "bug: 512-piece pool evictions have no loss counter"]
 fn fracture_capacity_counts_evictions() {
     let mut g = Game::new(600);
     // 514 loose pieces in 600 body slots isolate the fracture limit.
@@ -531,7 +532,7 @@ fn fracture_capacity_counts_evictions() {
         assert_eq!(g.f.step(&mut g.b), 2);
     }
     assert_eq!(g.b.iter().count(), 512);
-    assert_eq!(g.b.stats().recycled + g.b.stats().rejected, 2);
+    assert_eq!(g.f.evicted(), 2);
 }
 fn play(mut seed: u32) -> Vec<u8> {
     let mut g = Game::new(16);
@@ -589,7 +590,6 @@ fn random_replay() {
 }
 
 #[test]
-#[ignore = "bug: queued charge detonates at origin after fracture despawns its body"]
 fn queued_charge_loses_body_during_earlier_blast() {
     let mut g = Game::new(4);
     let p = V::X * 3.;

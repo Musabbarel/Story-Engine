@@ -8,8 +8,8 @@ use angine_engine::core::error::AngineError;
 use angine_engine::core::measure::Scopes;
 use angine_engine::particles::{Batches, CAPACITY, Instance};
 use angine_engine::render::{
-    Baked, Bloom, DrawItem, DrawList, Environment, Fog, Layers, Level, Outcome, ParticleLayer, RenderConfig, Renderer,
-    Shadow, Sky, Sun, TextureArrayDesc, TextureArrayHandle, TextureData,
+    Baked, Bloom, DrawItem, DrawList, Environment, Fog, Layers, Level, Light, MAX_LIGHTS, Outcome, ParticleLayer,
+    RenderConfig, Renderer, Shadow, Sky, Sun, TextureArrayDesc, TextureArrayHandle, TextureData,
 };
 use angine_engine::story::Space;
 use angine_engine::ui::{Align, Rect, Size, WHITE};
@@ -249,6 +249,10 @@ impl View {
         self.draws.clear();
         self.env.time += 1.0 / 60.0;
         self.fill(game, alpha)?;
+        self.env.lights = [None; MAX_LIGHTS];
+        for (slot, (position, color)) in self.env.lights.iter_mut().zip(game.flashes()) {
+            *slot = Some(Light { position: position + Vec3::Y * 0.6, range: 14.0, color, spot: None });
+        }
         let camera = game.camera(alpha, FOV, self.renderer.aspect()).with_held_fov(HAND_FOV);
         {
             let batches = game.particles(alpha);

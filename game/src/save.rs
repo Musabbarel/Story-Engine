@@ -2,11 +2,11 @@
 use crate::{
     Game,
     content::{EVENTS, ITEMS},
-    world::{TARGET_STEPS, World},
+    world::{CRATES, TARGET_STEPS, Toss, World},
 };
 use angine_engine::{
     anim::{AnimEvent, PlayerSave},
-    combat::{BallisticsSave, MeleeSave, WeaponSave},
+    combat::{BallisticsSave, ExplosivesSave, MeleeSave, WeaponSave},
     core::{error::AngineError, pool::Handle},
     fracture::FracturesSave,
     npc::NpcsBodiesSave,
@@ -39,7 +39,10 @@ struct SaveData {
     door_open: bool,
     targets: Vec<(u32, u32)>,
     items: Vec<Option<Handle<Body>>>,
-    owned: [bool; 3],
+    owned: [bool; 4],
+    explosives: ExplosivesSave,
+    grenades: u8,
+    toss: Toss,
     current: Option<usize>,
     wanted: Option<usize>,
     carried: Option<usize>,
@@ -72,6 +75,9 @@ impl SaveData {
             targets: w.targets.iter().map(|t| (t.left, t.hits)).collect(),
             items: w.items.iter().map(|p| p.body).collect(),
             owned: w.owned,
+            explosives: w.explosives.save(),
+            grenades: w.grenades,
+            toss: w.toss,
             current: w.current,
             wanted: w.wanted,
             carried: w.carried,
@@ -113,10 +119,18 @@ impl SaveData {
         w.bodies.restore(&self.bodies, &w.statics).ok()?;
         w.player.adopt(&self.player, w.player.body(), &w.bodies).ok()?;
         w.bodies.hinge_angle(w.hinge)?;
-        for p in w.crates.iter().chain([&w.ball, &w.door]).chain(w.targets.iter().map(|t| &t.prop)) {
+        // Barrels may be gone; the explosives check theirs.
+        for p in w.crates[..CRATES].iter().chain([&w.ball, &w.door]).chain(w.targets.iter().map(|t| &t.prop)) {
             w.bodies.get(p.body?)?;
         }
         w.fractures.adopt(&w.bodies, &self.fractures).ok()?;
+        w.explosives.restore(&self.explosives, &w.bodies).ok()?;
+        if let Toss::Drawn(c) | Toss::Swinging(c) = self.toss {
+            w.explosives.get(c).filter(|c| c.body.is_none())?;
+        }
+        if self.grenades > w.content.stack {
+            return None;
+        }
         w.npcs.adopt(&self.npcs, &w.bodies).ok()?;
         w.story.load(story).ok()?;
         if !w.story.resume_interaction(&self.interaction) || self.choices != w.story.choices().len() {
@@ -141,6 +155,8 @@ impl SaveData {
             w.weapons[i].restore(w.content.items.get(ITEMS[i])?, &self.weapons[i]).ok()?;
         }
         w.owned = self.owned;
+        w.grenades = self.grenades;
+        w.toss = self.toss;
         w.current = self.current;
         w.wanted = self.wanted;
         w.carried = self.carried;
@@ -211,6 +227,47 @@ mod tests {
     use super::*;
     use angine_engine::core::input::StepInput;
     use std::path::Path;
+
+    #[test]
+    fn a_throw_a_lit_fuse_and_blasted_barrels_resume() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut game = Game::load(root.join("assets"), root.join("data")).unwrap();
+        let fire = 1u64 << game.action_map().action_names().iter().position(|a| a == "fire").unwrap();
+        let held = StepInput { held: fire, pressed: fire, ..StepInput::default() };
+        let still = StepInput::default();
+        (game.world.owned[3], game.world.wanted) = (true, Some(3));
+        (0..30).for_each(|_| game.step(&still));
+        let capture = |g: &Game| serde_json::to_vec(&(SaveData::capture(&g.world), g.world.story.save())).unwrap();
+        // Saved with the arm drawn back, on the way out, with the fuse lit and after the barrels.
+        let mut seen = Vec::new();
+        for n in 0..400u32 {
+            let input = if n < 20 { held } else { still };
+            if n == 200 {
+                let barrel = game.world.explosives.iter().next().unwrap().0;
+                game.world.explosives.detonate(barrel);
+            }
+            if [10, 25, 60, 230].contains(&n) {
+                let before = capture(&game);
+                let (s, story) = serde_json::from_slice(&before).unwrap();
+                seen.push((game.world.toss, game.world.explosives.iter().count(), game.world.grenades));
+                (0..30).for_each(|_| game.step(if n + 30 < 20 { &held } else { &still }));
+                let expected = capture(&game);
+                assert!(game.resume(&s, &story), "load at step {n}");
+                assert!(capture(&game) == before, "load changes step {n}");
+                // Replays the same, with the button as it was.
+                (0..30).for_each(|i| game.step(if n + i < 20 { &held } else { &still }));
+                if n >= 20 {
+                    assert!(capture(&game) == expected, "differs after step {n}");
+                }
+                assert!(game.resume(&s, &story));
+            }
+            game.step(&input);
+        }
+        assert!(matches!(seen[0], (Toss::Drawn(_), 5, 5)), "{seen:?}");
+        assert!(matches!(seen[1], (Toss::Swinging(_), 5, 5)), "{seen:?}");
+        assert!(matches!(seen[2], (Toss::Ready, 5, 4)), "{seen:?}");
+        assert!(seen[3].1 < 4, "{seen:?}");
+    }
 
     #[test]
     fn twenty_checkpoints_match_continuous_play() {

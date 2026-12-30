@@ -100,6 +100,7 @@ struct Geo {
     uv: Vec<[f32; 2]>,
     i: Vec<u32>,
     joints: Vec<u8>,
+    weights: Vec<f32>,
 }
 impl Geo {
     fn face(&mut self, v: [Vec3; 4], bone: u8) {
@@ -157,6 +158,91 @@ fn fixed(g: &mut Glb, name: &str, at: P, size: P, m: usize) {
 fn spawn(g: &mut Glb, name: &str, at: P, id: usize) -> usize {
     place(g, name, at, id, json!({"spawn":name}))
 }
+// Lathed profiles run bottom to top. Close the ends with triangle fans.
+fn vessel(g: &mut Glb, name: &str, colors: [usize; 2], profile: &[(f32, f32, usize)], details: &[(P, P)]) -> usize {
+    let mut surfaces = [Geo::default(), Geo::default()];
+    let point = |i: usize, &(y, radius, _): &(f32, f32, usize)| {
+        let a = i as f32 * std::f32::consts::TAU / 16.;
+        vec3(radius * a.cos(), y, radius * a.sin())
+    };
+    for i in 0..16 {
+        let next = (i + 1) % 16;
+        for pair in profile.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            surfaces[b.2].face([point(i, a), point(i, b), point(next, b), point(next, a)], 0);
+        }
+    }
+    for (end, top) in [(&profile[0], false), (profile.last().unwrap(), true)] {
+        let geo = &mut surfaces[0];
+        let base = geo.p.len() as u32;
+        for i in 0..16 {
+            let p = point(i, end);
+            geo.p.push(p.to_array());
+            geo.uv.push([p.x, p.z]);
+        }
+        for i in 1..15 {
+            geo.i.extend(if top { [base, base + i + 1, base + i] } else { [base, base + i, base + i + 1] });
+        }
+    }
+    for &(p, s) in details {
+        surfaces[1].block(p, s, 0);
+    }
+    let prims = surfaces.iter().zip(colors).map(|(geo, m)| geo.prim(g, m)).collect();
+    g.mesh(name, prims)
+}
+
+fn explosives(w: &mut Glb) {
+    let grenade = vessel(
+        w,
+        "grenade",
+        [STEEL, GOLD],
+        &[
+            (-0.05, 0.018, 0),
+            (-0.04, 0.028, 0),
+            (-0.012, 0.03, 0),
+            (-0.006, 0.03, 1),
+            (0.016, 0.028, 0),
+            (0.03, 0.014, 0),
+            (0.043, 0.014, 0),
+        ],
+        &[([0.008, 0.046, 0.], [0.046, 0.008, 0.016]), ([0.029, 0.019, 0.], [0.006, 0.05, 0.016])],
+    );
+    spawn(w, "item_grenade", [2.95, 0.95, -3.], grenade);
+    let barrel = vessel(
+        w,
+        "barrel",
+        [RED, GOLD],
+        &[
+            (-0.44, 0.29, 0),
+            (-0.414, 0.29, 0),
+            (-0.406, 0.276, 0),
+            (-0.21, 0.276, 0),
+            (-0.2, 0.29, 0),
+            (-0.18, 0.29, 0),
+            (-0.17, 0.276, 0),
+            (-0.075, 0.276, 0),
+            (0.055, 0.276, 1),
+            (0.075, 0.276, 0),
+            (0.095, 0.276, 1),
+            (0.17, 0.276, 0),
+            (0.18, 0.29, 0),
+            (0.2, 0.29, 0),
+            (0.21, 0.276, 0),
+            (0.406, 0.276, 0),
+            (0.414, 0.29, 0),
+            (0.44, 0.29, 0),
+            (0.44, 0.265, 0),
+            (0.425, 0.265, 0),
+        ],
+        &[([0.15, 0.432, 0.], [0.064, 0.016, 0.064])],
+    );
+    for (i, x) in [8.95, 10.15, 11.35, 12.65].into_iter().enumerate() {
+        let name = format!("barrel_{:02}", i + 1);
+        spawn(w, &name, [x, 0.44, -6.15], barrel);
+    }
+    fixed(w, "blast_screen", [12., 0.6, -6.15], [0.2, 1.2, 1.8], CEMENT);
+}
+
 fn world() -> Glb {
     let mut g = palette(false);
     let w = &mut g;
@@ -282,6 +368,7 @@ fn world() -> Glb {
         ],
     );
     spawn(w, "item_cup", [2.5, 0.97, -3.], cup);
+    explosives(w);
     let mut boards = vec![(WOOD, [0.; 3], [0.56, 0.6, 0.56])];
     for s in [-0.27, 0.27] {
         for t in [-0.27, 0.27] {
@@ -412,15 +499,240 @@ const BODY: [(&str, usize, P); 17] = [
     ("lower_leg_r", 14, [0.1, 0.53, 0.]),
     ("foot_r", 15, [0.1, 0.1, 0.]),
 ];
-const ARMS: [(&str, usize, P); 5] = [
+const ARMS: [(&str, usize, P); 13] = [
     ("root", 0, [0.; 3]),
-    ("lower_arm_l", 0, [-0.21, -0.26, -0.08]),
-    ("hand_l", 1, [-0.21, -0.26, -0.42]),
-    ("lower_arm_r", 0, [0.21, -0.26, -0.08]),
-    ("hand_r", 3, [0.21, -0.26, -0.42]),
+    ("upper_arm_l", 0, [-0.255, -0.31, 0.06]),
+    ("lower_arm_l", 1, [-0.309, -0.145, -0.236]),
+    ("hand_l", 2, [-0.15, -0.15, -0.42]),
+    ("palm_l", 3, [-0.15, -0.15, -0.42]),
+    ("fingers_l", 4, [-0.182, -0.15, -0.444]),
+    ("tips_l", 5, [-0.14, -0.15, -0.46]),
+    ("upper_arm_r", 0, [0.255, -0.31, 0.06]),
+    ("lower_arm_r", 7, [0.309, -0.145, -0.236]),
+    ("hand_r", 8, [0.15, -0.15, -0.42]),
+    ("palm_r", 9, [0.15, -0.15, -0.42]),
+    ("fingers_r", 10, [0.182, -0.15, -0.444]),
+    ("tips_r", 11, [0.14, -0.15, -0.46]),
 ];
 
+// Blend down the chain, skipping the weapon socket at the wrist. The last section closes inside the next solid.
+fn tube(geo: &mut Geo, rings: &[(Vec3, f32, f32, f32, usize)]) {
+    let mut previous = [Vec3::ZERO; 8];
+    for (i, &(center, width, height, joint, trim)) in rings.iter().enumerate() {
+        let axis = (rings[(i + 1).min(rings.len() - 1)].0 - rings[i.saturating_sub(1)].0).normalize();
+        let x = axis.cross(Vec3::Y).normalize();
+        let y = x.cross(axis);
+        let points = std::array::from_fn(|k| {
+            let angle = (k as f32 + 0.5) * std::f32::consts::FRAC_PI_4;
+            center + x * width * angle.cos() + y * height * angle.sin()
+        });
+        let mut face = |v, weights: [f32; 4]| {
+            let start = geo.uv.len();
+            geo.face(v, 0);
+            for (k, w) in weights.into_iter().enumerate() {
+                let a = w as u8;
+                let b = w.fract();
+                let n = (start + k) * 4;
+                let next = if b == 0. {
+                    a
+                } else if matches!(a, 2 | 8) {
+                    a + 2
+                } else {
+                    a + 1
+                };
+                geo.joints[n..n + 2].copy_from_slice(&[a, next]);
+                geo.weights.extend([1. - b, b, 0., 0.]);
+                match trim {
+                    1 => geo.uv[start + k] = [0.88, 0.25],
+                    2 => geo.uv[start + k] = [0.88, 0.75],
+                    _ => {}
+                }
+            }
+        };
+        if i > 0 {
+            let prev = rings[i - 1].3;
+            for k in 0..8 {
+                let l = (k + 1) % 8;
+                face([previous[k], points[k], points[l], previous[l]], [prev, joint, joint, prev]);
+            }
+        }
+        if i == 0 || i + 1 == rings.len() {
+            for k in [1, 3, 5] {
+                let mut v = [points[0], points[k], points[k + 1], points[k + 2]];
+                if i > 0 {
+                    v.reverse();
+                }
+                face(v, [joint; 4]);
+            }
+        }
+        previous = points;
+    }
+}
+
+fn sleeves() -> [Geo; 2] {
+    let mut skin = Geo::default();
+    let mut cloth = Geo::default();
+    for (j, s) in [(1, -1.), (7, 1.)] {
+        let shoulder = Vec3::from(ARMS[j].2);
+        let elbow = Vec3::from(ARMS[j + 1].2);
+        let grip = Vec3::from(ARMS[j + 2].2);
+        let at = |x: f32, y, z| grip + vec3(s * x, y, z);
+        let wrist = at(0.029, 0., 0.055);
+        let b = j as f32;
+        let mut rings = vec![];
+        for (t, r, w, trim) in [
+            (-1., 0.076, 0., 0),
+            (-0.38, 0.072, 0., 0),
+            (-0.18, 0.066, 0.15, 0),
+            (0., 0.069, 0.48, 0),
+            (0.22, 0.066, 0.85, 0),
+            (0.34, 0.068, 1.06, 0),
+            (0.48, 0.058, 1.21, 0),
+            (0.54, 0.062, 1.3, 0),
+            (0.61, 0.056, 1.4, 0),
+            (0.7, 0.05, 1.52, 0),
+            (0.73, 0.054, 1.58, 0),
+            (0.78, 0.051, 1.66, 1),
+            (0.82, 0.051, 1.72, 2),
+            (0.96, 0.048, 1.9, 1),
+            (1., 0.041, 1.98, 1),
+        ] {
+            let p = elbow.lerp(if t < 0. { shoulder } else { wrist }, f32::abs(t));
+            rings.push((p, r, r * 1.05, b + w, trim));
+        }
+        tube(&mut cloth, &rings);
+        let hand = b + 3.;
+        tube(
+            &mut skin,
+            &[
+                (at(0.045, 0., 0.086), 0.033, 0.037, b + 1.72, 0),
+                (wrist, 0.032, 0.036, hand, 0),
+                (at(0.032, 0., 0.022), 0.026, 0.048, hand, 0),
+                (at(0.037, 0., -0.012), 0.021, 0.052, hand, 0),
+                (at(0.032, 0., -0.024), 0.018, 0.05, hand + 0.4, 0),
+                (at(0.014, 0., -0.038), 0.016, 0.048, hand + 1., 0),
+                (at(-0.01, 0., -0.04), 0.016, 0.046, hand + 1.5, 0),
+                (at(-0.032, 0., -0.029), 0.014, 0.043, hand + 2., 0),
+                (at(-0.037, 0., -0.006), 0.011, 0.038, hand + 2., 0),
+            ],
+        );
+        tube(
+            &mut skin,
+            &[
+                (at(0.018, 0.011, 0.047), 0.022, 0.024, hand, 0),
+                (at(-0.013, 0.023, 0.034), 0.019, 0.02, hand, 0),
+                (at(-0.036, 0.032, 0.012), 0.016, 0.017, hand, 0),
+                (at(-0.04, 0.033, -0.015), 0.012, 0.014, hand, 0),
+            ],
+        );
+    }
+    assert!((skin.i.len() + cloth.i.len()) / 3 <= 1200);
+    [skin, cloth]
+}
+
+// Preserve the weapon path in camera space. Counter-rotate the grip against
+// the two arm joints, so bending the elbow never steers the muzzle.
+fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
+    if j == 0 {
+        return (Vec3::ZERO, Quat::IDENTITY);
+    }
+    let right = j >= 7;
+    let base = if right { 7 } else { 1 };
+    let s = if right { 1. } else { -1. };
+    let phase = t * std::f32::consts::TAU;
+    let pulse = (phase * 0.5).sin();
+    let sword = right && clip.starts_with("sword_");
+    let mut r = vec3(0.25 + 0.018 * phase.sin(), if right { 0.26 } else { -0.22 }, 0.);
+    let mut offset = Vec3::ZERO;
+    if sword {
+        r.x += 0.22;
+        r.y -= 0.18;
+    }
+    match clip {
+        "pistol_fire" if right => {
+            let kick = (t * 4.).min((1. - t) * (4. / 3.));
+            r.x += 0.32 * kick;
+            offset.z = 0.06 * kick;
+        }
+        "pistol_reload" if right => {
+            r.x += 0.4 * pulse;
+            r.y += 0.1 * pulse;
+        }
+        "sword_swing" if right => {
+            r.x -= 0.3 * pulse;
+            offset.z = -0.17 * pulse;
+            r.y += 1.15 * pulse * (t * 2. - 0.55);
+            r.z = -0.65 * pulse;
+        }
+        "use" if !right => {
+            offset.z = -0.22 * pulse;
+            r.y -= 0.22 * pulse;
+        }
+        "grenade_hold" | "grenade_throw" if right => {
+            let reach = if clip == "grenade_hold" { 0. } else { (t / 0.4).min(1.) };
+            offset = vec3(0.13, 0.107, 0.075).lerp(vec3(-0.08, 0.116, -0.17), reach);
+            if t > 0.4 && clip == "grenade_throw" {
+                offset *= (1. - t) / 0.6;
+            }
+        }
+        "cup_idle" if right => {
+            r = Vec3::ZERO;
+            offset = vec3(-0.06, 0.12, -0.015);
+        }
+        _ => {}
+    }
+    let rotation = Quat::from_euler(glam::EulerRot::XYZ, r.x, r.y, r.z);
+    let mut grip = vec3(s * 0.21, -0.26, -0.08) + offset + rotation * vec3(0., 0., -0.34);
+    if clip == "idle" || (!right && clip != "use") {
+        grip = vec3(s * 0.147, -0.158 + 0.003 * phase.sin(), -0.43);
+        if !right && clip == "sword_swing" {
+            grip += vec3(-0.068, -0.058, 0.01) * pulse;
+        }
+        if !right && clip == "pistol_reload" {
+            grip = grip.lerp(vec3(0.088, -0.126, -0.385), pulse);
+        }
+    }
+    let palm = if clip == "idle" || !right {
+        let relaxed = if clip == "pistol_reload" { 1. - pulse } else { 1. };
+        Quat::from_rotation_z(s * 0.12 * relaxed) * Quat::from_rotation_x(-0.24 * relaxed)
+    } else if sword {
+        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+    } else {
+        Quat::IDENTITY
+    };
+    let shoulder = Vec3::from(ARMS[base].2);
+    let elbow = Vec3::from(ARMS[base + 1].2);
+    let rest = Vec3::from(ARMS[base + 2].2);
+    let wrist = vec3(0.029 * s, 0., 0.055);
+    let shift = if right && clip == "cup_idle" { vec3(0.066, 0., 0.) } else { Vec3::ZERO };
+    let target = grip + rotation * (shift + palm * wrist);
+    let lift = if sword { 0.04 } else { 0. };
+    let bend = elbow + (target - rest - wrist) * 0.46 + Vec3::Y * (lift + 0.004 * phase.sin());
+    let upper = Quat::from_rotation_arc((elbow - shoulder).normalize(), (bend - shoulder).normalize());
+    let lower = Quat::from_rotation_arc((rest + wrist - elbow).normalize(), (target - bend).normalize());
+    let open = match clip {
+        "grenade_throw" if right => ((t - 0.3) * 10.).clamp(0., 1.),
+        "grenade_hold" | "grenade_idle" if right => 0.16,
+        "cup_idle" if right => 0.4,
+        "use" if !right => pulse,
+        "idle" => 0.8,
+        "pistol_reload" if !right => 0.73 - 0.4 * pulse,
+        _ if !right => 0.73,
+        _ => 0.,
+    };
+    match j - base {
+        0 => (Vec3::ZERO, upper),
+        1 => (upper.inverse() * (bend - shoulder) - (elbow - shoulder), upper.inverse() * lower),
+        2 => (lower.inverse() * (grip - bend) - (rest - elbow), lower.inverse() * rotation),
+        3 => (shift, palm),
+        _ => (Vec3::ZERO, Quat::from_rotation_y(-s * open)),
+    }
+}
+
 fn costume(arms: bool) -> [Geo; 2] {
+    if arms {
+        return sleeves();
+    }
     let mut meshes = [Geo::default(), Geo::default()];
     // Skin, uniform, dark leather and brass share two texture slots.
     let mut add = |color: usize, j: u8, p: P, s: P| {
@@ -436,53 +748,38 @@ fn costume(arms: bool) -> [Geo; 2] {
             }
         }
     };
-    if !arms {
-        add(2, 0, [0., 0.97, 0.], [0.38, 0.17, 0.24]);
-        add(1, 1, [0., 1.14, 0.], [0.35, 0.24, 0.23]);
-        add(1, 2, [0., 1.336, 0.], [0.4, 0.224, 0.25]);
-        add(2, 1, [0., 1.065, 0.], [0.37, 0.055, 0.25]);
-        add(3, 1, [0., 1.065, -0.13], [0.09, 0.047, 0.016]);
-        add(3, 2, [0.11, 1.36, -0.13], [0.062, 0.045, 0.012]);
-        add(2, 2, [0., 1.335, -0.127], [0.016, 0.22, 0.009]);
-        add(0, 3, [0., 1.475, 0.], [0.125, 0.14, 0.13]);
-        add(0, 4, [0., 1.602, 0.], [0.208, 0.217, 0.204]);
-        add(0, 4, [0., 1.584, -0.11], [0.038, 0.043, 0.035]);
-        add(2, 4, [0., 1.63, 0.08], [0.218, 0.163, 0.085]);
-        add(1, 4, [0., 1.713, 0.], [0.24, 0.074, 0.243]);
-        add(2, 4, [0., 1.676, -0.092], [0.245, 0.018, 0.18]);
-        add(3, 4, [0., 1.712, -0.125], [0.042, 0.042, 0.012]);
-        add(2, 4, [0., 1.543, -0.103], [0.066, 0.009, 0.005]);
-    }
+    add(2, 0, [0., 0.97, 0.], [0.38, 0.17, 0.24]);
+    add(1, 1, [0., 1.14, 0.], [0.35, 0.24, 0.23]);
+    add(1, 2, [0., 1.336, 0.], [0.4, 0.224, 0.25]);
+    add(2, 1, [0., 1.065, 0.], [0.37, 0.055, 0.25]);
+    add(3, 1, [0., 1.065, -0.13], [0.09, 0.047, 0.016]);
+    add(3, 2, [0.11, 1.36, -0.13], [0.062, 0.045, 0.012]);
+    add(2, 2, [0., 1.335, -0.127], [0.016, 0.22, 0.009]);
+    add(0, 3, [0., 1.475, 0.], [0.125, 0.14, 0.13]);
+    add(0, 4, [0., 1.602, 0.], [0.208, 0.217, 0.204]);
+    add(0, 4, [0., 1.584, -0.11], [0.038, 0.043, 0.035]);
+    add(2, 4, [0., 1.63, 0.08], [0.218, 0.163, 0.085]);
+    add(1, 4, [0., 1.713, 0.], [0.24, 0.074, 0.243]);
+    add(2, 4, [0., 1.676, -0.092], [0.245, 0.018, 0.18]);
+    add(3, 4, [0., 1.712, -0.125], [0.042, 0.042, 0.012]);
+    add(2, 4, [0., 1.543, -0.103], [0.066, 0.009, 0.005]);
     for side in 0..2 {
         let sign = side as f32 * 2. - 1.;
-        if arms {
-            let j = 1 + side * 2;
-            let x = sign * 0.21;
-            add(1, j, [x, -0.26, -0.21], [0.132, 0.135, 0.38]);
-            add(2, j, [x, -0.26, -0.38], [0.14, 0.14, 0.06]);
-            add(3, j, [x, -0.26, -0.35], [0.14, 0.14, 0.012]);
-            add(0, j + 1, [x, -0.26, -0.456], [0.094, 0.11, 0.114]);
-            add(0, j + 1, [x - sign * 0.05, -0.222, -0.46], [0.045, 0.054, 0.078]);
-            for i in 0..4 {
-                add(0, j + 1, [x, -0.298 + i as f32 * 0.026, -0.513], [0.078, 0.024, 0.038]);
-            }
-        } else {
-            let j = 5 + side * 3;
-            let x = sign * 0.24;
-            add(0, 4, [sign * 0.109, 1.6, 0.], [0.034, 0.064, 0.045]);
-            add(2, 4, [sign * 0.05, 1.617, -0.104], [0.026, 0.02, 0.008]);
-            add(1, j, [x, 1.261, 0.], [0.126, 0.34, 0.166]);
-            add(3, j, [x, 1.31, 0.], [0.13, 0.035, 0.17]);
-            add(1, j + 1, [x, 0.985, 0.], [0.112, 0.284, 0.125]);
-            add(2, j + 1, [x, 0.88, 0.], [0.12, 0.048, 0.13]);
-            add(0, j + 2, [x, 0.8, 0.], [0.092, 0.154, 0.113]);
-            let j = j + 6;
-            let x = sign * 0.1;
-            add(2, j, [x, 0.74, 0.], [0.164, 0.476, 0.197]);
-            add(2, j + 1, [x, 0.32, 0.], [0.14, 0.47, 0.153]);
-            add(1, j + 1, [x, 0.216, 0.], [0.15, 0.046, 0.16]);
-            add(2, j + 2, [x, 0.068, -0.047], [0.162, 0.136, 0.27]);
-        }
+        let j = 5 + side * 3;
+        let x = sign * 0.24;
+        add(0, 4, [sign * 0.109, 1.6, 0.], [0.034, 0.064, 0.045]);
+        add(2, 4, [sign * 0.05, 1.617, -0.104], [0.026, 0.02, 0.008]);
+        add(1, j, [x, 1.261, 0.], [0.126, 0.34, 0.166]);
+        add(3, j, [x, 1.31, 0.], [0.13, 0.035, 0.17]);
+        add(1, j + 1, [x, 0.985, 0.], [0.112, 0.284, 0.125]);
+        add(2, j + 1, [x, 0.88, 0.], [0.12, 0.048, 0.13]);
+        add(0, j + 2, [x, 0.8, 0.], [0.092, 0.154, 0.113]);
+        let j = j + 6;
+        let x = sign * 0.1;
+        add(2, j, [x, 0.74, 0.], [0.164, 0.476, 0.197]);
+        add(2, j + 1, [x, 0.32, 0.], [0.14, 0.47, 0.153]);
+        add(1, j + 1, [x, 0.216, 0.], [0.15, 0.046, 0.16]);
+        add(2, j + 2, [x, 0.068, -0.047], [0.162, 0.136, 0.27]);
     }
     meshes
 }
@@ -490,6 +787,7 @@ fn costume(arms: bool) -> [Geo; 2] {
 fn motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     let phase = t * std::f32::consts::TAU;
     let pulse = (phase * 0.5).sin();
+
     let mut delta = Vec3::ZERO;
     let mut r = Vec3::ZERO;
     match clip {
@@ -553,39 +851,6 @@ fn motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
                 delta.y = -0.824 * t * t
             }
         }
-        "pistol_idle" | "pistol_fire" | "pistol_reload" | "sword_idle" | "sword_swing" | "use" => {
-            let right = j == 3;
-            if right || j == 1 {
-                r.x = 0.25 + 0.018 * phase.sin();
-                r.y = if right { 0.26 } else { -0.22 };
-                if right && clip.starts_with("sword_") {
-                    r.x += 0.22;
-                    r.y -= 0.18;
-                }
-                match clip {
-                    "pistol_fire" if right => {
-                        let kick = (t * 4.).min((1. - t) * (4. / 3.));
-                        r.x += 0.32 * kick;
-                        delta.z = 0.06 * kick
-                    }
-                    "pistol_reload" => {
-                        r.x += if right { 0.4 * pulse } else { 0.13 * pulse };
-                        r.y += if right { 0.1 * pulse } else { -0.23 * pulse }
-                    }
-                    "sword_swing" if right => {
-                        r.x -= 0.3 * pulse;
-                        delta.z = -0.17 * pulse;
-                        r.y += 1.15 * pulse * (t * 2. - 0.55);
-                        r.z = -0.65 * pulse
-                    }
-                    "use" if !right => {
-                        delta.z = -0.22 * pulse;
-                        r.y -= 0.22 * pulse
-                    }
-                    _ => {}
-                }
-            }
-        }
         _ => {
             if j == 0 {
                 delta.y = 0.008 * phase.sin()
@@ -620,7 +885,11 @@ fn actor(arms: bool) -> Vec<u8> {
     for (i, &(name, _, _)) in bones.iter().enumerate() {
         if matches!(name, "head" | "hand_l" | "hand_r") {
             let id = g.nodes.len();
-            g.nodes[i]["children"] = json!([id]);
+            let children = &mut g.nodes[i]["children"];
+            if children.is_null() {
+                *children = json!([]);
+            }
+            children.as_array_mut().unwrap().push(json!(id));
             g.nodes.push(json!({"name":format!("socket_{name}")}));
         }
     }
@@ -637,6 +906,10 @@ fn actor(arms: bool) -> Vec<u8> {
             ("sword_idle", 2.),
             ("sword_swing", 0.6),
             ("use", 0.8),
+            ("grenade_idle", 2.),
+            ("grenade_hold", 2.),
+            ("grenade_throw", 0.5),
+            ("cup_idle", 2.),
         ]
     } else {
         &[("idle", 2.), ("walk", 1.), ("run", 0.6), ("talk", 2.), ("react", 0.4), ("death", 1.)]
@@ -650,11 +923,8 @@ fn actor(arms: bool) -> Vec<u8> {
         for (j, p) in rest.iter().enumerate() {
             let keys: Vec<_> = (0..=n)
                 .map(|i| {
-                    let (mut p, q) = motion(name, i as f32 / n as f32, j);
-                    if arms && name == "idle" {
-                        p *= 0.2;
-                    }
-                    (p, q)
+                    let f = if arms { arm_motion } else { motion };
+                    f(name, i as f32 / n as f32, j)
                 })
                 .collect();
             let mut track = |path: &str, output: usize| {
@@ -674,10 +944,13 @@ fn actor(arms: bool) -> Vec<u8> {
     }
     let mut prims = vec![];
     let mut joints = vec![];
-    for (m, geo) in costume(arms).into_iter().enumerate() {
+    for (m, mut geo) in costume(arms).into_iter().enumerate() {
         let mut prim = geo.prim(&mut g, m);
         let count = geo.p.len();
-        prim["attributes"]["WEIGHTS_0"] = json!(g.floats(&[1., 0., 0., 0.].repeat(count), 4, "VEC4"));
+        if geo.weights.is_empty() {
+            geo.weights = [1., 0., 0., 0.].repeat(count);
+        }
+        prim["attributes"]["WEIGHTS_0"] = json!(g.floats(&geo.weights, 4, "VEC4"));
         joints.push(json!({"bufferView":g.view(&geo.joints),"componentType":5121,"type":"VEC4","count":count}));
         prims.push(prim);
     }
@@ -724,7 +997,7 @@ fn finish(g: &Glb, mut doc: Value) -> Vec<u8> {
 fn main() {
     fs::create_dir_all("game/assets").unwrap();
     let g = world();
-    assert_eq!(g.nodes.iter().filter(|n| n["extras"]["spawn"].is_string()).count(), 29);
+    assert_eq!(g.nodes.iter().filter(|n| n["extras"]["spawn"].is_string()).count(), 34);
     let data = finish(&g, g.json());
     fs::write("game/assets/test_world.glb", data).unwrap();
     for (name, arms) in [("person", false), ("hands", true)] {

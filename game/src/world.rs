@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use angine_engine::anim::{AnimEvent, Palette, Player};
-use angine_engine::combat::{Ballistics, Damage, Death, Melee, Weapon};
+use angine_engine::combat::{Ballistics, Charge, Damage, Death, Explosives, Flash, Melee, Shake, Weapon};
 use angine_engine::core::error::AngineError;
 use angine_engine::core::event::EventQueue;
 use angine_engine::core::input::StepInput;
@@ -13,13 +13,14 @@ use angine_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
 use angine_engine::particles::Particles;
 use angine_engine::physics::{
     Bodies, BodiesConfig, Body, BodyDesc, Character, CharacterConfig, Collider, Impact, Joint, JointDesc, Layers, Pose,
-    Radians, Shape, StaticWorld, Triangle,
+    Radians, Shape, StaticWorld, SurfaceId, Triangle,
 };
 use angine_engine::story::{Space, Story, StoryEvent};
 use angine_engine::ui::Choice;
 use angine_pack::Package;
 use angine_pack::package::{NONE, VolumeRec};
 use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::content::{Content, ITEMS, fail};
 
@@ -37,6 +38,15 @@ pub const TARGET_STEPS: u32 = 90;
 /// Layer of the unseen `barrier` solids around the yard. Shots and blades pass them.
 const BARRIER: Layers = Layers(1 << 1);
 const STRIKABLE: Layers = Layers(!BARRIER.0);
+/// `crates[..CRATES]` are crates; the barrels after them are carried the same way but explode.
+pub const CRATES: usize = 10;
+pub const BARRELS: usize = 4;
+/// What a thrown grenade is made of, for its bounce.
+pub const GRENADE_SURFACE: SurfaceId = SurfaceId(1);
+/// Live charges: the barrels, a stack of grenades and some to spare.
+const CHARGES: usize = 16;
+/// Blasts still lighting the scene and shaking the camera.
+pub const BOOMS: usize = 16;
 
 /// A level node the simulation moves. `shape_offset` is the centre of its mesh in node space.
 pub struct Prop {
@@ -59,6 +69,29 @@ pub struct NpcActor {
     pub action: u16,
     pub previous: (Vec3, f32),
     pub dead: bool,
+}
+
+/// Where a throw stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Toss {
+    #[default]
+    Ready,
+    /// Arm drawn back while `fire` is held. The charge is in the hand, not lit.
+    Drawn(Handle<Charge>),
+    /// Let go; it leaves the hand at the `release` marker.
+    Swinging(Handle<Charge>),
+    /// Steps left of the throw.
+    Recover(u8),
+}
+
+/// A blast, for the light and the camera. Drawing only, so a save does not keep it.
+#[derive(Clone, Copy, Debug)]
+pub struct Boom {
+    pub position: Vec3,
+    pub flash: Flash,
+    pub shake: Shake,
+    /// `World::steps` of the blast.
+    pub step: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +123,12 @@ pub struct World {
     pub items: Vec<Prop>,
     /// What `items` collide with, for the sweep of a drop.
     pub item_shapes: Vec<Shape>,
-    pub owned: [bool; 3],
+    pub owned: [bool; 4],
+    pub explosives: Explosives,
+    /// Grenades left in the stack, carried or on the ground.
+    pub grenades: u8,
+    pub toss: Toss,
+    pub booms: Vec<Boom>,
     pub current: Option<usize>,
     pub wanted: Option<usize>,
     pub weapons: Vec<Weapon>,
@@ -113,7 +151,7 @@ pub struct World {
     pub story: Story,
     pub story_events: Vec<StoryEvent>,
     /// Story interactable ids by name order of `INTERACTABLES`.
-    pub interactables: [u16; 7],
+    pub interactables: [u16; 9],
     pub prompt: Option<(u16, Option<u16>)>,
     pub choices: usize,
     /// The choice the wheel stands on; `use` takes it.
@@ -126,7 +164,8 @@ pub struct World {
     pub notice: (&'static str, u32),
 }
 
-pub const INTERACTABLES: [&str; 7] = ["door", "pistol", "sword", "cup", "crate", "carried", "guard"];
+pub const INTERACTABLES: [&str; 9] =
+    ["door", "pistol", "sword", "cup", "crate", "carried", "guard", "grenade", "barrel"];
 pub const SOUND_QUEUE: usize = 64;
 
 fn spawn<'a>(level: &'a Package, name: &str) -> Result<&'a VolumeRec, AngineError> {
@@ -278,9 +317,22 @@ impl World {
         let feet = at("player").map_err(one)?;
         let player = Character::new(config, feet, &mut bodies).map_err(one)?;
 
+        bodies.set_material(GRENADE_SURFACE, angine_engine::physics::Material { friction: 0.7, bounce: 0.45 });
         let mut crates = Vec::new();
-        for i in 1..=10 {
+        for i in 1..=CRATES {
             crates.push(prop(level, &mut bodies, &format!("crate_{i:02}"), 100.0).map_err(one)?);
+        }
+        let mut explosives = Explosives::new(content.explosives.clone(), CHARGES);
+        // Blasts go through the barrier, as shots do.
+        explosives.layers = STRIKABLE;
+        let barrel = content.explosives.id("barrel").expect("checked by Content::load");
+        for i in 1..=BARRELS {
+            // About 45 kg in the box around the mesh.
+            let prop = prop(level, &mut bodies, &format!("barrel_{i:02}"), 150.0).map_err(one)?;
+            if let Some(body) = prop.body {
+                explosives.place(barrel, &bodies, body).expect("room for every barrel");
+            }
+            crates.push(prop);
         }
         let ball = prop(level, &mut bodies, "ball_01", 120.0).map_err(one)?;
         let node = spawn(level, "ball_01").map_err(one)?.node;
@@ -390,14 +442,19 @@ impl World {
             targets,
             items,
             item_shapes,
-            owned: [false; 3],
+            owned: [false; 4],
+            explosives,
+            grenades: content.stack,
+            toss: Toss::Ready,
+            booms: Vec::with_capacity(BOOMS),
             current: None,
             wanted: None,
             weapons,
             carried: None,
             ballistics,
             melee,
-            damage: EventQueue::new(128, WhenFull::Reject),
+            // Room for 8 blasts times the bodies in reach, and the weapons.
+            damage: EventQueue::new(1024, WhenFull::Reject),
             deaths: EventQueue::new(16, WhenFull::RecycleOldest),
             fractures,
             breakables,

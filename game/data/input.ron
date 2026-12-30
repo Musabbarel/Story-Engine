@@ -12,6 +12,7 @@
         "slot1": [Key(Digit1), Pad(DPadLeft)],
         "slot2": [Key(Digit2), Pad(DPadUp)],
         "slot3": [Key(Digit3), Pad(DPadRight)],
+        "slot4": [Key(Digit4), Pad(RightThumb)],
         "reset": [Key(F5), Pad(Select)],
         "load": [Key(F9), Pad(Mode)],
         "pause": [Key(Escape), Pad(Start)],

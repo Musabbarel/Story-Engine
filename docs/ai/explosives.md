@@ -47,7 +47,7 @@ explosives.remove(charge, &mut bodies);                  // no blast
 
 - A full pool refuses (`None`, counted in `stats().rejected`). No charge ever disappears to make room.
 - A charge owns its body and despawns it with the blast. If something else despawns the body, the charge goes too,
-  without a blast (`stats().orphaned`).
+  without a blast (`stats().orphaned`), also when it was already waiting to go off.
 - `throw` returns false and keeps the charge in the hand when `Bodies` is full. Start the body outside the
   thrower. It is spawned as `fast`, so it does not pass through walls.
 - A lit charge that is still held goes off in the hand, at the last `carry` position.
@@ -71,6 +71,9 @@ explosives.remove(charge, &mut bodies);                  // no blast
   distance 0. When the middles coincide, the direction is straight up.
 - Shielding: rays go to the nearest point and the mass centre, and on bodies of 0.75 m or more to four more points
   (top, bottom, both sides). The share of free rays scales damage and impulse.
+- Ray tolerance: what a body leans on does not hide it, up to 1 cm in front of its surface. A shield the surface is
+  wholly behind hides it, however thin (a 6 mm pane). Closer than 2 mm counts as contact, not cover. A triangle
+  mesh has no inside: a body sunk 2 mm or more into one is hidden on the rays that enter there.
 - The static world, fixed bodies, and moving bodies of at least 0.75 m in two directions shield. Glass, small bodies
   and other explosives do not. Shields are taken at the start of the step: a wall that breaks still
   protects until the next step.
@@ -91,15 +94,22 @@ nearest first. At most 8 blasts (`BLASTS`) per step; the rest wait in order (`wa
 None is lost.
 
 Give the damage queue room for 8 blasts times the bodies in reach. Events without room are counted in
-`stats().damage_lost`. `stats().truncated` counts blasts with more than 256 shapes in reach and steps with more
-than 512 shields. All of `stats()` should stay 0.
+`stats().damage_lost`: refused ones, and old ones a `RecycleOldest` queue pushed out for them.
+`stats().truncated` counts blasts with more than 256 shapes in reach and steps with more than 512 shields. All of
+`stats()` should stay 0. `Fractures::evicted()` counts loose pieces removed to keep the 512-piece pool.
 
 ## Saves
 
 Between steps take `bodies.save()`, `fractures.save_with_bodies(&bodies)` and `explosives.save()` together. Restore in the
 same order: `bodies.restore`, `fractures.adopt`, `explosives.restore(&save, &bodies)`. It continues bit for bit, lit fuses
-and waiting chains included. The blasts of the last step are not saved. A save with other explosive files or
-a damaged one is E1302 and changes nothing.
+and waiting chains included. The blasts of the last step are not saved.
+
+What decides is names and structure, not balance: damage, radius, impulse and the other numbers may change and old
+saves still load with the new values (a fuse lit longer than the new one is shortened to it). E1302, changing
+nothing: another list of explosive names, a lit fuse on a kind that has none now, or a damaged save.
+
+`angine check` cannot verify damage kind, sound and event names (the game supplies those lists), and effect names
+only when `effects/*.ron` is among the checked paths. It says so in its report; the game's loader checks them.
 
 ## Known limits
 

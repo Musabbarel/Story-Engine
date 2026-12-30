@@ -23,6 +23,9 @@ NPCs use person.glb. The game supplies moving colliders.
 | item_pistol | pistol | 0.045 × 0.1525 × 0.24 | grip, muzzle −Z | 1.55,0.97,−3 |
 | item_sword | sword | 0.32 × 0.06 × 1.36 | grip, tip −Z, stand rotates +90° about X | 4,0.36,−2 |
 | item_cup | cup | 0.136 × 0.1425 × 0.1 | body centre | 2.5,0.97,−3 |
+| item_grenade | grenade | 0.062 × 0.10 × 0.06 | grip | 2.95,0.95,−3 |
+| barrel_01 … barrel_03 | barrel | Ø0.58 × 0.88 | centre | X 8.95, 10.15, 11.35 at Y 0.44, Z −6.15 |
+| barrel_04 | barrel | Ø0.58 × 0.88 | centre | 12.65,0.44,−6.15 |
 | glass_01 | glass | 1.5 × 2 × 0.05 | centre | 6,1,−5 |
 | box_wood_01 | wood | 0.9³ | centre | 10,0.45,−5 |
 | wall_brick_01 | brick | 2.6 × 2 × 0.3 | centre | 14,1,−5 |
@@ -37,6 +40,10 @@ Not spawns, so not in the table: `barrier`, four mesh-less box colliders just ou
 that keep players and things in the yard; and the crouch passage at −13,0,6 (1.2 m wide, 2 m long, 1.25 m
 under the beam), which only a crouched player fits through.
 
+The concrete blast screen at (12, 0.6, −6.15) separates barrel_04 from the row.
+Barrels use the same spawn extras as crates. The game supplies the metal
+barrel body at 150 kg/m³ (about 44.4 kg for the bounding box).
+
 The three breakables set `breakable=true`, `break_material` to the mesh name
 and `break_event` to that name plus `_broken`. In glass, wood, brick order,
 `break_threshold` is 0.5, 3.5, 8 N·s, `break_pieces` is 20, 12, 24 and
@@ -47,8 +54,10 @@ Pack to generate stone relief (0.11 m, 3 subdivisions) and Tuft scatter
 
 ## Clips
 
-Person is 1.75 m tall at rest, with 17 humanoid joints. Hands use five joints
-in camera space. Register identity sockets on hand_l, hand_r and person head
+Person is 1.75 m tall at rest, with 17 humanoid joints. Hands use 13 joints in camera
+space. Root has two chains, each upper_arm → lower_arm → hand → palm →
+fingers → tips, suffixed _l or _r. The grip stays on hand as the palm turns.
+Register identity sockets on hand_l, hand_r and person head
 (the GLBs include socket_* child nodes). Clips are in place. Suggested marker times
 below are for character RON events, in seconds. GLB stores motion only.
 
@@ -67,6 +76,10 @@ below are for character RON events, in seconds. GLB stores motion only.
 | hands | sword_idle | 2 | — |
 | hands | sword_swing | 0.6 | hit_start 0.18, hit_end 0.36 |
 | hands | use | 0.8 | — |
+| hands | grenade_idle | 2 | — |
+| hands | grenade_hold | 2 | — |
+| hands | grenade_throw | 0.5 | release 0.2 |
+| hands | cup_idle | 2 | — |
 
 ## Vehicle corner
 

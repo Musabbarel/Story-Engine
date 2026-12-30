@@ -1,7 +1,7 @@
 //! One fixed step, as scheduler systems in the order they run.
 
 use angine_engine::anim::{LookAt, Update};
-use angine_engine::combat::{ClipName, Item, Marker, SoundName, WeaponInput, WeaponState};
+use angine_engine::combat::{BlastScene, ClipName, Item, Marker, SoundName, WeaponInput, WeaponState};
 use angine_engine::core::pool::WhenFull;
 use angine_engine::core::system::{Rate, Scheduler, StepContext, System, SystemSpec};
 use angine_engine::npc::{NpcEvent, NpcInput};
@@ -10,8 +10,8 @@ use angine_engine::render::Camera;
 use angine_engine::story::{Input, StoryEvent};
 use glam::{Mat4, Quat, Vec2, Vec3};
 
-use crate::content::{EVENTS, ITEMS};
-use crate::world::{RUN_SPEED, TARGET_STEPS, Thing, WALK_SPEED, World};
+use crate::content::{BLAST, EVENTS, GRENADE, ITEMS};
+use crate::world::{BOOMS, Boom, CRATES, GRENADE_SURFACE, RUN_SPEED, TARGET_STEPS, Thing, Toss, WALK_SPEED, World};
 
 /// Radians per look unit (a mouse pixel).
 pub const LOOK: f32 = 0.0025;
@@ -24,6 +24,14 @@ pub const STEP: usize = 1;
 const HIT: usize = 2;
 const DOOR: usize = 7;
 const CLICK: usize = 8;
+/// Effect indices started with every blast, besides the explosive's own.
+const SMOKE: usize = 7;
+const BLAST_DUST: usize = 8;
+/// Metres per second along the view, and the lift on top.
+const THROW: f32 = 11.0;
+const LOFT: f32 = 1.5;
+/// Steps from the release to the next grenade: the rest of the clip.
+const RECOVER: u8 = 18;
 
 fn held(w: &World, name: &str) -> bool {
     w.content.map.action(name).is_some_and(|a| w.input.held(a))
@@ -128,7 +136,7 @@ struct CombatSystem;
 impl CombatSystem {
     fn weapons(w: &mut World) {
         // Slot keys answer a dialogue while one offers choices.
-        let slot = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n));
+        let slot = ["slot1", "slot2", "slot3", "slot4"].iter().position(|n| pressed(w, n));
         if let Some(i) = slot.filter(|&i| w.choices == 0 && w.owned[i]) {
             w.wanted = Some(i);
         }
@@ -147,7 +155,9 @@ impl CombatSystem {
         // A handle of its own: the items stay borrowed while the world changes.
         let content = w.content.clone();
         let mut markers = angine_engine::combat::Markers::NONE;
+        let mut release = false;
         for e in w.anim_events.drain() {
+            release |= EVENTS.get(e.event) == Some(&"release");
             if let Some(m) = EVENTS.get(e.event).and_then(|n| Marker::from_name(n)) {
                 markers.insert(m);
             }
@@ -165,8 +175,9 @@ impl CombatSystem {
             let input = WeaponInput {
                 draw: keep && w.weapons[i].state() == WeaponState::Holstered,
                 holster: !keep && w.weapons[i].state() != WeaponState::Holstered,
-                use_pressed: keep && armed && pressed(w, "fire"),
-                use_held: keep && armed && held(w, "fire"),
+                // The grenade's use is `toss`, not the weapon's.
+                use_pressed: keep && armed && i != GRENADE && pressed(w, "fire"),
+                use_held: keep && armed && i != GRENADE && held(w, "fire"),
                 reload: keep && pressed(w, "reload"),
                 markers: if mine { markers } else { Default::default() },
             };
@@ -221,14 +232,20 @@ impl CombatSystem {
                 w.melee.step(scene, blade, mine && out.swing_started, mine && out.swinging, me, &mut w.damage);
             }
         }
+        toss(w, release);
     }
 
     fn damage(w: &mut World) {
         let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
         w.ballistics.step(scene, &mut w.damage);
+        blasts(w);
         while let Some(d) = w.damage.drain().next() {
-            w.sound(HIT, d.point);
-            let _ = w.particles.start(w.content.effects[1].clone(), d.point, w.steps ^ 1);
+            // A blast has its own sound and dust, and sets off other charges itself.
+            if d.kind != BLAST {
+                w.sound(HIT, d.point);
+                let _ = w.particles.start(w.content.effects[1].clone(), d.point, w.steps ^ 1);
+                w.explosives.damage(&w.bodies, &d);
+            }
             if w.npcs.npc_of(d.target).is_some() {
                 w.npcs.damage(&d, &mut w.bodies);
                 continue;
@@ -257,6 +274,122 @@ impl CombatSystem {
                 w.sound(sound, e.point);
                 let _ = w.particles.start(w.content.effects[effect].clone(), e.point, w.steps ^ 2);
             }
+        }
+    }
+}
+
+/// Impacts and blasts, before the damage queue is drained and before `fractures.step`.
+fn blasts(w: &mut World) {
+    for hit in w.impacts.pending_events() {
+        w.explosives.impact(&w.bodies, hit);
+    }
+    let push = w.explosives.step(BlastScene {
+        world: &w.statics,
+        bodies: &mut w.bodies,
+        fractures: &mut w.fractures,
+        damage: &mut w.damage,
+        player: Bodies::object(w.player.body()),
+    });
+    w.player.knock(push);
+    let now = w.steps;
+    w.booms.retain(|b| ((now - b.step) as f32) < b.flash.seconds.max(b.shake.seconds) * 60.0);
+    for n in 0..w.explosives.blasts().len() {
+        let b = w.explosives.blasts()[n];
+        if w.booms.len() == BOOMS {
+            w.booms.remove(0);
+        }
+        w.booms.push(Boom { position: b.position, flash: b.flash, shake: b.shake, step: now });
+        w.sound(usize::from(b.sound), b.position);
+        w.npcs.noise(0, b.position, 40.0);
+        for (k, effect) in [usize::from(b.effect), SMOKE, BLAST_DUST].into_iter().enumerate() {
+            let seed = now ^ ((n * 3 + k) as u64) << 8;
+            let _ = w.particles.start(w.content.effects[effect].clone(), b.position, seed);
+        }
+    }
+    // A barrel that went off in the hands.
+    let gone = |h| w.bodies.get(h).is_none();
+    if w.carried.is_some_and(|i| w.crates[i].body.is_none_or(gone)) {
+        w.carried = None;
+    }
+}
+
+/// The hand's place for a held or leaving grenade: ahead of the eye by the yaw alone, outside the player's
+/// capsule wherever the view points, and short of a wall.
+fn throw_from(w: &World) -> Vec3 {
+    let ahead = Quat::from_rotation_y(w.yaw) * Vec3::NEG_Z;
+    let from = w.eye() - Vec3::Y * 0.1;
+    let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
+    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
+    let ball = Shape::sphere(0.06).expect("a positive radius");
+    let reach = scene.sweep(&ball, Pose::at(from), ahead, 0.45, me).map_or(0.45, |h| (h.distance - 0.02).max(0.0));
+    from + ahead * reach
+}
+
+/// Hold `fire` to draw back, let go to throw.
+fn toss(w: &mut World, release: bool) {
+    let in_hand = w.current == Some(GRENADE) && w.wanted == Some(GRENADE) && w.carried.is_none();
+    let ready = w.weapons[GRENADE].state() == WeaponState::Idle;
+    let play = |w: &mut World, name: &str| {
+        if let Some(a) = w.content.hands.character.action(name) {
+            w.hands.play(a);
+        }
+    };
+    w.toss = match w.toss {
+        Toss::Ready if in_hand && ready && w.grenades > 0 && pressed(w, "fire") => {
+            let kind = w.explosives.set().id("grenade").expect("checked by Content::load");
+            match w.explosives.hold(kind, Bodies::object(w.player.body()), throw_from(w)) {
+                Some(charge) => {
+                    play(w, "grenade_hold");
+                    Toss::Drawn(charge)
+                }
+                None => Toss::Ready,
+            }
+        }
+        // Put away before it left the hand: the pin is still in.
+        Toss::Drawn(charge) | Toss::Swinging(charge) if !in_hand => {
+            w.explosives.remove(charge, &mut w.bodies);
+            Toss::Ready
+        }
+        Toss::Drawn(charge) if !held(w, "fire") => {
+            play(w, "grenade_throw");
+            Toss::Swinging(charge)
+        }
+        Toss::Swinging(charge) if release => {
+            let from = throw_from(w);
+            let view = w.view();
+            let mut desc = w.items[GRENADE].desc.clone();
+            desc.pose = Pose::new(from, view);
+            desc.velocity = view * Vec3::NEG_Z * THROW + Vec3::Y * LOFT;
+            desc.spin = view * Vec3::X * -8.0;
+            desc.spin_damping = 0.6;
+            desc.surface = GRENADE_SURFACE;
+            if w.explosives.throw(charge, &mut w.bodies, &desc) {
+                w.grenades -= 1;
+                Toss::Recover(RECOVER)
+            } else {
+                // No free body: the grenade stays.
+                w.explosives.remove(charge, &mut w.bodies);
+                play(w, "grenade_idle");
+                Toss::Ready
+            }
+        }
+        Toss::Recover(_) if !in_hand => Toss::Ready,
+        Toss::Recover(0) => {
+            play(w, "grenade_idle");
+            Toss::Ready
+        }
+        Toss::Recover(n) => Toss::Recover(n - 1),
+        other => other,
+    };
+    if let Toss::Drawn(charge) | Toss::Swinging(charge) = w.toss {
+        w.explosives.carry(charge, throw_from(w));
+    }
+    // The last one is gone: an empty hand.
+    if w.grenades == 0 && w.toss == Toss::Ready && w.owned[GRENADE] {
+        w.owned[GRENADE] = false;
+        if w.current == Some(GRENADE) {
+            (w.current, w.wanted) = (None, None);
+            play(w, "idle");
         }
     }
 }
@@ -355,8 +488,8 @@ impl System<World> for StorySystem {
             seen.map(|(thing, distance)| {
                 let slot = match thing {
                     Thing::Door => 0,
-                    Thing::Item(i) => 1 + i,
-                    Thing::Crate(_) => 4,
+                    Thing::Item(i) => item_slot(i),
+                    Thing::Crate(i) => crate_slot(i),
                     Thing::Guard => 6,
                 };
                 (ids[slot], distance)
@@ -390,6 +523,14 @@ impl System<World> for StorySystem {
     }
 }
 
+/// Index into `INTERACTABLES` of an item and of a crate or barrel.
+fn item_slot(i: usize) -> usize {
+    if i == GRENADE { 7 } else { 1 + i }
+}
+fn crate_slot(i: usize) -> usize {
+    if i < CRATES { 4 } else { 8 }
+}
+
 fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
     let ids = w.interactables;
     if id == ids[5] {
@@ -404,7 +545,7 @@ fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
             w.door_open = !w.door_open;
             w.sound(DOOR, w.eye());
         }
-        Some(Thing::Item(i)) if id == ids[1 + i] => {
+        Some(Thing::Item(i)) if id == ids[item_slot(i)] => {
             if let Some(h) = w.items[i].body.take() {
                 w.bodies.despawn(h);
                 w.owned[i] = true;
@@ -412,7 +553,7 @@ fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
                 w.sound(CLICK, w.eye());
             }
         }
-        Some(Thing::Crate(i)) if id == ids[4] => w.carried = Some(i),
+        Some(Thing::Crate(i)) if id == ids[crate_slot(i)] => w.carried = Some(i),
         _ => {}
     }
 }

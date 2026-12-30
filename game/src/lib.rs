@@ -158,7 +158,33 @@ impl Game {
         let w = &self.world;
         let feet = w.previous_feet.lerp(w.player.position, alpha);
         let dip = if self.camera_dip { w.player.landing_dip(alpha) } else { 0.0 };
-        (feet + Vec3::Y * (w.player.eye_height(alpha) - dip), w.yaw, w.pitch)
+        let shake = if self.camera_dip { self.shake(alpha) } else { Vec3::ZERO };
+        (feet + Vec3::Y * (w.player.eye_height(alpha) - dip) + shake, w.yaw, w.pitch)
+    }
+
+    /// Metres the camera is off its place because of blasts: less with distance, gone with time.
+    fn shake(&self, alpha: f32) -> Vec3 {
+        let w = &self.world;
+        let mut out = Vec3::ZERO;
+        for b in &w.booms {
+            let t = ((w.steps - b.step) as f32 + alpha - 1.0).max(0.0) / 60.0;
+            if t >= b.shake.seconds {
+                continue;
+            }
+            let near = 1.0 / (1.0 + w.player.position.distance(b.position) / 5.0).powi(2);
+            let strength = b.shake.strength * near * (1.0 - t / b.shake.seconds);
+            out += Vec3::new((t * 83.0).sin(), (t * 109.0).cos(), (t * 71.0).sin()) * strength;
+        }
+        out.clamp_length_max(0.12)
+    }
+
+    /// (position, colour) of the light of each blast still burning.
+    pub fn flashes(&self) -> impl Iterator<Item = (Vec3, Vec3)> {
+        let w = &self.world;
+        w.booms.iter().filter_map(move |b| {
+            let left = 1.0 - (w.steps - b.step) as f32 / 60.0 / b.flash.seconds;
+            (left > 0.0).then(|| (b.position, Vec3::from(b.flash.color) * b.flash.intensity * left))
+        })
     }
 
     pub fn camera(&self, alpha: f32, fov_y: f32, aspect: f32) -> Camera {
@@ -185,6 +211,15 @@ impl Game {
                 emit(Draw::Node(p.node), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
             }
         }
+        // Grenades in flight.
+        let grenade = w.items[content::GRENADE].node;
+        for (_, charge) in w.explosives.iter() {
+            let thrown = charge.kind != self.barrel_kind();
+            if let Some(body) = charge.body.filter(|_| thrown).and_then(|h| w.bodies.get(h)) {
+                let scale = world::node_pose(&self.content.level, grenade).2;
+                emit(Draw::Node(grenade), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
+            }
+        }
         w.fractures.draw(&w.bodies, alpha, |mesh, pose| {
             if mesh & world::INTACT != 0 {
                 let node = w.breakables[(mesh ^ world::INTACT) as usize];
@@ -194,6 +229,10 @@ impl Game {
                 emit(Draw::Piece(mesh), matrix(pose));
             }
         });
+    }
+
+    fn barrel_kind(&self) -> u16 {
+        self.content.explosives.id("barrel").expect("checked by Content::load")
     }
 
     /// (NPC index as in `world().npcs`, model matrix, bone palette, dead) of every person.
@@ -219,7 +258,9 @@ impl Game {
         let (eye, _, _) = self.eye(alpha);
         let model = self.world.hands_matrix(eye);
         self.world.hands.render(alpha, palette);
-        let held = self.world.current.and_then(|i| {
+        // Between the release and the next one, the hand is empty.
+        let thrown = matches!(self.world.toss, world::Toss::Recover(_));
+        let held = self.world.current.filter(|&i| !(i == content::GRENADE && thrown)).and_then(|i| {
             let socket = self.content.hands.skeleton.socket("hand_r")?;
             Some((self.world.items[i].node, palette.socket_world(model, socket)))
         });
@@ -279,13 +320,19 @@ impl Game {
             ui.keys(line("keys.title"), &rows);
         }
         // A blade has nothing to count.
-        if let Some(i) = w.current.filter(|&i| w.weapons[i].ammo() > 0 || w.weapons[i].reserve() > 0 || i != 1) {
+        let counted =
+            |i: usize| i == content::GRENADE || w.weapons[i].ammo() > 0 || w.weapons[i].reserve() > 0 || i != 1;
+        if let Some(i) = w.current.filter(|&i| counted(i)) {
             let mut buffer = [0u8; 32];
             let mut out = &mut buffer[..];
             let weapon = &w.weapons[i];
             let written = {
                 use std::io::Write as _;
-                let _ = write!(out, "{} / {}", weapon.ammo(), weapon.reserve());
+                let _ = if i == content::GRENADE {
+                    write!(out, "{}", w.grenades)
+                } else {
+                    write!(out, "{} / {}", weapon.ammo(), weapon.reserve())
+                };
                 32 - out.len()
             };
             let safe = ui.safe();
@@ -321,6 +368,8 @@ impl Game {
             let _ = writeln!(out, "weapon {:?} {} {}", weapon.state(), weapon.ammo(), weapon.reserve());
         }
         let _ = writeln!(out, "held {:?} {:?} {:?} {:?}", w.owned, w.current, w.carried, w.door_open);
+        let _ = writeln!(out, "grenades {} {:?}", w.grenades, w.toss);
+        let _ = writeln!(out, "explosives {}", serde_json::to_string(&w.explosives.save()).unwrap_or_default());
         for t in &w.targets {
             let _ = writeln!(out, "target {} {}", t.left, t.hits);
         }

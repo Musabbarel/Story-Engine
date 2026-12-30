@@ -17,6 +17,7 @@ const SHAPES: [(f32, f32, f32, f32); SOUNDS.len()] = [
     (0.30, 14.0, 1500.0, 0.4), // ceramic
     (0.40, 6.0, 140.0, 0.2),   // door
     (0.04, 90.0, 1200.0, 0.1), // click
+    (1.20, 4.0, 45.0, 0.65),   // boom
 ];
 
 pub struct SoundBank(Vec<Sound>);

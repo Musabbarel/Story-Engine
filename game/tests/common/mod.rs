@@ -69,6 +69,12 @@ impl Driver {
         self.step();
     }
 
+    /// A raw mouse event and one step.
+    pub fn mouse(&mut self, event: RawEvent) {
+        self.sampler.apply(event);
+        self.step();
+    }
+
     pub fn feet(&self) -> Vec3 {
         self.game.world().player.position
     }

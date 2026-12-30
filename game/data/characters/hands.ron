@@ -7,4 +7,8 @@
     (name: "sword_swing", clip: "sword_swing",
      events: [(time: 0.18, event: "hit_start"), (time: 0.36, event: "hit_end")]),
     (name: "use", clip: "use", fade: 0.1),
+    (name: "grenade_idle", clip: "grenade_idle", fade: 0.1, loop: true),
+    (name: "grenade_hold", clip: "grenade_hold", fade: 0.1, loop: true),
+    (name: "grenade_throw", clip: "grenade_throw", events: [(time: 0.2, event: "release")]),
+    (name: "cup_idle", clip: "cup_idle", fade: 0.1, loop: true),
 ])

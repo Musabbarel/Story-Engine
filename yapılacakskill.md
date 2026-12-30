@@ -201,6 +201,8 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| G3 | 6 mm duvar patlama hasarını geçirdi | Işın denetimindeki sabit 1 cm pay ince duvarı da atladı | Pay içinde hedef yüzeyinin arkasından geri ışın at, duvar tamamen önde mi bak | 5 bağımsız testten 4 hata | Sabit uzaklık payı kullanan her denetimi, paydan ince engelle sına |
+| G4 | Yeni animasyon verisi tek başına 26 testi düşürdü | Veri dosyası, kodda henüz olmayan `release` olayına bağlıydı | Birbirine muhtaç teslimleri birlikte sına ve commit et | 26 hata, sonra 530 geçti | Veri ve kod ayrı ajandaysa ortak adları görev metnine yaz |
 | F2c | Ortalama GPU süresine bakarak ayar yapmak yanılttı | GPU saat hızı yüke göre değişiyor | En kötü %1 kareyi karşılaştır | ortalama 2,0-2,3; %1 kare 4,9 ms | GPU ayarını ortalamayla değil p99 ile yap |
 | F2c | Sis çok pahalıydı | Gökyüzü rengi her pikselde hesaplanıyordu | Köşe başına hesapla | yaklaşık 170 shader komutu eksildi | Yavaş değişen değeri pikselde hesaplama |
 | F2c | Her özelliğe ayrı pipeline gerekir sanıldı | - | Dallanmalı tek shader + önce alpha derinlik geçişi | 4,5 ms'den 3,7 ms'ye, 6 pipeline | Pipeline sayısını ölçmeden artırma |

@@ -168,6 +168,7 @@ pub struct Fractures {
     objects: Vec<Object>,
     pool: VecDeque<(usize, usize)>,
     pub events: EventQueue<Event>,
+    evicted: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FracturesSave {
@@ -181,6 +182,7 @@ impl Fractures {
             objects: Vec::new(),
             pool: VecDeque::with_capacity(CAPACITY),
             events: EventQueue::new(event_capacity, WhenFull::RecycleOldest),
+            evicted: 0,
         }
     }
 
@@ -510,7 +512,12 @@ impl Fractures {
         }
         count
     }
+    /// Loose pieces removed to make room for newer ones, since `new`. Not part of a save.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
     fn recycle(&mut self, b: &mut Bodies, pos: usize) {
+        self.evicted += 1;
         let (id, i) = self.pool.remove(pos).unwrap();
         let p = &mut self.objects[id].pieces[i];
         if let Some(h) = p.body.take() {

@@ -152,7 +152,7 @@ fn the_wheel_goes_round_the_owned_items_only() {
         d.tap(Key::KeyE);
         d.wait(60);
     }
-    assert_eq!((d.game.world().current, d.game.world().owned), (Some(2), [true, false, true]));
+    assert_eq!((d.game.world().current, d.game.world().owned), (Some(2), [true, false, true, false]));
     for (notches, item) in [(-1.0, 0), (-1.0, 2), (1.0, 0), (1.0, 2)] {
         d.wheel(notches);
         d.wait(90);

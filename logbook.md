@@ -532,3 +532,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: G1 + G2 (Sonnet-2: zıplama, çömelme, tekerlek, kare sınırı, takılma analizi) temiz kopyada GEÇTİ (517 test, clippy, fmt, play_stress 25, tour), Astra-2'nin patlayıcı testleriyle birlikte commit edildi. İlk gerçek otomatik compact Opus-2'de görüldü (346k'den 84k'ye), sayaç çalıştı. G4 kollar ve patlayıcı modelleri Astra-1'e verildi.
+
+## 2026-12-30 05:57
+- Ajan: G4 varlıkları (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: FPV kollarına dirsek, bilek geçişi, avuç ve iki parmak eklemi eklendi (872 üçgen, 13 kemik, 11 klip). Bomba, dört varil ve beton perde üretildi. Çömelme geçidi korundu. GLB tekrar üretimi birebir aynı. 31 dosya 0 hata 0 uyarı, üç paket, pack clippy ve fmt temiz. Kontroller ve release olay kaydı ekli HEAD kopyasında oyun 28 geçti, 0 kaldı, 16 atlandı. 60° pozlar target/shots/arms.png ve target/shots/barrels.png. Fizik değerleri oyunda, GLB yalnızca spawn taşıyor.
+
+## 2026-12-30 06:45
+- Ajan: alt ajan (Claude Sonnet 5.6), G3 ikinci yarı
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Patlayıcı hataları düzeltildi (gövdesiz bekleyen patlama, ince duvar sızıntısı, kayıp hasar ve parça sayaçları; denge değişikliği artık kaydı bozmuyor). Test dünyasına el bombası (4. eşya, 5'li), 4 varil, patlama efekti/sesi/ışığı/kamera sarsıntısı ve kayıt desteği eklendi. Temiz kopyada gerçek Astra varlıklarıyla 530 test geçti, 0 kaldı, 28 atlandı; clippy ve fmt temiz; play_stress 25 (interrupt_walk atlandı), tour geçti. 1280x720, 3 koşu, yük 18-20: kare ort 16,7-16,9 ms, p99 23,5-27,7; adım p99 1,9-5,2 ms; 0 tahsis. Karar: kayıt artık her türün tam fitilini de tutuyor (kısalan fitil kırpılır, bozuk kayıt yine reddedilir). Eski oyun kayıtları yüklenmez (bölüm değişti).
+
+## 2026-12-30 06:54
+- Ajan: alt ajan (Claude Opus 5.6), F7 araç fiziği
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Yarım kalan araç modülü yeniden yazıldı (engine/src/vehicle: araba, tekne, ortak su, koltuk ve kameralar, sonsuz yol, orijin kaydırma, kayıt, oyuna açık `VehicleModel`). Kök nedenler: birim olmayan vektörle kurulan dönme itkisi, park freninin her hızda çalışması, 10 kat fazla hava direnci, her teknenin ayrı su saati, fizik çekirdeğinde yanından geçilen köşeye hayali temas (1,5 cm uzaktan 7,4 m/s savurma; bodies.rs `touch`). `angine check` vehicles/ klasörünü tanıyor; docs/ai/vehicles.md, errors.md, assets.md, AGENTS.md güncellendi. Temiz kopyada: çalışma alanı 537 test geçti, 0 kaldı, 34 atlandı (sonra bir test ikiye bölündü; motor testleri yeniden 288 geçti, 0 kaldı, 13 atlandı); araç testleri uzunlarla birlikte release 22/22; clippy ve fmt temiz. 10 dk otomatik sürüş: 19994 m, 99 kaydırma, 0 bellek ayırma. Adım maliyeti, fizik dahil ort/p99/en kötü: 1 araba 7,0/10,1/103,0 us, 8 araba 53,1/68,7/127,2 us (makine yükü 13).
+
+## 2026-12-30 07:05
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: Karar: Carbon-2 haftalık Gemini kotasına takıldı (4 Ocak 23:00 civarı açılır). F2b parçacık hızı son adımdayken Opus-1'e geçti; Opus-1 kodu ayrıca inceliyor. Gemini kapalıyken bağımsız testleri Astra yapar.

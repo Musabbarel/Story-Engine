@@ -1,0 +1,7 @@
+(
+    inner: 1.0, outer: 4.5, damage: 120.0, kind: "blast", impulse: 220.0,
+    triggers: [Damage],
+    effect: "explosion", sound: "boom",
+    flash: (color: (1.0, 0.6, 0.25), intensity: 60.0, seconds: 0.35),
+    shake: (strength: 0.09, seconds: 0.6),
+)
