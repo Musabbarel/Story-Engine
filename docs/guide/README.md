@@ -11,9 +11,11 @@ on the first-person game API, which is still changing.
 
 | I want to | Open |
 |---|---|
-| Install and draw the first frame | [install.md](install.md) |
-| Find which file owns a value | [files.md](files.md) |
-| Plan a game from a story | [planning.md](planning.md) |
+| Install and draw the first frame | [install.md](install.md#linux) |
+| Find which file owns a value | [files.md](files.md#change-this-edit-that) |
+| Add a data file | [files.md](files.md#add-a-new-data-file) |
+| Plan a game from a story | [planning.md](planning.md#plan-the-route) |
+| Test the story before making art | [planning.md](planning.md#test-the-beats-before-making-art) |
 | Make a whole game from a story | [SKILL.md](../../skill/story-engine-game/SKILL.md) |
 | Start a game from the test game | [game-loop.md](game-loop.md) |
 
@@ -91,34 +93,54 @@ on the first-person game API, which is still changing.
 | Change damage, ammo or fire rate | [items.md](items.md#change-damage-ammunition-and-fire-rate) |
 | Change where an item sits in the hand | [items.md](items.md#change-where-it-sits-in-the-hand) |
 | Change an item's sound | [items.md](items.md#change-its-sound) |
-| Change weapons | [weapons.md](weapons.md) |
-| Change explosives | [explosives.md](explosives.md) |
-| Change a car or boat | [vehicles.md](vehicles.md) |
-| Break a pane or crate | [fracture.md](fracture.md) |
+| Make a shotgun or automatic gun | [weapons.md](weapons.md#change-how-a-gun-shoots) |
+| Time a reload or swing to its clip | [weapons.md](weapons.md#time-a-reload-or-a-swing-to-the-animation) |
+| Add an explosive | [explosives.md](explosives.md#add-an-explosive-kind) |
+| Change how a car drives | [vehicles.md](vehicles.md#change-how-the-car-drives) |
+| Move seats, exits, chase camera | [vehicles.md](vehicles.md#move-the-seat-exits-and-camera) |
+| Replace a vehicle model | [vehicles.md](vehicles.md#replace-the-model) |
+| Make a pane or crate breakable | [fracture.md](fracture.md#make-an-object-breakable) |
 
 ## Look, sound, controls
 
 | I want to | Open |
 |---|---|
-| Change a surface look | [materials.md](materials.md) |
-| Add a mirror, ice or water | [mirrors.md](mirrors.md) |
-| Change lights, sky or fog | [lighting.md](lighting.md) |
-| Bake static light | [baking.md](baking.md) |
-| Add particles | [particles.md](particles.md) |
-| Change keys or buttons | [input.md](input.md) |
-| Change text, HUD or menu | [ui.md](ui.md) |
-| Add or change sound | [audio.md](audio.md) |
+| Change a colour or texture | [materials.md](materials.md#change-a-colour-or-texture) |
+| Make glass or a glowing surface | [materials.md](materials.md#make-a-material-in-code) |
+| Write a custom shader | [materials.md](materials.md#add-a-custom-shader) |
+| Change what a hit on glass or wood shows | [materials.md](materials.md#change-what-a-hit-or-break-shows) |
+| Add a mirror, ice or water | [mirrors.md](mirrors.md#add-a-mirror) |
+| Change sky, fog or sun; make it night | [lighting.md](lighting.md#change-the-sky-fog-and-daylight) |
+| Add a lamp that switches | [lighting.md](lighting.md#add-a-lamp-that-moves-or-switches) |
+| Bake static light | [baking.md](baking.md#bake-a-level) |
+| Change an effect (smoke, sparks, rain) | [particles.md](particles.md#change-an-effect) |
+| Add an effect | [particles.md](particles.md#add-an-effect) |
+| Move an action to another key | [input.md](input.md#move-an-action-to-another-key) |
+| Add a new action | [input.md](input.md#add-a-new-action) |
+| Change mouse or stick feel | [input.md](input.md#change-the-mouse-and-the-sticks) |
+| Record and replay a session | [input.md](input.md#record-and-replay-a-session) |
+| Change a text on screen | [ui.md](ui.md#change-a-text) |
+| Show your own line of text | [ui.md](ui.md#show-your-own-line-of-text) |
+| Change the font or text size | [ui.md](ui.md#to-change-this-edit-that) |
+| Change how a sound sounds | [audio.md](audio.md#change-how-a-cue-sounds) |
+| Add a sound | [audio.md](audio.md#add-a-new-cue) |
+| Play a sound file | [audio.md](audio.md#play-a-sound-file) |
 
 ## Saves, rules, delivery
 
 | I want to | Open |
 |---|---|
-| Save and load progress | [saves.md](saves.md) |
-| Add a player setting | [settings.md](settings.md) |
-| Add a game rule | [systems.md](systems.md) |
-| Change physics | [physics.md](physics.md) |
-| Test a game | [testing.md](testing.md) |
-| Meet the frame budget | [performance.md](performance.md) |
-| Read an error code | [errors.md](errors.md) |
-| Package and ship | [shipping.md](shipping.md) |
+| Add a checkpoint | [saves.md](saves.md#add-a-checkpoint) |
+| Save one more value | [saves.md](saves.md#add-a-value-to-the-save) |
+| Know which player settings work | [settings.md](settings.md#what-works) |
+| Change a pause menu text | [settings.md](settings.md#change-a-menu-text) |
+| Add a game rule | [systems.md](systems.md#add-a-system) |
+| Change the player's speed or jump | [physics.md](physics.md#change-the-players-movement) |
+| Give an object collision | [physics.md](physics.md#give-a-level-object-collision) |
+| Test a game without a window | [testing.md](testing.md#run-the-layers) |
+| Measure the frame time | [performance.md](performance.md#measure-your-game) |
+| Compare before and after | [performance.md](performance.md#compare-before-and-after) |
+| Lower the cost of a scene | [performance.md](performance.md#lower-the-cost) |
+| Read an error code | [errors.md](errors.md#steps) |
+| Make a release folder | [shipping.md](shipping.md#make-a-release-folder) |
 | Know what the licence asks | [license.md](license.md) |

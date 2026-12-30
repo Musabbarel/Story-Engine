@@ -1,25 +1,60 @@
-# Prove a route
+# Prove a game works
 
-Run [content checks](files.md) and [story scripts](story.md) first. Build the release game.
-From the workspace root try an idle recording, then replay it.
+Test in three layers: the data with `check`, the story with play scripts, and the game by replaying recorded
+input without a window. A replay with the same input and build gives the same report. None of them proves
+that sound is audible or that text is readable: look and listen once.
+
+## Where it lives
+
+| What | File |
+|---|---|
+| Play scripts | `play/*.ron` in the story folder |
+| Recorded input | any file, for example `target/walk.rec` |
+| Game tests | `game/tests/` (`tour.rs` records routes and pictures) |
+| Reference | [recording](../ai/input.md#recording-and-replay), [play scripts](story.md#add-a-new-story) |
+
+## Run the layers
+
+1. Data.
+
+~~~sh
+story-engine check game/assets game/data
+~~~
+
+Expected last line: `0 errors, 0 warnings`.
+
+2. Record and replay.
 
 ~~~sh
 test-dunyasi --headless --frames 60 --record target/idle.rec
-test-dunyasi --headless --frames 60 --input target/idle.rec
 test-dunyasi --headless --frames 60 --input target/idle.rec --screenshot target/end.png
 ~~~
 
-Compare the first two reports with the same build and starting state. Check `player`,
-`frames` and `allocs.per_frame_max`. Inspect the third frame capture separately.
-Taking a screenshot can change reserved GPU memory and the report's screenshot path.
-An idle recording proves loading and replay only.
+Both print a JSON report. Compare `player`, `frames` and `allocs.per_frame_max` (must be 0). Open the picture.
 
-For real play, start the game in a graphical session with `--record` and a fresh file path.
-Walk the route, make a choice and exit. Replay with `--input` and the matching step count
-at 60 steps per second. Capture the approach, result and ending. See
-[recording rules](../ai/input.md#recording-and-replay) and [sample routes](../../game/tests/tour.rs).
+3. Real play. In a window run `test-dunyasi --record target/route.rec`, walk the route and quit. Replay it with
+   `--input` and `--frames` equal to the number of steps (60 per second).
 
-Test every branch, a refusal, return after an interruption and restore halfway through.
-Compare story and inventory with uninterrupted play in game tests. The sample JSON does not
-contain every flag. Test sound, controls and readability in a real session before shipping.
-Keep the build revision, settings, input and evidence together.
+## Add a test for a new event
+
+1. Add a play script that does the action and check the story folder.
+2. To see the story line by line use the [transcript program](story.md#add-a-new-story).
+3. For engine-level checks, record a route and compare the report.
+
+## What to test before shipping
+
+- every branch and every refusal,
+- leaving and returning after an interruption,
+- saving halfway and loading, compared with playing straight through,
+- controls with keyboard and pad,
+- the longest subtitle at two window sizes.
+
+## What goes wrong
+
+| Symptom or code | Cause | Fix |
+|---|---|---|
+| Reports differ between runs | different build or settings | keep build, settings and input together |
+| E0208 | bindings changed since the recording | record again |
+| `player` does not move | the recording is idle | record a real route |
+| Report differs after a screenshot | screenshot changes reserved GPU memory and its own path | compare the other fields |
+| E1300 | level never became ready | see [errors](errors.md) |

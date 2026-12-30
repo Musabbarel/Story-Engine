@@ -1,26 +1,66 @@
-# Measure the right executable
+# Meet the frame budget
 
-Use a release build on the target device. Record machine load, device, build,
-output and internal resolution, scene, input and warm-up. Avoid concurrent builds.
-Use the idle recording from [testing](testing.md) for a smoke test.
+Measure a release build on the target machine, with the machine idle. The game must hold 60 FPS also in the
+slowest 1% of frames.
+
+## Budgets
+
+| Per frame | Limit |
+|---|---|
+| Frame time | 16.67 ms |
+| CPU / GPU | 4 ms / 5 ms |
+| Physics, game and story code | 1 ms each |
+| Visible triangles / draw calls | 100,000 / 500 |
+| Heap allocations | 0 |
+
+## Measure your game
+
+1. Stop builds and other heavy programs. Note the load (`uptime`).
+2. Run a representative replay with timings.
 
 ~~~sh
-test-dunyasi --headless --frames 60 --input target/idle.rec --bench
-story-engine bench --headless --frames 60 --scene night --json
+test-dunyasi --headless --frames 600 --input target/route.rec --bench
 ~~~
 
-The first command measures the game. The second measures a built-in renderer scene.
-Replace idle input with a longer representative route before drawing conclusions.
-Run a quiet view, a crowded view and a transition at least three times each.
-Compare mean, p99 and maximum. Keep loading time separate. Repeat with a window on target hardware.
+3. Read `cpu_work_ms` (mean, max), `gpu_ms`, `draw.draw_calls`, `draw.triangles`, `allocs.per_frame_max`.
+4. Repeat for a quiet view, a crowded view and a transition, three times each.
 
-Use the [repository targets](../../README.md#optimization-is-the-main-goal) as starting limits.
-Aim for 16.67 ms per frame including p99, CPU 4 ms, GPU 5 ms, physics 1 ms,
-game and story 1 ms, 100,000 visible triangles, 500 draws and zero frame allocations.
-Check `cpu_work_ms` separately from paced frame intervals. Use system timings for game logic.
-Require `allocs.per_frame_max` of zero. This counter covers main-thread Rust heap activity
-in its measured section. Driver allocations fall outside it.
+## Measure the engine scenes
 
-Use [baseline gates](../ai/bench.md#what-can-fail-a-check) for comparable built-in runs.
-A gate pass alone cannot prove the frame target. For missed targets use
-[diagnosis](../../skill/story-engine-game/references/performance.md). Keep before and after reports.
+~~~sh
+story-engine bench --headless --frames 600 --scene night
+~~~
+
+This measures a built-in scene, not your game.
+
+## Compare before and after
+
+~~~sh
+story-engine bench --headless --frames 300 --scene night --save-baseline target/base.json
+story-engine bench --headless --frames 300 --scene night --baseline target/base.json
+~~~
+
+Make the change between the two lines. The second fails with E0010 when a value got worse than allowed
+([what can fail](../ai/bench.md#what-can-fail-a-check)). Do not commit the baseline: it belongs to one machine.
+A pass does not prove the frame target.
+
+## Lower the cost
+
+| Over budget | Try first |
+|---|---|
+| Triangles | remove hidden faces, use coarse levels, smaller `kind` budget |
+| Draw calls | merge static objects (`light_static`, one material), fewer breakables |
+| GPU time | fewer dynamic lights and shorter `range`, bake light, less alpha test, lower `--render` size |
+| CPU time | lower system rates, fewer awake bodies |
+| Allocations | build lists at setup, reuse them |
+
+The measured cost of each effect is in [docs/ai/costs.md](../ai/costs.md). Keep the before and after reports.
+
+## What goes wrong
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Numbers jump between runs | load or a low GPU clock | measure idle, take several runs |
+| E0009 | baseline from another scene, size or machine | make a new one |
+| Window and headless differ | present mode and monitor | measure the window on the target too |
+| Debug build looks slow | dev build and validation layer | use `--release` |
