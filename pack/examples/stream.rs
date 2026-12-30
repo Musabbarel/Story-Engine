@@ -30,9 +30,15 @@ fn queued() -> f64 {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let detailed = std::env::args().any(|a| a == "--detailed");
     let mut g = common::Glb::default();
     for i in 0..50u32 {
-        let texture = g.png(&format!("t{i}"), 256, 256, &common::pattern(256, 256, u64::from(i)));
+        let side = match (detailed, i) {
+            (false, _) => 256,
+            (true, 0..12) => 1024,
+            _ => 512,
+        };
+        let texture = g.png(&format!("t{i}"), side, side, &common::pattern(side, side, u64::from(i)));
         let material = g.material(&format!("m{i}"), Some(texture));
         let mesh = g.grid(&format!("house{i}"), if i < 48 { 32 } else { 21 }, Some(material));
         g.node(json!({"name": format!("house{i}"), "mesh": mesh, "translation": [i * 2, 0, 0],
@@ -42,9 +48,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir)?;
     let (input, output) = (dir.join("town.glb"), dir.join("town.pak"));
     std::fs::write(&input, g.bytes())?;
+    if detailed {
+        std::fs::write(dir.join("asset-profile.ron"), r#""detailed""#)?;
+    }
     let report = pack(&input, &output);
     assert!(report.ok(), "{report}");
 
+    if detailed {
+        let package = story_engine_pack::Package::load(&output)?;
+        println!("compressed texture bytes: {}", package.texture_data.len());
+    }
     let mut r = Renderer::headless(SIZE, &NightScene::config())?;
     let mut scene = NightScene::build(&mut r, NightFeatures::ALL)?;
     scene.prepare_ui(&mut r, SIZE)?;

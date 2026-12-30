@@ -97,7 +97,7 @@ Source: `engine/src/core/error.rs`. `story-engine explain <code>` prints one ent
 | E0700 | pack_input_unreadable | A glTF, buffer, image or package file could not be read, is too large, or points outside its folder. | Keep buffers and images inside the folder of the .gltf, or export a single .glb. |
 | E0701 | gltf_invalid | The glTF is malformed or uses something the packer cannot read (sparse accessor, non-triangle primitive, data outside a buffer). | Export again as glTF 2.0 with triangulated meshes. |
 | E0702 | image_invalid | A texture image is not a readable PNG or JPEG. | Save it again as PNG or JPEG. |
-| E0703 | texture_size | A texture is not a power of two or is larger than its budget. | Resize it to 256x256 or smaller, or mark it detail_texture=true for 512x512. |
+| E0703 | texture_size | A texture is not a power of two or is larger than its budget. | Use a power of two within the active profile limit. Mark large surfaces detail_texture=true. |
 | E0704 | triangle_budget | An object has more triangles than the budget of its kind. | Decimate the mesh, or set the extras `kind` to what it really is. |
 | E0705 | bone_budget | A skin has more than 48 bones. | Remove helper and finger bones and reassign their weights. |
 | E0706 | material_budget | An object uses more than 2 materials. | Combine them into one texture atlas. |
@@ -115,6 +115,7 @@ Source: `engine/src/core/error.rs`. `story-engine explain <code>` prints one ent
 | E0718 | scatter_invalid | Invalid surface, prototype or scatter setting. | Use a different named mesh and finite scatter settings in docs/ai/assets.md. |
 | E0719 | dress_budget | Generated geometry exceeds the object or scene triangle budget. | Reduce the indicated setting to the reported limit. |
 | E0720 | bake_invalid | Invalid static lighting input or zone exceeds the bake budget. | Check light and grid values, lower density, or split the zone. |
+| E0721 | asset_profile | The asset budget profile is unreadable or unknown. | Write a quoted RON string in asset-profile.ron, either "retro" or "detailed". |
 | E0800 | fracture_invalid | A breakable is open, intersecting, degenerate or cannot be cut reliably. | Export a closed outward-facing solid, apply scale and remove thin slivers. |
 | E0801 | fracture_budget | The pieces of a breakable exceed the triangle budget. | Simplify the mesh or reduce break_pieces. |
 | E0802 | fracture_record | Invalid runtime fracture record, body or saved state. | Check hulls, masses, masks, matching object order and available body slots. |

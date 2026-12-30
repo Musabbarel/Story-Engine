@@ -230,3 +230,28 @@ fn clip_names_are_cross_checked_against_model_animations() {
     let (code, _, stderr) = story_engine(&["check", t.0.to_str().unwrap()]);
     assert_eq!(code, 1, "event after the clip end: {stderr}");
 }
+
+#[test]
+fn unknown_asset_profile_fails_every_reader() {
+    let t = Tmp::new("asset-profile");
+    let input = triangle(&t);
+    t.write("asset-profile.ron", r#""detaled""#);
+    let out = t.0.join("out.pak");
+    let model = input.to_str().unwrap();
+    let png = t.0.join("out.png");
+    let dest = out.to_str().unwrap();
+    for args in [
+        vec!["check", t.0.to_str().unwrap()],
+        vec!["pack", model, "--out", dest],
+        vec!["pack", model, "--out", dest, "--bake", "preview"],
+        vec!["preview", model, "--out", png.to_str().unwrap()],
+    ] {
+        let (code, stdout, stderr) = story_engine(&args);
+        assert_eq!(code, 1);
+        let text = format!("{stdout}{stderr}");
+        assert_fixed_format(&text, "E0721");
+        assert_eq!(text.matches("closest: detailed").count(), 1, "{text}");
+        assert!(!png.exists());
+        assert!(!out.exists());
+    }
+}

@@ -429,3 +429,57 @@ fn file_errors_and_external_buffers() {
     old[8] = 9;
     assert_eq!(Package::from_bytes(&old).unwrap_err().info.code, "E0712");
 }
+
+#[test]
+fn profile_applies_to_nested_models_and_preview() {
+    let root = temp("profiles");
+    let dir = root.join("models");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("model.glb");
+    let config = root.join("asset-profile.ron");
+    let mut g = Glb::default();
+    let mesh = g.grid("coat", 60, None);
+    g.node(json!({"name":"coat","mesh":mesh,"extras":{"kind":"character"}}));
+    std::fs::write(&path, g.bytes()).unwrap();
+    std::fs::write(&config, r#""detailed""#).unwrap();
+    assert!(check(&path).ok());
+    assert!(pack(&path, &root.join("model.pak")).ok());
+    assert!(story_engine_pack::build_separate(&path).1.ok());
+    let local = dir.join("asset-profile.ron");
+    std::fs::write(&local, r#""retro""#).unwrap();
+    assert!(check(&path).errors[0].limit.contains("retro"));
+    std::fs::write(&local, r#""detaled""#).unwrap();
+    let e = check(&path).errors.remove(0);
+    assert_eq!(e.info.code, "E0721");
+    assert!(e.limit.contains("closest: detailed"));
+    std::fs::remove_file(local).unwrap();
+    for (extras, ok) in [
+        (json!({"kind":"character"}), true),
+        (json!({"kind":"building"}), true),
+        (json!({"detail_texture":true}), true),
+        (json!({"kind":"plant"}), false),
+    ] {
+        std::fs::write(&path, textured(1024, 4, extras).bytes()).unwrap();
+        let r = check(&path);
+        assert_eq!(r.ok(), ok, "{r}");
+        if !ok {
+            assert!(r.errors[0].limit.contains("detailed"));
+        }
+    }
+}
+
+#[test]
+fn detailed_triangle_limits() {
+    use story_engine_pack::profile::Profile;
+    for (kind, limit) in [
+        ("plant", 2500),
+        ("prop", 2500),
+        ("building", 8000),
+        ("hands", 6000),
+        ("character", 8000),
+        ("vehicle", 5000),
+        ("vehicle_interior", 10000),
+    ] {
+        assert_eq!(Profile::Detailed.triangles(kind), limit);
+    }
+}

@@ -188,7 +188,7 @@ pub fn run(model: &Model, report: &mut Report) {
             continue;
         }
         let kind = p.kind.as_deref().unwrap_or(if n.skin.is_some() { "character" } else { "prop" });
-        let limit = TRIANGLE_BUDGETS.iter().find(|b| b.0 == kind).map_or(800, |b| b.1);
+        let limit = report.profile.triangles(kind);
         if triangles > limit {
             report.error(
                 error::TRIANGLE_BUDGET,

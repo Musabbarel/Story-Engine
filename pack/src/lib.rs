@@ -9,6 +9,7 @@ mod dress;
 pub mod fracture;
 pub mod geom;
 pub mod package;
+pub mod profile;
 pub mod source;
 pub mod tex;
 
@@ -47,6 +48,7 @@ pub struct Stats {
 /// Every problem of one run, not only the first.
 #[derive(Default)]
 pub struct Report {
+    pub profile: profile::Profile,
     pub file: String,
     pub errors: Vec<EngineError>,
     pub warnings: Vec<EngineError>,
@@ -54,13 +56,22 @@ pub struct Report {
 }
 
 impl Report {
+    fn for_model(input: &Path) -> Self {
+        let mut report = Self { file: input.display().to_string(), ..Self::default() };
+        match profile::Profile::for_model(input) {
+            Ok(profile) => report.profile = profile,
+            Err(e) => report.errors.push(e),
+        }
+        report
+    }
+
     pub fn ok(&self) -> bool {
         self.errors.is_empty()
     }
 
     fn entry(&self, info: &'static ErrorInfo, object: &str, measured: String, limit: String) -> EngineError {
         let subject = if object.is_empty() { self.file.clone() } else { format!("{}: {object}", self.file) };
-        EngineError::new(info, subject, measured, limit)
+        EngineError::new(info, subject, measured, format!("{limit} [profile: {}]", self.profile.name()))
     }
 
     pub(crate) fn error(
@@ -150,7 +161,7 @@ pub fn build_separate(input: &Path) -> (Option<Package>, Report) {
 }
 
 fn build_with(input: &Path, encode_textures: bool, separate: bool) -> (Option<Package>, Report) {
-    let mut report = Report { file: input.display().to_string(), ..Report::default() };
+    let mut report = Report::for_model(input);
     let Some(mut model) = source::read(input, &mut report) else { return (None, report) };
     dress::apply(&mut model, &mut report);
     checks::run(&model, &mut report);

@@ -116,7 +116,7 @@ impl Zone {
 }
 /// Supply a previous validated package to reuse unchanged zones.
 pub fn build(input: &Path, s: Settings, cache: Option<&Package>) -> (Option<Package>, Report) {
-    let mut r = Report { file: input.display().to_string(), ..Default::default() };
+    let mut r = Report::for_model(input);
     let Some(m) = crate::source::read(input, &mut r) else { return (None, r) };
     bake(m, s, cache, r)
 }

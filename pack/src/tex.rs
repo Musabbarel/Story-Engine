@@ -9,9 +9,9 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::Report;
-use crate::checks::{self, MAX_DETAIL_TEXTURE, MAX_TEXTURE};
 use crate::package::{MaterialRec, NONE, Package, TextureRec};
 use crate::source::Model;
+use crate::{checks, profile::Profile};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
@@ -443,7 +443,14 @@ fn plan(model: &Model, report: &mut Report) -> Vec<Planned> {
         .iter()
         .map(|m| m.extras.get("detail_texture").and_then(checks::boolean) == Some(true))
         .collect();
-    for (n, _) in model.nodes.iter().zip(&props).filter(|x| x.1.detail_texture) {
+    for (n, _) in model.nodes.iter().zip(&props).filter(|(n, p)| {
+        p.detail_texture
+            || (report.profile == Profile::Detailed
+                && matches!(
+                    p.kind.as_deref().unwrap_or(if n.skin.is_some() { "character" } else { "prop" }),
+                    "character" | "building"
+                ))
+    }) {
         for prim in n.mesh.iter().flat_map(|&m| &model.meshes[m].prims) {
             if let Some(m) = prim.material {
                 detail[m] = true;
@@ -471,7 +478,7 @@ fn plan(model: &Model, report: &mut Report) -> Vec<Planned> {
     }
     list.retain(|t| {
         let image = &model.images[t.image];
-        let limit = if t.detail { MAX_DETAIL_TEXTURE } else { MAX_TEXTURE };
+        let limit = report.profile.texture(t.detail);
         match dimensions(&image.data) {
             Err(e) => {
                 report.error(error::IMAGE_INVALID, &image.name, e, "a PNG or JPEG file");
@@ -479,9 +486,10 @@ fn plan(model: &Model, report: &mut Report) -> Vec<Planned> {
             }
             Ok((w, h)) if !w.is_power_of_two() || !h.is_power_of_two() || w > limit || h > limit => {
                 let fix = if t.detail {
-                    "resize to a power of two up to 512x512"
+                    "resize to a power of two".to_string()
                 } else {
-                    "resize to a power of two up to 256x256, or set extras detail_texture=true (512x512)"
+                    let large = report.profile.texture(true);
+                    format!("resize to a power of two, or set extras detail_texture=true ({large}x{large})")
                 };
                 report.error(error::TEXTURE_SIZE, &image.name, format!("{w}x{h}"), format!("{limit}x{limit}; {fix}"));
                 false

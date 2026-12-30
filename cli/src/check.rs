@@ -151,6 +151,7 @@ enum Kind {
     Effect,
     Input,
     Budgets,
+    AssetProfile,
     Table,
 }
 
@@ -167,6 +168,7 @@ impl Kind {
             Kind::Effect => "effects",
             Kind::Input => "input",
             Kind::Budgets => "budgets",
+            Kind::AssetProfile => "asset profiles",
             Kind::Table => "tables",
         }
     }
@@ -190,6 +192,9 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
     let dir = path.parent()?;
     let file = |k| Some((k, path.to_path_buf()));
     let whole = |k, d: &Path| Some((k, d.to_path_buf()));
+    if name == story_engine_pack::profile::FILE {
+        return file(Kind::AssetProfile);
+    }
     if name == "budgets.ron" {
         return file(Kind::Budgets);
     }
@@ -636,6 +641,14 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
         run.errors.extend(ActionMap::load(&path).err());
     }
     budgets(&mut run);
+    for (kind, path) in run.units.keys() {
+        if *kind != Kind::AssetProfile {
+            continue;
+        }
+        run.errors.extend(story_engine_pack::profile::Profile::read(path).err());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    run.errors.retain(|e| e.info.code != error::ASSET_PROFILE.code || seen.insert(e.subject.clone()));
 
     let files: usize = run.checked.values().sum();
     if json {

@@ -32,6 +32,7 @@ Every file goes through the engine's own reader and all errors are printed at on
 | Recognised by (first match) | Checked as |
 |---|---|
 | `*.glb`, `*.gltf` | model, same checks as pack |
+| `asset-profile.ron` | asset profile |
 | `budgets.ron` | budgets |
 | `input.ron`, `bindings.ron`, `menu.ron`, `*.input.ron` | input bindings |
 | file in `lang/` or `play/`, a folder with `lang/`, or `story.ron` | story folder; `play/*.ron` scripts are played |
@@ -80,7 +81,7 @@ In Blender: object or material custom properties, exported with "Custom Properti
 | `kind` | node, inherited | `prop` `plant` `building` `hands` `character` `vehicle` `vehicle_interior` | triangle budget |
 | `zone` | node, inherited | name | merge and streaming group, default `main` |
 | `light_static` | node, inherited | bool | never moves: may be merged |
-| `detail_texture` | node (inherited) or material | bool | textures up to 512 |
+| `detail_texture` | node (inherited) or material | bool | large-surface texture limit in the active profile |
 | `collider` | node | `box` `sphere` `capsule` `hull` `mesh` `none` | collision record |
 | `trigger` | node | name or true (node name) | world box; the mesh is not drawn |
 | `spawn` | node | name or true | position record |
@@ -126,19 +127,50 @@ share the prototype and inherit the zone. They have no individual lightmap,
 collider or fracture data. Run `cargo run --release -p story-engine-pack --example dressing`
 for a CPU preview in `target/shots/dressing.png` and median pack times.
 
-## Budgets (refused)
+## Asset budgets
 
-| What | Limit |
-|---|---|
-| triangles per object: `prop` (default), `plant`, `building` | 800, 1000, 3000 |
-| `hands`, `character` (default when skinned) | 3000 |
-| `vehicle`, `vehicle_interior` | 5000, 10000 |
-| materials per object | 2 |
-| bones per skin | 48 |
-| texture | power of two, 256x256; 512x512 with `detail_texture` |
+Place one file named `asset-profile.ron` at the root of an asset tree. Its complete contents can be
 
-More than 100000 triangles in the whole file is a warning for ordinary assets.
-Displacement and scatter exceeding that budget fail with E0719.
+```ron
+"detailed"
+```
+
+`pack` (including baking), `check` and `preview` use the closest such file starting in the
+model's own directory and walking upwards after resolving symlinks. A nested folder can opt
+back into `"retro"`, the default when the file is absent. E0721 reports unreadable files and
+unknown names. Budget errors name the profile. The choice is offline only. Package format and
+runtime settings stay unchanged.
+
+| Refused above | retro | detailed |
+|---|---:|---:|
+| triangles per object, `prop` (default) | 800 | 2500 |
+| `plant` | 1000 | 2500 |
+| `building` | 3000 | 8000 |
+| `hands` | 3000 | 6000 |
+| `character` (default when skinned) | 3000 | 8000 |
+| `vehicle`, `vehicle_interior` | 5000, 10000 | 5000, 10000 |
+| materials per object | 2 | 2 |
+| bones per skin | 48 | 48 |
+| texture side, power of two | 256 | 512 |
+| character or building texture side | 256 | 1024 |
+| `detail_texture=true` on a node or material | 512 | 1024 |
+
+A shared texture gets the largest allowance of its users for that role. Use atlases to keep
+material switches low. The animation palette holds 48 bones per pose, up to 16 poses per
+draw list. The [renderer defaults](render.md) reserve 65,536 skinned vertices, 524,288 total
+vertices, 1,572,864 indices, 2,048 materials and 64 texture arrays. A level needs an extra
+default material. Equal formats and dimensions share arrays subject to the GPU layer limit.
+Count vertices after UV and normal splits. An 8,000-triangle mesh with no shared vertices
+can use 24,000 vertices, so three such skins can exceed the default pool.
+
+Source files are limited to 256 MiB and packages to 512 MiB. There is no separate aggregate
+texture byte quota. With all mips a square 1024 BC1 image uses 699,064 bytes, BC3 or BC5
+1,398,128 bytes, before GPU alignment. Check available device memory and allow for other
+resident levels. A package fitting on disk can still exceed renderer capacity.
+
+Both profiles target 100,000 visible triangles. Ordinary files above that total get a warning
+because visibility depends on camera, culling and zones. Displacement and scatter exceeding
+that budget fail with E0719.
 
 ## Geometry
 
@@ -214,3 +246,23 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 ## Not built
 
 Tangents, morph targets, sparse accessors, several levels uploading at once.
+
+## Detailed profile examples
+
+[Last light at the lake](../../sample/winter_lake/README.md) uses three skinned figures,
+alpha-tested spruce trees and a 1024² scratched ice surface. Regenerate the scene with
+`cargo run --release -p story-engine-pack --example winter_lake`.
+
+Headless release measurements on Intel Iris Xe (TGL GT2), 427×240 internal, 1280×720 output,
+8 logical CPUs. These are separate workloads, not a frame-time guarantee for a game.
+
+- `story-engine bench --headless --scene stress --triangles 100000 --draws 100 --frames 180`
+  drew 100,000 triangles, 100 draws, zero rejected instances, zero main-thread allocations
+  per frame. At load 7.47, GPU mean/p99 was 2.55/3.29 ms and frame p99 was 18.99 ms.
+  The stress patches use 32² textures. This measures geometry, not skinned actors or reflections.
+- `cargo run --release -p story-engine-pack --example stream -- --detailed` streamed 12
+  1024² and 38 512² BC1 textures with mips (15,030,256 bytes), 100,068 triangles and 50
+  materials into the running night scene. The 17,524,608-byte package loaded 20 times,
+  median 350 ms, maximum 432 ms, load 9.16. Loading frame p99 was 17.45 ms with zero
+  measured main-thread allocations per frame. The example unloads the package immediately,
+  so these triangles are resident, never added to the night scene's visible count.

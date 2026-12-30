@@ -85,9 +85,10 @@ pub(super) fn apply(m: &mut Model, r: &mut Report) {
             }
         }
     }
+    let profile = r.profile;
     let available = |i: usize, count: u64, total: u64| {
         let kind = props[i].kind.as_deref().unwrap_or("prop");
-        let limit = TRIANGLE_BUDGETS.iter().find(|b| b.0 == kind).map_or(800, |b| b.1 as u64);
+        let limit = profile.triangles(kind) as u64;
         limit.min(SCENE_TRIANGLES.saturating_sub(total.saturating_sub(count)))
     };
     let originals = m.meshes.len();
