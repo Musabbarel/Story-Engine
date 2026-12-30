@@ -15,7 +15,6 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E0008 | baseline_file | The bench baseline file cannot be read or written, or is not a baseline of this version. | Check the path, or make it again with `angine bench ... --save-baseline FILE`. |
 | E0009 | baseline_mismatch | The baseline was made on another device or with another resolution, scene, build type or frame count. | Run with the settings shown in sınır, or save a new baseline on this machine. |
 | E0010 | bench_regression | Values of this bench run are worse than the baseline by more than allowed. | Find the change that did it. If it is intended, save a new baseline. |
-| E0011 | preview_name | `angine preview` was given a node or clip that the file does not have, or that has nothing to show. | Use a name shown in sınır. `angine preview` without --node and --clip lists all names. |
 | E0100 | vulkan_loader_missing | The Vulkan loader library (libvulkan.so.1) could not be loaded. | Install the Vulkan loader and a GPU driver (Linux: vulkan-icd-loader plus vulkan-intel, vulkan-radeon or nvidia-utils). |
 | E0101 | no_suitable_gpu | No GPU offers Vulkan 1.3, dynamic rendering, synchronization2 and a graphics queue that can present. | Update the GPU driver. Run `vulkaninfo --summary` to see what the driver reports. |
 | E0102 | window_failed | The window system refused to create an event loop or a window. | Run from a graphical session. Check WAYLAND_DISPLAY or DISPLAY is set and reachable from this shell. |

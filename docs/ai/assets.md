@@ -51,25 +51,6 @@ vehicles, character event names, and budget
 system names and values (only the syntax of `budgets.ron`). The report lists these under
 `not checked` (`not_checked` in JSON).
 
-## `angine preview`
-
-    angine preview FILE.glb --out OUT.png [--node NAME] [--clip NAME] [--frames N] [--size WxH] [--json]
-
-Shows a model without a scene or a window: one PNG with the front (-Z), the right (+X), the back and a view from
-above, all from the same distance, on a floor of squares whose size is in the title. OUT.png is 1600x900 unless
-`--size` says otherwise. `--clip` shows an animation instead: `docs/ai/animation.md`.
-
-Prints JSON (with or without `--json`): `size_m`, `min` and `max` in the pose of the file, `triangles`, `materials`, `nodes`
-(with something to draw), `nodes_without_mesh`, `skins` with `bones` and `sockets`, `clips` with their length, the warnings
-of the packer.
-
-- `--node` shows the first node of that name with everything below it, at its place in the file. Size, triangles
-  and materials are then those of the node. Every node has its own mesh here: nothing is merged and nothing broken into
-  pieces. Only static nodes with a mirroring scale stay merged and cannot be chosen.
-- A wrong name is E0011 and shows the closest one. Whatever `pack` refuses, `preview` refuses with the same errors.
-- Characters stand on y = 0, so feet above or below the floor show. Other models stand on their lowest point.
-- Lighting is neutral and moves with the camera. It does not show how the model looks in a level.
-
 ## Custom properties (glTF `extras`)
 
 In Blender: object or material custom properties, exported with "Custom Properties" on.
