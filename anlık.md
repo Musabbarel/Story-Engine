@@ -37,7 +37,7 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (17:48): F13 render, kopya `target/ajan/f13-render` |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | DURDURULDU (mola). Motor onarımları yarım |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (17:48): G7 |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta. G7 teslim, `temiz_kopya.wmVK` içinde doğrulanıyor (birim `angine-dogrula`); geçerse `temizden.py` + `index_sec.sh`, sonra `target/oynanis/g7-*.png` ile camı kontrol et |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri commit edildi |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (17:48): F13 bütçe profili, kopya `target/ajan/f13-asset`. Sonra göl sahnesi ve model kusurları |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |

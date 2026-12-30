@@ -637,3 +637,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı ("angine kısmını düzelt, sonra mola ver")
 - Yapılan iş: "angine" adı her yerde Story Engine oldu: komut `story-engine`, crate'ler, belgeler (209 dosya). Temiz kopyada 613 test geçti, 0 kaldı; clippy ve fmt temiz; 12 modelde 0 hata. Uzun testlerden `interrupt_walk` ilk geçişte kayıt dosyası henüz yokken kaldı, dosya oluşunca geçti (292 s). Kullanıcının test dünyası kayıtları yeni klasöre kopyalandı, açıldığı denendi; eskiler yerinde. Betik bir ajan uygulamasının durum klasöründe (`.agent-office`, git dışı) 54 dosyada proje adını yanlışlıkla değiştirdi; geri alındı, betiğe istisna eklendi. Mola için Sonnet-2 (G7) ve Opus-2 (motor onarımları) durduruldu, yarım işleri duruyor.
+
+## 2026-12-30 18:13
+- Ajan: Sonnet 5.6 (alt ajan)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: G7 bitti. Destek kuralı zemindeki temas uzunluğunu cismin boyuna oranlıyor (ince uçtaki büyük cam düşüyor). Namlu ateşi el soketinde namlu ucunda, el ve oyuncu oynarken de. Kırılmayan vuruşta malzemeye göre toz ve ses, beton için yeni toz ve ses. 619 test geçti, 0 kaldı, 37 atlandı; clippy ve fmt temiz (yük 8-12).
+
+## 2026-12-30 18:36
+- Ajan: Astra-1 (GPT-6.3 Astra)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F13 ayrı f13-asset kopyasında retro/detailed profilleri, E0721, pack/check/preview/bake, belgeler, testler ve CC0 kış gölü üreticisi. Retro 12/12 paket bayt özdeş. 94.014 görünür üçgen, 29 çizim, 0 ret. target/shots/winter-lake.png. Test 616 geçti, 0 hata, 37 atlandı. Clippy ve fmt temiz.

@@ -436,8 +436,9 @@ G5 Motorla gelen başlangıç oyunu (Sonnet; F3b ve F10 ile):
 
 G7 İkinci deneme (kullanıcı, 2026-12-30 09:41, 14 dakika, kayıt `target/oynanis/kullanici-1230-0941.rec`):
 
-- [ ] Kırılan cam havada asılı görünüyor. Sebep (kayıt 4600-5600. kareler): büyük parça, ucu yere değen ince tek bir parçanın üstünde duruyor; destek kuralı yalnızca bağlılığa bakıyor, taşıma gücüne bakmıyor (`engine/src/fracture/mod.rs` `unsupported`). Alt parça açık zeminde görünmüyor. Yap: ağırlık merkezi ayağın üstünde değilse grup düşsün; cam kenarı daha okunur. (Sonnet)
-- [ ] Namlu ateşi tabancanın `muzzle` soketinden çıksın. (Sonnet)
+- [x] Kırılan cam havada asılı görünüyor. Sebep (kayıt 4600-5600. kareler): büyük parça, ucu yere değen ince tek bir parçanın üstünde duruyor; destek kuralı yalnızca bağlılığa bakıyor, taşıma gücüne bakmıyor (`engine/src/fracture/mod.rs` `unsupported`). Alt parça açık zeminde görünmüyor. Yap: ağırlık merkezi ayağın üstünde değilse grup düşsün; cam kenarı daha okunur. (Sonnet)
+- [x] Namlu ateşi tabancanın `muzzle` soketinden çıksın. (Sonnet)
+- [ ] `test-dunyasi --headless` raporunda tek karede 138 bellek ayırma var (G7 öncesinde de aynı). Hangi kare, bul; oyun sırasındaysa 0 yap.
 
 G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne çizilmez (`engine/src/render/submit.rs`, küre testi; ekransız bir test karesinde 309 nesnenin 301'i elendi). Görüş alanında olup duvar arkasında kalan nesne çizilir (R6 yapılmadı).
 
