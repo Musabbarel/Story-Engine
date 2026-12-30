@@ -1,0 +1,224 @@
+STORY ENGINE LICENSE
+Version 1.0
+
+Copyright (c) 2026 Ömer Musab Barel
+Official Repository: https://github.com/Musabbarel/Story-Engine
+
+In short (this paragraph is not part of the terms): you may make and sell
+games with this engine for free. Credit the engine in your game. Everything
+you build on top of the engine is yours and may stay secret. If you change or
+extend the engine itself and release the result, publish those changes in a
+public GitHub fork of the Official Repository. You may not sell the engine
+itself.
+
+
+1. DEFINITIONS
+
+"Engine" means the software in the Official Repository, in source or compiled
+form, including any Engine Modification made available under this License. It
+does not include Third-Party Components.
+
+"Third-Party Component" means a library, font or other material that someone
+other than the Licensor made and that is used by, or supplied with, the Engine
+under its own license. An Engine Modification is not a Third-Party Component.
+
+"Licensor" means the copyright holder named above.
+
+"You" means the person or organization using the Engine under this License.
+
+"Game" means a game or other finished product that You make using the Engine.
+A game engine, a development kit, or another product whose main purpose is to
+give others the Engine's functions for making their own products is not a Game.
+
+"Public Interface" means the functions, classes, settings, scripting features,
+file formats and extension points that the Engine offers for use by Games.
+
+"Engine Modification" means any of the following:
+  (a) a change to, or deletion from, a file of the Engine;
+  (b) a new file that contains code copied or adapted from the Engine, other
+      than sample or template code that the Engine supplies for use in Games;
+  (c) a new file that is added to the Engine's own source code, or that adds
+      to, replaces, patches or bypasses the Engine's internal behavior by any
+      means other than the Public Interface.
+
+"Game Content" means everything in or for Your Game that is neither the
+unmodified Engine nor an Engine Modification. It includes Your game code,
+scripts, gameplay mechanics, characters, items, models, animations, art,
+sound, music, story, levels, data and tools. Using the Public Interface, or
+being linked, compiled or packaged with the Engine, does not turn Game
+Content into an Engine Modification.
+
+"Release" means to make a Game or an Engine Modification available, in any
+form, to anyone outside Your own organization, whether free or paid. It
+includes public demos, early access versions, and letting the public play over
+a network. Giving copies in confidence to contractors or testers who work on
+the Game for You is not a Release.
+
+
+2. EXAMPLES
+
+These examples are part of this License and help to interpret Section 1.
+
+  Game Content (Yours, may stay private):
+    - adding a carrot, its 3D model and a carrot-picking animation;
+    - adding an inventory, quest or combat system in Your Game's own code;
+    - setting a gravity value through a setting that the Engine offers.
+
+  Engine Modification (must be published under Section 5):
+    - changing how the Engine's code calculates gravity;
+    - improving the Engine's destruction or fracture physics;
+    - fixing a bug in, or speeding up, the Engine's renderer;
+    - adding a new subsystem to the Engine's own source code.
+
+
+3. WHAT YOU MAY DO
+
+Subject to the conditions of this License, the Licensor grants You a
+worldwide, royalty-free, non-exclusive copyright license to use, copy, modify
+and distribute the Engine, and to make, publish and sell Games that include
+it, for commercial and non-commercial purposes. No fee or share of revenue is
+due to the Licensor.
+
+You may not sell the Engine. This means that You may not charge a fee for the
+Engine itself, modified or unmodified, whether alone or in a product that is not
+a Game. This does not prevent You from:
+  (a) selling Games, or earning money from them in any other way;
+  (b) selling Game Content, such as models, sounds or scripts, without the
+      Engine; or
+  (c) charging for Your work, such as developing a Game, teaching or support.
+
+You may distribute the Engine in compiled form as part of a Game under terms
+of Your choice, provided that those terms do not restrict anyone's rights in
+the Engine's source code under this License.
+
+If You distribute the Engine other than as part of a Game, You must do so
+under this License, include a copy of it, and keep all copyright notices.
+
+
+4. CREDIT
+
+Every Game that You Release must show the name "Story Engine" in readable
+form in both of these places:
+  (a) at the end of the Game, such as in the ending screen or end credits; and
+  (b) in the Game's credits section.
+
+If credits shown at the end of the Game are also its credits section, showing
+the name there once satisfies both. If the Game has no ending, (b) alone is
+enough. If the Game has no credits section, show the name in an "About" or
+similar screen that players can reach from within the Game.
+
+The credit must be in substantially this form:
+
+    Made with Story Engine
+
+You may use the Engine's name to give this credit and to state truthfully
+that Your Game uses the Engine. You may not suggest that the Licensor endorses
+You or Your Game. No other trademark rights are granted.
+
+
+5. PUBLISHING ENGINE MODIFICATIONS
+
+If You Release an Engine Modification, or a Game that includes one, You must
+publish the complete source code of that Engine Modification as follows:
+
+  (a) Where. In a publicly visible fork of the Official Repository on GitHub.
+  (b) When. No later than 30 days after the Release. The same period applies
+      to each later Release that contains new Engine Modifications.
+  (c) License. Under this License, without additional restrictions.
+  (d) Form. In the form preferred for making changes, with enough information
+      to build it, and with a short description of what was changed.
+  (e) How long. For as long as You distribute the Game or the Engine
+      Modification, and for at least one year after its first Release.
+
+You do not have to open a pull request, and the Licensor does not have to
+accept Your changes into the Official Repository.
+
+If publishing a GitHub fork is not possible for a reason outside Your control
+(for example, the Official Repository is unavailable), publish the source code
+in another free, public repository instead, and state its address in the Game's
+credits or in the repository's description.
+
+You do not have to publish any Game Content. If an Engine Modification cannot
+be understood or built without a piece of Game Content, You may replace that
+piece with a stub or a description of its interface.
+
+Engine Modifications that You never Release do not have to be published.
+
+
+6. OWNERSHIP
+
+You own Your Game Content. This License gives the Licensor no rights in it,
+and You may keep it confidential and license it as You wish.
+
+You keep the copyright in the Engine Modifications that You create. By
+Releasing or publishing them, You license them to the Licensor and to everyone
+else under this License, and You allow the Licensor to include them in the
+Engine and to distribute them under this License or a later version of it.
+
+You confirm that You have the right to license the Engine Modifications that
+You publish.
+
+The Licensor keeps all rights in the Engine that are not expressly granted.
+
+
+7. PATENTS
+
+The Licensor, for the Engine as published by the Licensor, and each person who
+publishes an Engine Modification, for that Engine Modification, grants You a
+royalty-free license under the patent claims they control that would otherwise
+be infringed by using it as this License permits. If You bring a legal claim
+alleging that the Engine infringes a patent, the patent licenses granted to You
+under this Section end.
+
+
+8. THIRD-PARTY COMPONENTS
+
+This License does not apply to Third-Party Components. Each one remains under
+its own license, and nothing in this License limits the rights that license
+gives You or removes the duties it places on You. Changes to a Third-Party
+Component are governed by that component's license, not by Section 5.
+
+In particular, the Symphonia audio libraries remain under the Mozilla Public
+License 2.0, and the DejaVu Sans font remains under the Bitstream Vera and Arev
+font licenses, which do not allow the font to be sold by itself.
+
+When You distribute the Engine or a Game, You must include the copyright notices
+and license texts that the licenses of the Third-Party Components in it require.
+You must also meet their other conditions, such as telling recipients where to
+obtain the source code of components under the Mozilla Public License 2.0.
+
+
+9. TERMINATION
+
+If You break a condition of this License, Your rights under it end. They are
+restored automatically if You correct the problem within 30 days after You
+become aware of it or are notified of it, whichever comes first.
+
+Termination does not affect the rights of others who received the Engine or an
+Engine Modification from You, or the right of players to keep using copies of
+Your Game that they already have. Sections 6, 10 and 11 survive termination.
+
+
+10. NO WARRANTY
+
+THE ENGINE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NON-INFRINGEMENT.
+
+
+11. LIMITATION OF LIABILITY
+
+TO THE EXTENT PERMITTED BY LAW, THE LICENSOR AND ANYONE WHO PUBLISHES AN ENGINE
+MODIFICATION WILL NOT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE ENGINE OR ITS USE.
+
+
+12. GENERAL
+
+The Licensor may publish new versions of this License. A copy of the Engine
+that You received under one version stays available to You under that version.
+
+If a provision of this License cannot be enforced, it applies to the greatest
+extent permitted and the other provisions remain in effect.
+
+If this License is translated, the English text prevails.
