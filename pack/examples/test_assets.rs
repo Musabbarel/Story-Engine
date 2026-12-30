@@ -201,6 +201,11 @@ fn world() -> Glb {
         let y = -(q * vec3(0., 0.06, 1.5)).y;
         place(w, &format!("ramp{deg}"), [x, y, -10.], id, json!({"light_static":true,"collider":"mesh"}));
     }
+    // A passage only a crouched player (1.0 m) fits through: 1.25 m under the beam.
+    for x in [-13.8, -12.2] {
+        fixed(w, "crawl_side", [x, 1., 6.], [0.4, 2., 2.], BRICK)
+    }
+    fixed(w, "crawl_top", [-13., 1.625, 6.], [1.2, 0.75, 2.], WOOD);
     for x in [-12., -8.] {
         fixed(w, "jamb", [x, 1.5, -3.], [2.6, 3., 0.3], BRICK)
     }

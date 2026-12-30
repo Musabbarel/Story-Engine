@@ -15,6 +15,11 @@ impl Pacer {
         Self { period, next: now + period }
     }
 
+    /// Another rate from the next deadline on.
+    pub fn set_fps(&mut self, fps: u32) {
+        self.period = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
+    }
+
     /// Moves the deadline one period on. If we fell behind, restart from `now`
     /// instead of bursting to catch up. Returns the deadline that was due.
     pub fn advance(&mut self, now: Instant) -> Instant {

@@ -747,6 +747,10 @@ pub trait Program {
     fn start(&mut self, window: &Window) -> Result<(), AngineError>;
     fn window_event(&mut self, window: &Window, event: &WindowEvent);
     fn device_event(&mut self, event: &DeviceEvent);
+    /// Frames per second to pace to. Only whole divisors of the monitor's rate look even.
+    fn frame_limit(&self) -> u32 {
+        TARGET_FPS
+    }
     /// One paced frame. `false` closes the program.
     fn frame(&mut self, window: &Window) -> Result<bool, AngineError>;
     /// Drop whatever draws into the window: it closes next.
@@ -811,6 +815,7 @@ impl ApplicationHandler for Host<'_> {
             return;
         }
         el.set_control_flow(ControlFlow::Poll);
+        self.pacer.set_fps(self.program.frame_limit());
         self.pacer.wait();
         match self.program.frame(window) {
             Ok(true) => {}

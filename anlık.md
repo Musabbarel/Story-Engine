@@ -12,8 +12,8 @@ Overseer 30 Aralık 01:40 civarı kendini temizledi (context 608k idi). Kullanı
 
 1. Context ölçüldü (01:37): overseer 67k, Opus-1 75k, Sonnet-2 182k; Opus-2 637k ve Carbon-1/2 yalnızca temiz bağlamla başlar. 380k ayarı yerinde, ama gerçek compact henüz olmadı: ilkinde `~/.agents/context-guard/` sayacına bak.
 2. Kullanıcı 01:39-01:46 oynadı, beğendi; istekleri `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). Gece modunu kapatmadı, sürüyor. Dağıtım (biri boşalınca, hepsi `freshContext: true`): Opus-2 hata düzeltmesi commit edilince Sonnet-2 G1 + G2 kare sınırı; Opus-2 G3 patlayıcı çekirdeği; 05:05 sonrası Astra-1 G4 kollar; sonra G5. G1 ve G3 ikisi de `game/` ister: G3 önce yalnızca `engine/` tarafı, oyuna bağlama G1'den sonra. Kayıt: `target/oynanis/kullanici-0139.rec` (12.974 adım); ekransız oynatma başlangıç noktasında kalıyor, sebep 6. hata olabilir, düzeltmeden sonra yeniden dene.
-3. (03:55) F10 parçaları + G3 patlayıcı çekirdeği birlikte temiz kopyada doğrulanıyor (`son_temiz`, dosya listesi `<kopya>.files`). Geçerse hepsini commit et. Çalışan: Sonnet-2 (G1 + G2: zıplama, çömelme, tekerlek, kare sınırı, takılma analizi; `game/`, `character.rs`, `input.rs`). Sonra: G3 oyuna bağlama (Sonnet-2 teslimi commit edilince; kullanım örneği `docs/ai/explosives.md`), G3 bağımsız test (05:05 sonrası Astra-2 veya Neon-1), G4 kollar (05:05 sonrası Astra-1; `pack/examples/test_assets.rs` çakışmasına bak).
-4. 05:47 zamanlanmış görev kuruldu (`scheduled-task:050e6734-ad0d-4206-941a-36ca59ed0b08`): Carbon-1 F7, sonra Carbon-2 F2b hız. İlk koşuda Gemini `context-guard` kancasını doğrula.
+3. (05:25) Sonnet-2'nin G1 + G2 teslimi temiz kopyada doğrulanıyor (`son_temiz`; `errors.md` araçsız üretildi; tüm testler `--no-fail-fast` ile yeniden koşulacak). Geçince commit et, sonra Sonnet-2'ye ver: patlayıcı 5 hatası (`engine/tests/explosives_stress.rs`, Astra-2; kayıt hatası için karar: denge değeri değişince kayıt GEÇERLİ kalır, testi ve belgeyi ona göre değiştir) + G3 oyuna bağlama. Çalışanlar: Opus-2 (F7 araç fiziği; 05:09'da ilk gerçek compact çalıştı, 1/2), Astra-1 (05:24, G4 kollar + `item_grenade` ve `barrel_01-04` modelleri; `pack/examples/test_assets.rs`, glb'ler, `hands.ron` onun). Sonra: F7 oyuna bağlama, G5 `angine new game`. G2 sonucu: oyunda gerçek takılma yok.
+4. 05:47 zamanlanmış görev (`scheduled-task:050e6734-ad0d-4206-941a-36ca59ed0b08`): Gemini'ye tek iş (Neon-1 G3 testi veya Carbon-2 F2b hız). İlk koşuda `context-guard` kancasını doğrula.
 5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
 
 ## Kota planı (gece)
@@ -29,13 +29,13 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta. G3 motor tarafını teslim etti, doğrulama bekliyor |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. Test dünyası hataları kabul edildi, commit 5c76f2f |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (03:53, temiz bağlamla): G1 + G2 kontroller ve kare hızı |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Test dünyası bağımsız testini teslim etti: 1 kritik, 3 yüksek, 2 orta hata (`game/tests/play_stress.rs`, 8 `#[ignore]`; `engine/tests/render_stress.rs`). Düzeltme Sonnet\'e verilecek |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. OpenAI kotası bitti, 05:05'te açılır (Astra-2 de) |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta. G3 motor tarafı kabul edildi, commit 75cbd44 |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (04:20, temiz bağlamla): F7 araç fiziği |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta. G1 + G2 teslim edildi, doğrulama sürüyor |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Patlayıcı testini teslim etti: 5 hata (`engine/tests/explosives_stress.rs`, commit edilmedi) |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (05:24, temiz bağlamla): G4 kollar ve patlayıcı modelleri |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Bağımsız F6 testini teslim etti (2 küçük hata, overseer düzeltti) |
-| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | DURDU, Gemini kotası (yaklaşık 05:45): F7 yarım. 12 testten 3 geçti, 7 kaldı, 2 uzun test atlandı (`cargo test -p angine-engine --lib vehicle`). Dosyalar canlıda; temiz bağlamla sürdür |
+| Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. F7 Opus-2'ye geçti, bu işi geri verme. Gemini kotası yaklaşık 05:45 |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU, Gemini kotası (yaklaşık 05:45): F2b hız işi, canlıda değişiklik yok; temiz bağlamla yeniden başlat |
 | Haiku | yerel ajan | `a424fb4504b99ffac` | Boşta, yalnızca araştırma |
 | Sonnet-1 | yerel ajan | `a137c10f409719c56` | Bağlamı dolu, iş verme |

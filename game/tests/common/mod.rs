@@ -55,6 +55,13 @@ impl Driver {
         self.step();
     }
 
+    /// One notch of the wheel, positive away from the player, and two steps.
+    pub fn wheel(&mut self, notches: f32) {
+        self.sampler.apply(RawEvent::Wheel { notches });
+        self.step();
+        self.step();
+    }
+
     pub fn click(&mut self) {
         self.sampler.apply(RawEvent::Mouse { button: MouseButton::Left, down: true });
         self.step();

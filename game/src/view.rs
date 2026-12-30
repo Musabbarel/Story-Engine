@@ -8,16 +8,15 @@ use angine_engine::core::error::AngineError;
 use angine_engine::core::measure::Scopes;
 use angine_engine::particles::{Batches, CAPACITY, Instance};
 use angine_engine::render::{
-    Baked, Bloom, DrawItem, DrawList, Environment, Fog, Layers, Level, Outcome, ParticleLayer, ProbeGrid, RenderConfig,
-    Renderer, Shadow, Sky, Sun, TextureArrayDesc, TextureArrayHandle, TextureData,
+    Baked, Bloom, DrawItem, DrawList, Environment, Fog, Layers, Level, Outcome, ParticleLayer, RenderConfig, Renderer,
+    Shadow, Sky, Sun, TextureArrayDesc, TextureArrayHandle, TextureData,
 };
 use angine_engine::story::Space;
 use angine_engine::ui::{Align, Rect, Size, WHITE};
 use angine_game::{Draw, Game};
 
 use crate::Session;
-use angine_pack::Package;
-use glam::{Mat4, UVec3, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 pub const FOV: f32 = 1.2;
 /// The hands keep this field of view whatever the scene uses.
@@ -25,21 +24,6 @@ const HAND_FOV: f32 = 1.2;
 /// Towards the sun.
 const SUN: Vec3 = Vec3::new(0.45, 0.8, 0.4);
 const SPRITE: u32 = 32;
-
-/// The baked light of the level's one zone, kept for the probes of what moves.
-struct Probes {
-    origin: Vec3,
-    spacing: Vec3,
-    counts: UVec3,
-    probes: Vec<[u32; 6]>,
-}
-
-impl Probes {
-    fn at(&self, position: Vec3) -> Baked {
-        let grid = ProbeGrid { origin: self.origin, spacing: self.spacing, counts: self.counts, probes: &self.probes };
-        Baked::Probe(grid.sample(position))
-    }
-}
 
 struct Models {
     world: Level,
@@ -54,7 +38,6 @@ struct Models {
 pub struct View {
     pub renderer: Renderer,
     env: Environment,
-    probes: Option<Probes>,
     sprites: TextureArrayHandle,
     draws: DrawList,
     models: Option<Models>,
@@ -97,10 +80,9 @@ fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, AngineError> {
 }
 
 impl View {
-    /// Asks for the three packages; `ready` says when they are on the GPU. `level` is the package at
-    /// `paths[0]`, for its baked light.
-    pub fn new(mut renderer: Renderer, level: &Package, paths: [&Path; 3]) -> Result<View, AngineError> {
-        let mut env = Environment {
+    /// Asks for the three packages; `ready` says when they are on the GPU.
+    pub fn new(mut renderer: Renderer, paths: [&Path; 3]) -> Result<View, AngineError> {
+        let env = Environment {
             background: Vec3::new(0.35, 0.5, 0.75),
             ambient_sky: Vec3::new(0.42, 0.48, 0.6),
             ambient_ground: Vec3::new(0.22, 0.2, 0.17),
@@ -116,13 +98,6 @@ impl View {
             fog: Some(Fog { density: 0.008, falloff: 0.1, height: 0.0 }),
             ..Environment::default()
         };
-        let mut probes = None;
-        if let Some(light) = angine_pack::bake::lighting(level, 0, 0) {
-            env.lightmap = Some(renderer.create_lightmap(&light.map)?);
-            env.lightmap_intensity = [1.0, 0.0];
-            let g = light.grid;
-            probes = Some(Probes { origin: g.origin, spacing: g.spacing, counts: g.counts, probes: g.probes.to_vec() });
-        }
         renderer.post.bloom = Some(Bloom { threshold: 1.1, intensity: 0.3 });
         renderer.post.exposure = 0.85;
         let sprites = sprites(&mut renderer)?;
@@ -132,7 +107,6 @@ impl View {
         Ok(View {
             renderer,
             env,
-            probes,
             sprites,
             draws: DrawList::with_capacity(1024),
             models: None,
@@ -163,6 +137,14 @@ impl View {
             return Ok(());
         };
         drop(levels);
+        // Particles keep their own copy of the probes; the level has one zone.
+        self.renderer.set_particle_probes(world.light.as_ref().map(|l| l.probes(Vec3::ZERO)));
+        if let Some(light) = &world.light {
+            // The sky stays the one above, not the flat one the light was baked under.
+            let sky = self.env.sky;
+            light.apply(&mut self.env, Vec3::ZERO);
+            self.env.sky = sky;
+        }
         let mut of_node = vec![Vec::new(); world.package.nodes.len()];
         let mut fixed = Vec::new();
         for (i, instance) in world.package.instances.iter().enumerate() {
@@ -171,11 +153,11 @@ impl View {
                 continue;
             }
             // Flag 2: merged static geometry, the meshes the baker gave their own UV2.
-            let lit = self.env.lightmap.is_some() && instance.flags & 2 != 0;
-            let baked = match &self.probes {
-                _ if lit => Baked::Lightmap { page: 0, scale: Vec2::ONE, offset: Vec2::ZERO },
-                Some(p) => p.at(world.items[i].transform.w_axis.truncate()),
-                None => Baked::None,
+            let lit = world.light.is_some() && instance.flags & 2 != 0;
+            let baked = if lit {
+                Baked::Lightmap { page: 0, scale: Vec2::ONE, offset: Vec2::ZERO }
+            } else {
+                Self::moving(&world, world.items[i].transform.w_axis.truncate())
             };
             fixed.push(DrawItem { baked, casts_shadow: true, ..world.items[i] });
         }
@@ -183,21 +165,21 @@ impl View {
         Ok(())
     }
 
-    fn moving(probes: &Option<Probes>, at: Vec3) -> Baked {
-        probes.as_ref().map_or(Baked::None, |p| p.at(at))
+    fn moving(world: &Level, at: Vec3) -> Baked {
+        world.light.as_ref().map_or(Baked::None, |l| l.sample(at))
     }
 
     /// Fills the draw list from the game at `alpha` between its last two steps.
     fn fill(&mut self, game: &Game, alpha: f32) -> Result<(), AngineError> {
         let Some(m) = &self.models else { return Ok(()) };
-        let (draws, probes) = (&mut self.draws, &self.probes);
+        let draws = &mut self.draws;
         for item in &m.fixed {
             draws.push(*item)?;
         }
         let mut failed = None;
         game.objects(alpha, |what, transform| {
             let at = transform.w_axis.truncate();
-            let baked = Self::moving(probes, at + Vec3::Y * 0.3);
+            let baked = Self::moving(&m.world, at + Vec3::Y * 0.3);
             let mut push = |item: DrawItem| {
                 let item = DrawItem { transform, baked, casts_shadow: true, ..item };
                 failed = failed.take().or(draws.push(item).err());
@@ -220,7 +202,7 @@ impl View {
         });
         game.characters(alpha, |_, transform, palette, _| {
             let at = transform.w_axis.truncate();
-            let baked = Self::moving(probes, at + Vec3::Y);
+            let baked = Self::moving(&m.world, at + Vec3::Y);
             match draws.push_pose(palette) {
                 Ok(pose) => {
                     for item in &m.person.items {
@@ -233,7 +215,7 @@ impl View {
         });
         let mut palette = Palette::default();
         let (hands, held) = game.hands(alpha, &mut palette);
-        let baked = Self::moving(probes, game.eye(alpha).0);
+        let baked = Self::moving(&m.world, game.eye(alpha).0);
         let pose = Some(draws.push_pose(&palette)?);
         for item in &m.hands.items {
             draws.push(DrawItem { transform: hands, baked, pose, held: true, ..*item })?;

@@ -33,6 +33,10 @@ NPCs use person.glb. The game supplies moving colliders.
 | route_04 | point | — | feet | 5,0,15 |
 | checkpoint_01 | point | — | ground | 0,0,9 |
 
+Not spawns, so not in the table: `barrier`, four mesh-less box colliders just outside the low boundary wall
+that keep players and things in the yard; and the crouch passage at −13,0,6 (1.2 m wide, 2 m long, 1.25 m
+under the beam), which only a crouched player fits through.
+
 The three breakables set `breakable=true`, `break_material` to the mesh name
 and `break_event` to that name plus `_broken`. In glass, wood, brick order,
 `break_threshold` is 0.5, 3.5, 8 N·s, `break_pieces` is 20, 12, 24 and

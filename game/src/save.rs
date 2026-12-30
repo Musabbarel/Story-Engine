@@ -54,6 +54,8 @@ struct SaveData {
     interaction: InteractionSave,
     prompt: Option<(u16, Option<u16>)>,
     choices: usize,
+    #[serde(default)]
+    choice_focus: usize,
 }
 impl SaveData {
     fn capture(w: &World) -> Self {
@@ -88,6 +90,7 @@ impl SaveData {
             interaction: w.story.interaction_save(),
             prompt: w.prompt,
             choices: w.choices,
+            choice_focus: w.choice_focus,
         }
     }
 
@@ -159,6 +162,7 @@ impl SaveData {
         }
         w.prompt = self.prompt;
         w.choices = self.choices;
+        w.choice_focus = self.choice_focus.min(self.choices.saturating_sub(1));
         Some(())
     }
 }

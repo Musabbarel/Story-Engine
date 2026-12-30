@@ -20,7 +20,7 @@ const STICK: f32 = 2.8;
 const REACH: f32 = 2.6;
 /// Newton metres that hold the shut door. A carried crate brings about 12 000.
 const LATCH: f32 = 1e6;
-const STEP: usize = 1;
+pub const STEP: usize = 1;
 const HIT: usize = 2;
 const DOOR: usize = 7;
 const CLICK: usize = 8;
@@ -31,6 +31,10 @@ fn held(w: &World, name: &str) -> bool {
 
 fn pressed(w: &World, name: &str) -> bool {
     w.content.map.action(name).is_some_and(|a| w.input.pressed(a))
+}
+
+fn released(w: &World, name: &str) -> bool {
+    w.content.map.action(name).is_some_and(|a| w.input.released(a))
 }
 
 fn axis(w: &World, name: &str) -> f32 {
@@ -96,7 +100,12 @@ impl System<World> for PhysicsSystem {
         let right = Vec2::new(w.yaw.cos(), -w.yaw.sin());
         let wish = (right * axis(w, "move_x") + forward * axis(w, "move_y")).clamp_length_max(1.0);
         w.player.set_walk_speed(if held(w, "run") { RUN_SPEED } else { WALK_SPEED });
-        let input = CharacterInput { walk: wish, jump: pressed(w, "jump"), crouch: false };
+        let input = CharacterInput {
+            walk: wish,
+            jump: pressed(w, "jump"),
+            jump_released: released(w, "jump"),
+            crouch: held(w, "crouch"),
+        };
         w.previous_feet = w.player.position;
         w.player.step(&w.statics, &mut w.bodies, input);
         if w.player.ground().is_some() {
@@ -122,6 +131,15 @@ impl CombatSystem {
         let slot = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n));
         if let Some(i) = slot.filter(|&i| w.choices == 0 && w.owned[i]) {
             w.wanted = Some(i);
+        }
+        // The wheel walks the choices of a dialogue, else the items carried.
+        let turn = i32::from(pressed(w, "next_item")) - i32::from(pressed(w, "previous_item"));
+        if turn != 0 {
+            if w.choices > 0 {
+                w.choice_focus = (w.choice_focus as i32 + turn).rem_euclid(w.choices as i32) as usize;
+            } else {
+                next_item(w, turn);
+            }
         }
         if pressed(w, "drop") {
             drop_item(w);
@@ -267,6 +285,17 @@ fn hand(w: &World, eye: Vec3) -> Mat4 {
     w.palette.socket_world(w.hands_matrix(eye), socket)
 }
 
+/// Wants the next owned item up (`turn` 1) or down (-1) the slots, around the ends. Draw and holster follow
+/// as with a slot key.
+fn next_item(w: &mut World, turn: i32) {
+    let count = ITEMS.len() as i32;
+    let from = w.wanted.map_or(if turn > 0 { count - 1 } else { 0 }, |i| i as i32);
+    let found = (1..=count).map(|k| (from + turn * k).rem_euclid(count) as usize).find(|&i| w.owned[i]);
+    if found.is_some() {
+        w.wanted = found;
+    }
+}
+
 fn drop_item(w: &mut World) {
     let Some(i) = w.current.filter(|&i| w.owned[i]) else { return };
     let ahead = w.view() * Vec3::NEG_Z;
@@ -333,7 +362,9 @@ impl System<World> for StorySystem {
                 (ids[slot], distance)
             })
         };
-        let choose = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n)).filter(|&i| i < w.choices);
+        let key = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n));
+        let focused = (w.choices > 0 && pressed(w, "use")).then_some(w.choice_focus);
+        let choose = key.or(focused).filter(|&i| i < w.choices);
         let input = Input { player: w.player.position.to_array(), look, use_held: held(w, "use"), choose, skip: false };
         w.npcs.report(&mut w.story);
         w.story.step(&input);
@@ -350,7 +381,11 @@ impl System<World> for StorySystem {
                 _ => {}
             }
         }
-        w.choices = w.story.choices().len();
+        let count = w.story.choices().len();
+        if count != w.choices || choose.is_some() {
+            w.choice_focus = 0;
+        }
+        w.choices = count;
         w.notice.1 = w.notice.1.saturating_sub(1);
     }
 }
@@ -358,7 +393,10 @@ impl System<World> for StorySystem {
 fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
     let ids = w.interactables;
     if id == ids[5] {
-        w.carried = None;
+        // A crate held perfectly still has fallen asleep, and would hang in the air.
+        if let Some(h) = w.carried.take().and_then(|i| w.crates[i].body) {
+            w.bodies.wake(h);
+        }
         return;
     }
     match seen {

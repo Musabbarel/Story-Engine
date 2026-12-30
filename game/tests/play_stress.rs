@@ -27,8 +27,10 @@ fn jump_at_boundary() {
     let mut d = Driver::new();
     d.go(3., 17.);
     d.key(ShiftLeft, true);
-    d.tap(Space);
+    // Held all the way: a tap is only a low hop.
+    d.key(Space, true);
     d.walk(3., 24., 100);
+    d.key(Space, false);
     assert!(inside(d.feet()), "escaped at {}", d.feet());
 }
 
@@ -257,7 +259,7 @@ fn perimeter() {
                 let point = |a: f32, b: f32| if axis { (b, x * a) } else { (x * a, b) };
                 let (mut a, mut b) = point(18., z);
                 // Reach the narrow strip behind the backstop from its open end.
-                if axis && x < 0. && (z == 8. || z == 12.) {
+                if axis && x < 0. && (z == 8. || z == 12. || z == 16.) {
                     d.go(0., -19.);
                     b = -19.;
                 } else if b > 15. && a.abs() > 10. {
@@ -275,14 +277,16 @@ fn perimeter() {
                     if d.walk(a, b, 450) {
                         break;
                     }
-                    d.tap(Space);
+                    d.key(Space, true);
                     d.walk(a, b, 60);
+                    d.key(Space, false);
                     d.wait(20);
                 }
                 d.wait(65);
                 assert!(d.feet().distance(vec3(a, 0., b)) <= 0.5, "blocked approaching {a} {b} at {}", d.feet());
-                d.tap(Space);
+                d.key(Space, true);
                 d.walk(u, v, 100);
+                d.key(Space, false);
                 if !inside(d.feet()) {
                     exits.push((a, b, d.feet()));
                 }
@@ -307,13 +311,16 @@ fn jumping() {
             d.go(9., 0.);
         }
         d.walk(x, z + 1.4, 500);
-        d.tap(Space);
+        d.key(Space, true);
         d.walk(x, z, 50);
+        d.key(Space, false);
         d.wait(60);
         eprintln!("{x} {z} landed {}", d.feet());
         assert!(inside(d.feet()));
-        d.tap(Space);
-        assert!(d.walk(x, z + 2.5, 180), "stuck at {}", d.feet());
+        d.key(Space, true);
+        let away = d.walk(x, z + 2.5, 180);
+        d.key(Space, false);
+        assert!(away, "stuck at {}", d.feet());
     }
 }
 

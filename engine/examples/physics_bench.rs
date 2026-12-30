@@ -109,7 +109,7 @@ fn main() {
         let home = p.x.abs().max(p.z.abs()) > 90.0;
         let heading = Vec2::from_angle(unit(i / 60, 2) * std::f32::consts::TAU);
         let walk = if home { -Vec2::new(p.x, p.z).normalize() } else { heading };
-        character.step(&world, &mut bodies, CharacterInput { walk, jump: i % 200 == 0, crouch: false });
+        character.step(&world, &mut bodies, CharacterInput { walk, jump: i % 200 == 0, ..Default::default() });
         on_ground += usize::from(character.ground().is_some());
         character.ground().is_some()
     });

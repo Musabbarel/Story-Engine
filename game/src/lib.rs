@@ -43,6 +43,8 @@ pub struct Game {
     scheduler: Scheduler<World>,
     saves: save::Saves,
     ui: Ui<'static>,
+    /// The camera sinks a little on landing. Drawing only: the simulation is the same either way.
+    pub camera_dip: bool,
 }
 
 impl Game {
@@ -67,6 +69,7 @@ impl Game {
             scheduler: systems::scheduler(),
             saves: save::Saves::new(),
             ui,
+            camera_dip: true,
         })
     }
 
@@ -118,9 +121,13 @@ impl Game {
         let view = self.world.view();
         // A full queue or a bad value drops the sound; it is counted by the mixer.
         let _ = audio.set_listener(eye.to_array(), (view * Vec3::NEG_Z).to_array(), (view * Vec3::Y).to_array());
+        let player = &self.world.player;
         for (sound, at) in self.world.sounds.drain(..) {
             if let Some(s) = bank.get(sound) {
-                let _ = audio.play(s, PlayOptions { volume: 0.6, ..Default::default() }.at(at.to_array(), 1.5, 40.0));
+                // The player's own steps are soft while crouched.
+                let soft = sound == systems::STEP && at == player.position && player.is_crouching();
+                let volume = if soft { 0.2 } else { 0.6 };
+                let _ = audio.play(s, PlayOptions { volume, ..Default::default() }.at(at.to_array(), 1.5, 40.0));
             }
         }
         audio.update();
@@ -150,7 +157,8 @@ impl Game {
     pub fn eye(&self, alpha: f32) -> (Vec3, f32, f32) {
         let w = &self.world;
         let feet = w.previous_feet.lerp(w.player.position, alpha);
-        (feet + Vec3::Y * world::EYE, w.yaw, w.pitch)
+        let dip = if self.camera_dip { w.player.landing_dip(alpha) } else { 0.0 };
+        (feet + Vec3::Y * (w.player.eye_height(alpha) - dip), w.yaw, w.pitch)
     }
 
     pub fn camera(&self, alpha: f32, fov_y: f32, aspect: f32) -> Camera {
@@ -257,7 +265,7 @@ impl Game {
             choices[count] = c;
             count += 1;
         }
-        ui.choices(&choices[..count], usize::MAX);
+        ui.choices(&choices[..count], w.choice_focus);
         let mut times = [("", 0.0); 7];
         let mut rows = 0;
         for (slot, t) in times.iter_mut().zip(self.scheduler.timings()) {
@@ -332,15 +340,17 @@ impl Game {
 }
 
 /// (label, binding) in the language table.
-const KEYS: [(&str, &str); 10] = [
+const KEYS: [(&str, &str); 12] = [
     ("keys.move", "keys.move.key"),
     ("keys.run", "keys.run.key"),
     ("keys.jump", "keys.jump.key"),
+    ("keys.crouch", "keys.crouch.key"),
     ("keys.use", "keys.use.key"),
     ("keys.fire", "keys.fire.key"),
     ("keys.reload", "keys.reload.key"),
     ("keys.drop", "keys.drop.key"),
     ("keys.slot", "keys.slot.key"),
+    ("keys.wheel", "keys.wheel.key"),
     ("keys.load", "keys.load.key"),
     ("keys.reset", "keys.reset.key"),
 ];

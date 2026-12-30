@@ -279,6 +279,103 @@ fn jumps_out_of_a_steep_valley() {
     assert!(c.position.x > w, "could not leave the valley: {}", c.position);
 }
 
+/// Jumps and waits for the landing, letting the key go after `release` steps. Height and steps in the air.
+fn jump_of(c: &mut Character, scene: Scene, release: Option<u32>) -> (f32, u32) {
+    let start = c.position.y;
+    assert!(c.step_in(scene, CharacterInput { jump: true, ..Default::default() }).jumped);
+    let (mut top, mut steps) = (c.position.y - start, 1);
+    loop {
+        let e = c.step_in(scene, CharacterInput { jump_released: release == Some(steps), ..Default::default() });
+        steps += 1;
+        top = top.max(c.position.y - start);
+        if e.landed {
+            return (top, steps);
+        }
+        assert!(steps < 200, "never landed");
+    }
+}
+
+#[test]
+fn jump_waits_a_moment_after_an_edge_and_before_landing() {
+    let mut t = Vec::new();
+    floor(&mut t, 5, 0.0);
+    let world = StaticWorld::build(&t, &[]);
+    let jump = CharacterInput { jump: true, ..Default::default() };
+    // In the air over the edge: 6 steps (0.1 s) still jump, the seventh does not.
+    for (late, works) in [(1, true), (6, true), (7, false)] {
+        let mut c = spawn(Vec3::ZERO);
+        settle(&mut c, scene(&world));
+        c.position = v(20.0, 0.0, 0.0);
+        c.step_in(scene(&world), walk(0.0, 0.0));
+        assert!(c.ground().is_none());
+        // That step was still taken from the ground, so it is not one of the airborne ones.
+        run(&mut c, scene(&world), walk(0.0, 0.0), late - 1);
+        assert_eq!(c.step_in(scene(&world), jump).jumped, works, "{late} steps after the edge");
+        assert!(!c.step_in(scene(&world), jump).jumped, "a second jump in the air");
+    }
+    // Falling: count the steps to the ground, then press that many steps early.
+    let mut c = spawn(v(0.0, 1.0, 0.0));
+    let mut fall = 1;
+    while !c.step_in(scene(&world), walk(0.0, 0.0)).landed {
+        fall += 1;
+    }
+    for (early, works) in [(0, true), (5, true), (8, false)] {
+        let mut c = spawn(v(0.0, 1.0, 0.0));
+        run(&mut c, scene(&world), walk(0.0, 0.0), fall - early - 1);
+        c.step_in(scene(&world), jump);
+        let jumped = (0..early + 2).any(|_| c.step_in(scene(&world), walk(0.0, 0.0)).jumped);
+        assert_eq!(jumped, works, "pressed {early} steps before landing");
+    }
+}
+
+#[test]
+fn eyes_move_smoothly_and_dip_on_landing() {
+    let mut t = Vec::new();
+    floor(&mut t, 5, 0.0);
+    let world = StaticWorld::build(&t, &[]);
+    let crouch = CharacterInput { crouch: true, ..Default::default() };
+    let mut c = spawn(Vec3::ZERO);
+    settle(&mut c, scene(&world));
+    assert_eq!((c.eye_height(1.0), c.landing_dip(1.0)), (1.65, 0.0));
+    c.step_in(scene(&world), crouch);
+    assert!(c.eye_height(1.0) < 1.65 && c.eye_height(1.0) > 1.5);
+    run(&mut c, scene(&world), crouch, 8);
+    assert!((c.eye_height(1.0) - 0.85).abs() < 1e-5, "0.15 s: {}", c.eye_height(1.0));
+    run(&mut c, scene(&world), walk(0.0, 0.0), 9);
+    assert!((c.eye_height(1.0) - 1.65).abs() < 1e-5);
+
+    jump_of(&mut c, scene(&world), None);
+    let mut deepest = 0.0f32;
+    for _ in 0..20 {
+        c.step_in(scene(&world), walk(0.0, 0.0));
+        deepest = deepest.max(c.landing_dip(1.0));
+    }
+    assert!(deepest > 0.03 && deepest <= 0.08 && c.landing_dip(1.0) == 0.0, "dip {deepest}");
+}
+
+#[test]
+fn a_save_in_mid_jump_goes_on_bit_for_bit() {
+    let mut t = Vec::new();
+    floor(&mut t, 5, 0.0);
+    let world = StaticWorld::build(&t, &[]);
+    let mut c = spawn(Vec3::ZERO);
+    settle(&mut c, scene(&world));
+    c.step_in(scene(&world), CharacterInput { jump: true, ..Default::default() });
+    run(&mut c, scene(&world), walk(1.0, 0.0), 8);
+    let save = serde_json::to_string(&c.save()).unwrap();
+    let mut copy = spawn(Vec3::ZERO);
+    copy.read_state(&serde_json::from_str(&save).unwrap()).unwrap();
+    for n in 0..60 {
+        let input = CharacterInput { jump: n == 30, jump_released: n == 3, crouch: n > 40, ..walk(1.0, 0.0) };
+        section_begin();
+        c.step_in(scene(&world), input);
+        copy.step_in(scene(&world), input);
+        assert_eq!(section_end(), 0);
+        assert_eq!(c.position.to_array().map(f32::to_bits), copy.position.to_array().map(f32::to_bits), "step {n}");
+        assert_eq!((c.eye_height(1.0), c.landing_dip(1.0)), (copy.eye_height(1.0), copy.landing_dip(1.0)));
+    }
+}
+
 #[test]
 fn jump_height_gravity_and_ceiling() {
     let mut t = Vec::new();
@@ -288,20 +385,22 @@ fn jump_height_gravity_and_ceiling() {
     let low = StaticWorld::build(&t, &[]);
     let jump = CharacterInput { jump: true, ..Default::default() };
 
+    // One gravity both ways: v^2 / 2g = 1.274 m and 2v / g = 61 steps, minus the error of 60 Hz integration.
+    let plain = CharacterConfig { jump_speed: 5.0, rise_gravity: 9.81, fall_gravity: 9.81, ..Default::default() };
+    let mut c = new_character(plain, Vec3::ZERO).unwrap();
+    settle(&mut c, scene(&open));
+    let (top, air) = jump_of(&mut c, scene(&open), None);
+    assert!((top - 1.23).abs() < 0.02 && (59..=62).contains(&air), "top {top} in {air} steps");
+
+    // The default jump: 0.9 to 1.0 m and 0.60 to 0.70 s.
     let mut c = spawn(Vec3::ZERO);
     settle(&mut c, scene(&open));
-    assert!(c.step_in(scene(&open), jump).jumped);
-    let (mut top, mut steps) = (0.0f32, 1);
-    loop {
-        steps += 1;
-        let e = c.step_in(scene(&open), walk(0.0, 0.0));
-        top = top.max(c.position.y);
-        if e.landed {
-            break;
-        }
-    }
-    // v^2 / 2g = 1.274 m and 2v / g = 61 steps, minus the error of 60 Hz integration.
-    assert!((top - 1.23).abs() < 0.02 && (59..=62).contains(&steps), "top {top} in {steps} steps");
+    let (top, air) = jump_of(&mut c, scene(&open), None);
+    assert!((0.9..=1.0).contains(&top) && (36..=42).contains(&air), "top {top} in {air} steps");
+
+    // Let go early: a low hop.
+    let (low_top, low_air) = jump_of(&mut c, scene(&open), Some(1));
+    assert!((0.2..0.45).contains(&low_top) && low_air < air, "top {low_top} in {low_air} steps");
 
     let mut c = spawn(Vec3::ZERO);
     settle(&mut c, scene(&low));
@@ -388,7 +487,9 @@ fn walks_off_ledges_and_lands() {
     let mut top = Collider::new(3, block, Pose::at(v(0.0, 1.0, 0.0)));
     top.surface = SurfaceId(9);
     let world = StaticWorld::build(&t, &[top]);
-    let mut c = spawn(v(0.0, 2.0, 0.0));
+    // The times below are those of 9.81 both ways.
+    let plain = CharacterConfig { fall_gravity: 9.81, ..Default::default() };
+    let mut c = new_character(plain, v(0.0, 2.0, 0.0)).unwrap();
     settle(&mut c, scene(&world));
     let g = c.ground().unwrap();
     assert_eq!((g.object, g.surface), (ObjectId::Solid(3), SurfaceId(9)));

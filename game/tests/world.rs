@@ -2,6 +2,7 @@
 
 mod common;
 
+use angine_engine::combat::WeaponState;
 use angine_engine::core::input::Key;
 use angine_engine::core::measure::{self, CountingAlloc};
 use angine_game::{Draw, ITEMS, SOUNDS};
@@ -39,8 +40,10 @@ fn walks_the_steps_stops_at_the_steep_ramp_and_opens_the_door() {
     // Jump leaves the ground.
     d.go(-5.0, 0.0);
     let ground = d.feet().y;
-    d.tap(Key::Space);
-    d.wait(15);
+    // Held: a tap is only a low hop.
+    d.key(Key::Space, true);
+    d.wait(16);
+    d.key(Key::Space, false);
     assert!(d.feet().y > ground + 0.5);
     d.wait(60);
 
@@ -137,6 +140,56 @@ fn takes_sword_and_cup_and_breaks_the_box_with_the_sword() {
 }
 
 #[test]
+fn the_wheel_goes_round_the_owned_items_only() {
+    let mut d = Driver::new();
+    d.wheel(-1.0);
+    assert_eq!(d.game.world().wanted, None, "nothing owned");
+    // The pistol (slot 0) and the cup (slot 2): the sword's slot stays empty.
+    for x in [1.55, 2.5] {
+        d.go(x, -1.7);
+        d.look_at(vec3(x, 0.97, -3.0));
+        d.wait(2);
+        d.tap(Key::KeyE);
+        d.wait(60);
+    }
+    assert_eq!((d.game.world().current, d.game.world().owned), (Some(2), [true, false, true]));
+    for (notches, item) in [(-1.0, 0), (-1.0, 2), (1.0, 0), (1.0, 2)] {
+        d.wheel(notches);
+        d.wait(90);
+        assert_eq!(d.game.world().current, Some(item), "after {notches}");
+    }
+    // Faster than draw and holster: the hands end up with the last one asked for, holstering the others.
+    for n in 0..9 {
+        d.wheel(-1.0);
+        let drawn = d.game.world().weapons.iter().filter(|w| w.state() != WeaponState::Holstered).count();
+        assert!(drawn <= 1, "two items out after notch {n}");
+    }
+    d.wait(90);
+    let w = d.game.world();
+    assert_eq!((w.current, w.wanted), (Some(0), Some(0)));
+    assert_eq!(w.weapons[0].state(), WeaponState::Idle);
+}
+
+#[test]
+fn only_a_crouched_player_gets_through_the_low_passage() {
+    let mut d = Driver::new();
+    d.go(-10.0, 3.5);
+    d.go(-13.0, 3.5);
+    assert!(!d.walk(-13.0, 8.5, 200), "walked through upright: {}", d.feet());
+    assert!(d.feet().z < 5.0, "{}", d.feet());
+    d.key(Key::ControlLeft, true);
+    d.walk(-13.0, 6.0, 300);
+    d.key(Key::ControlLeft, false);
+    d.wait(30);
+    let player = &d.game.world().player;
+    assert!(player.is_crouching() && (d.feet().z - 6.0).abs() < 0.3, "stood up under the beam: {}", d.feet());
+    assert!((d.game.world().eye().y - d.feet().y - 0.85).abs() < 1e-4);
+    d.go(-13.0, 8.5);
+    d.wait(15);
+    assert!(!d.game.world().player.is_crouching(), "still down outside");
+}
+
+#[test]
 fn breaks_the_brick_wall_with_the_sword() {
     let mut d = Driver::new();
     d.go(4.0, -0.5);
@@ -193,7 +246,14 @@ fn talks_to_the_guard_to_the_end_and_the_walker_walks() {
     let mut subtitles = 0;
     for _ in 0..3000 {
         if d.game.world().choices > 0 {
-            d.tap(Key::Digit1);
+            // The wheel moves the focus around the choices; `use` takes the one it stands on.
+            let count = d.game.world().choices;
+            let items = d.game.world().wanted;
+            d.wheel(-1.0);
+            assert_eq!(d.game.world().choice_focus, 1 % count);
+            d.wheel(1.0);
+            assert_eq!((d.game.world().choice_focus, d.game.world().wanted), (0, items));
+            d.tap(Key::KeyE);
             answered += 1;
         }
         d.step();
@@ -326,7 +386,7 @@ fn steady_state_allocates_nothing() {
 #[test]
 fn every_hud_string_is_in_the_language_table() {
     let text = std::fs::read_to_string(common::root().join("data/story/lang/tr.ron")).unwrap();
-    let keys = ["move", "run", "jump", "use", "fire", "reload", "drop", "slot", "load", "reset"];
+    let keys = ["move", "run", "jump", "crouch", "use", "fire", "reload", "drop", "slot", "wheel", "load", "reset"];
     let keys = keys.iter().flat_map(|k| [format!("keys.{k}"), format!("keys.{k}.key")]);
     for key in
         keys.chain(["keys.title", "hud.saved", "hud.loaded", "hud.save_failed", "hud.load_failed"].map(String::from))

@@ -52,6 +52,10 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Frames per second; 0 means uncapped.
     pub frame_cap: u32,
+    /// One press of crouch ducks and the next stands up, instead of holding the key.
+    pub crouch_toggle: bool,
+    /// The camera sinks a little on landing.
+    pub camera_dip: bool,
     pub bindings: InputConfig,
     /// Keys this version does not know, written back unchanged (a newer game may own them).
     unknown: BTreeMap<String, String>,
@@ -72,6 +76,8 @@ impl Settings {
             window_size: (1280, 720),
             fullscreen: false,
             frame_cap: 60,
+            crouch_toggle: false,
+            camera_dip: true,
             bindings,
             unknown: BTreeMap::new(),
         }
@@ -103,6 +109,8 @@ impl Settings {
         put("window_size", ron::to_string(&self.window_size))?;
         put("fullscreen", ron::to_string(&self.fullscreen))?;
         put("frame_cap", ron::to_string(&self.frame_cap))?;
+        put("crouch_toggle", ron::to_string(&self.crouch_toggle))?;
+        put("camera_dip", ron::to_string(&self.camera_dip))?;
         put("bindings", ron::to_string(&self.bindings))?;
         for (key, raw) in &self.unknown {
             put(key, Ok(raw.clone()))?;
@@ -174,6 +182,8 @@ pub(super) fn load(path: &Path, defaults: &InputConfig) -> (Settings, Vec<Angine
     r.take("window_size", &mut s.window_size, size, "(320..=16384, 240..=16384)");
     r.take("fullscreen", &mut s.fullscreen, any, "true or false");
     r.take("frame_cap", &mut s.frame_cap, |&c| c == 0 || (30..=1000).contains(&c), "0 or 30..=1000");
+    r.take("crouch_toggle", &mut s.crouch_toggle, any, "true or false");
+    r.take("camera_dip", &mut s.camera_dip, any, "true or false");
     let mut user = InputConfig::default();
     r.take("bindings", &mut user, |_| true, "the input bindings format, see docs/ai/input.md");
     s.bindings = merge(defaults, user, &mut r.problems);

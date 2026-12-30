@@ -402,15 +402,16 @@ Kullanıcı test dünyasını 7 dakika oynadı: "gayet güzel olmuş, birkaç in
 
 G1 Hareket (Sonnet; `engine/src/physics/character.rs`, `engine/src/core/input.rs`, `game/`):
 
-- [ ] Zıplama ince ayarı. Ölçülen sebep: `jump_speed` 5,0 ve `gravity` 9,81 ile 1,27 m yükseklik, 1,02 s havada kalma; süzülme hissi verir. Hedef: 0,9-1,0 m yükseklik, 0,60-0,70 s havada kalma. Yükselme ve düşme yerçekimi ayrı ayar; tuş erken bırakılınca alçak zıplama; kenardan düştükten sonra 0,1 s içinde zıplayabilme; yere değmeden 0,1 s önce basılan zıplamayı kabul; inişte küçük kamera çökmesi (kapatılabilir). Hepsi `CharacterConfig` alanı, 60 Hz adımda ve kayıtta (save) aynı.
-- [ ] Çömelme varsayılan sistemde. Motorda var (`crouch_height` 1,0 m, `crouch_speed` 2,25 m/s, başın üstü doluysa kalkmaz), oyun `crouch: false` veriyor. Yap: `crouch` eylemi (Sol Ctrl + C, gamepad East), basılı tut veya aç/kapa ayarı, göz yüksekliği yumuşak geçiş (0,15 s), sessiz adım, ekrandaki tuş listesi. Test dünyasına altından çömelerek geçilen engel.
-- [ ] Fare tekerleğiyle eşya değiştirme. Girdi katmanında tekerlek olayı yok: `RawEvent` ve RON eylemi olarak ekle (yukarı/aşağı ayrı), kayıt ve oynatmaya gir. Boş yuvaları atla, uçta başa dön, diyalog seçenekleri açıkken seçim değiştirsin, silah değiştirme süresini bozmasın.
+- [x] Zıplama ince ayarı. Ölçülen sebep: `jump_speed` 5,0 ve `gravity` 9,81 ile 1,27 m yükseklik, 1,02 s havada kalma; süzülme hissi verir. Hedef: 0,9-1,0 m yükseklik, 0,60-0,70 s havada kalma. Yükselme ve düşme yerçekimi ayrı ayar; tuş erken bırakılınca alçak zıplama; kenardan düştükten sonra 0,1 s içinde zıplayabilme; yere değmeden 0,1 s önce basılan zıplamayı kabul; inişte küçük kamera çökmesi (kapatılabilir). Hepsi `CharacterConfig` alanı, 60 Hz adımda ve kayıtta (save) aynı.
+- [x] Çömelme varsayılan sistemde. Motorda var (`crouch_height` 1,0 m, `crouch_speed` 2,25 m/s, başın üstü doluysa kalkmaz), oyun `crouch: false` veriyor. Yap: `crouch` eylemi (Sol Ctrl + C, gamepad East), basılı tut veya aç/kapa ayarı, göz yüksekliği yumuşak geçiş (0,15 s), sessiz adım, ekrandaki tuş listesi. Test dünyasına altından çömelerek geçilen engel.
+- [x] Fare tekerleğiyle eşya değiştirme. Girdi katmanında tekerlek olayı yok: `RawEvent` ve RON eylemi olarak ekle (yukarı/aşağı ayrı), kayıt ve oynatmaya gir. Boş yuvaları atla, uçta başa dön, diyalog seçenekleri açıkken seçim değiştirsin, silah değiştirme süresini bozmasın.
 
 G2 Kare hızı (Sonnet; ölçüm overseer):
 
-- [ ] Ayarlar menüsüne kare sınırı: 60 (varsayılan) ve 30. Bugün `Pacer` 60'ta sabit; ekran 60 Hz olduğundan yalnızca tam bölenler (60, 30) düzgün akar, 50 veya 45 titreme yapar. Fizik adımı 60 Hz kalır, 30 karede ara değerleme (`alpha`) kullanılır.
-- [ ] Ani düşüşün sebebini bul: boş makinede `kullanici-0139.rec` ile kırma, ateş, parçacık ve kayıt anlarında adım, CPU ve GPU sürelerini ayır. Kullanıcı denerken 3 ajan derleme yapıyordu (8 çekirdekte yük 20), yani düşüşün ne kadarı oyundan bilinmiyor. 16,67 ms'yi aşan her iş için: kareye bölme, üst sınır veya ucuzlatma.
-- [ ] Kabul: boş makinede kırma ve patlama dahil kare %1 ≤ 16,67 ms; sınır 30 iken hiçbir kare 33,3 ms'yi geçmez.
+- [x] Ayarlar menüsüne kare sınırı: 60 (varsayılan) ve 30. Bugün `Pacer` 60'ta sabit; ekran 60 Hz olduğundan yalnızca tam bölenler (60, 30) düzgün akar, 50 veya 45 titreme yapar. Fizik adımı 60 Hz kalır, 30 karede ara değerleme (`alpha`) kullanılır.
+- [x] Ani düşüşün sebebini bul: boş makinede `kullanici-0139.rec` ile kırma, ateş, parçacık ve kayıt anlarında adım, CPU ve GPU sürelerini ayır. Kullanıcı denerken 3 ajan derleme yapıyordu (8 çekirdekte yük 20), yani düşüşün ne kadarı oyundan bilinmiyor. 16,67 ms'yi aşan her iş için: kareye bölme, üst sınır veya ucuzlatma.
+- [~] Kabul: boş makinede kırma ve patlama dahil kare %1 ≤ 16,67 ms; sınır 30 iken hiçbir kare 33,3 ms'yi geçmez.
+- G1 + G2 sonucu (2026-12-30, Sonnet): temiz kopyada 517 test + `play_stress` 25 + `tour` GEÇTİ. Zıplama 0,93 m / 0,65 s, kısa basış yaklaşık 0,3 m; çıkılabilen en yüksek kenar 1,54 m yerine 1,24 m. Gamepad'de eşya bırakma East yerine DPadDown. Kullanıcı kaydı 3 kez oynatıldı: hepsinde yavaş olan adım yok, eski 14,7-21 ms adımlar makine yükü. Kalan: gerçek pencerede tekerlek, 30 FPS, gamepad; patlamalı ölçüm.
 
 G3 Patlayıcı sistemi (tasarım ve çekirdek Opus veya Carbon, oyuna bağlama Sonnet; `engine/src/combat/explosion.rs`, `docs/ai/explosives.md`, `engine/examples/explosives.rs`):
 
@@ -419,7 +420,7 @@ G3 Patlayıcı sistemi (tasarım ve çekirdek Opus veya Carbon, oyuna bağlama S
 - [ ] Etki: yarıçaptaki hedefler sabit kapasiteli sorguyla bulunur; duvar arkası ışınla kontrol edilir ve korunur; aynı `Damage` olayı üretilir (NPC, sandık, cam patlayıcıyı ayrıca bilmez); cisimler ve oyuncu itilir; kırılabilir nesne F8 yolundan kırılır, parçalar merkezden dışa savrulur.
 - [ ] Zincirleme: patlayan varil yanındakini patlatır; adım başına üst sınır, kalanı sonraki adıma kalır. Sıra belirlidir, kayıt ve oynatma bit düzeyinde aynı.
 - [ ] Test dünyası: atılabilen el bombası (basılı tut, bırakınca at, yerde seker) ve vurulunca patlayan varil; yanında cam, sandık, tuğla duvar.
-- [ ] Bağımsız test: başka model (Neon veya Astra). Aynı adımda 8 patlama, duvar arkası, sıfır mesafe, dolu havuz, patlarken kayıt.
+- [x] Bağımsız test (Astra, 2026-12-30): 5 hata, `engine/tests/explosives_stress.rs`; 36.000 adım belirlenimci, ayırma 0. Düzeltme Sonnet'te. Karar: denge değeri değişince eski kayıt geçerli kalır. Kapsam: aynı adımda 8 patlama, duvar arkası, sıfır mesafe, dolu havuz, patlarken kayıt.
 - [ ] Kabul: 8 patlama aynı adımda, adım başına ayırma 0, süre ölçülür ve yazılır; kare %1 ≤ 16,67 ms.
 
 G4 FPV kolları (varlık Astra, bağlama Sonnet; `pack/examples/test_assets.rs`, `game/assets/hands.glb`, `game/data/characters/hands.ron`):
@@ -434,7 +435,7 @@ G5 Motorla gelen başlangıç oyunu (Sonnet; F3b ve F10 ile):
 
 G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne çizilmez (`engine/src/render/submit.rs`, küre testi; ekransız bir test karesinde 309 nesnenin 301'i elendi). Görüş alanında olup duvar arkasında kalan nesne çizilir (R6 yapılmadı).
 
-- [ ] R6 kararı: G2 ölçümünde duvar arkası çizim GPU'nun kayda değer kısmıysa bölge/portal elemesini yap, değilse yazıp bırak. (Opus)
+- [x] R6 kararı (2026-12-30): yapılmadı. Kullanıcı kaydında GPU ortalama 1,7-1,9 ms, %1 3,7 ms; kareyi GPU sınırlamıyor. Çok odalı büyük bir sahne 5 ms sınırını aşarsa yeniden aç.
 
 ### F0 Kurulum ve ölçüm
 

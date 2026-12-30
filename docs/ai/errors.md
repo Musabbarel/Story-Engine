@@ -28,7 +28,7 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E0205 | input_binding_conflict | One key, mouse button or pad button is bound to two different actions. | Keep the binding on one action only, or choose another key for one of them. |
 | E0206 | input_too_many | More than 64 actions or more than 8 axes are defined. | Merge or remove actions or axes. The limits keep per-step input a small fixed-size record. |
 | E0207 | input_value_out_of_range | A deadzone is outside 0.0..1.0 (1.0 excluded), or a scale is not a finite number, or neg and pos are the same key. | Use deadzone 0.0..0.99, a finite scale, and two different keys for a key axis. |
-| E0208 | recording_invalid | The input recording is malformed, has an unsupported version, or was made for different actions or axes. | Record again with the current bindings, or load the bindings file the recording was made with. |
+| E0208 | recording_invalid | The input recording is malformed, has an unsupported version, or names an action or axis the bindings lack. | Record again with the current bindings, or load the bindings file the recording was made with. |
 | E0209 | recording_file_failed | The input recording file could not be read or written. | Check the path, permissions and free disk space. |
 | E0210 | gamepad_unavailable | The gamepad backend (gilrs) could not start. Keyboard and mouse still work. | Check that udev is available and /dev/input is readable by this user, or continue without a gamepad. |
 | E0300 | system_rate_invalid | A system requested Hz(0), Hz above 60, or mismatched Rate::Event and its registration method. | Use Rate::EveryStep or Rate::Hz(1..=60) with add_system, and Rate::Event with add_event_system. |

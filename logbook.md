@@ -512,3 +512,23 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: F10 parçaları (Sonnet-2) ve patlayıcı motor tarafı (Opus-1) birlikte temiz kopyada GEÇTİ (497 test, clippy, fmt), commit edildi. Gerileme kapısı değişmeyen derlemede hata verdi; sebep GPU saatinin 100-1300 MHz arasında gezmesi, `gpu_ms.p99` kapıdan çıkarıldı. Makine sakinken gece sahnesi 1080p kare %1 16,67 ms ölçüldü.
+
+## 2026-12-30 04:18
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: Karar: F7 araç fiziği Carbon-1'den Opus-2'ye geçti. Sebep: Gemini kotası 05:45'e kadar kapalı, Claude penceresinde 04:16'da 17,4 / 127 birim kullanılmış. Karar: R6 (duvar arkası eleme) yapılmıyor, kareyi GPU sınırlamıyor.
+
+## 2026-12-30 05:06
+- Ajan: alt ajan (Claude Sonnet 5.6), G1 + G2 oyuncu kontrolleri ve kare hızı
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Zıplama (0,93 m, 0,65 s, coyote, tampon, erken bırakma, iniş çökmesi), çömelme (Ctrl/C/gamepad East, bas-tut veya aç/kapa, alçak geçit), fare tekerleği (eşya ve diyalog), menüde kare sınırı 60/30, view.rs motorun ışığını kullanıyor, menüden sıfırlama kayda giriyor, uykuya dalan sandığın havada kalması düzeltildi. Gamepad "drop" East'ten DPadDown'a taşındı. Değişiklikten önce kullanıcı kaydı 3 kez ölçüldü: üç koşuda birden yavaş adım yok (adım en kötü 6,2 / 2,0 / 1,6 ms); eski 14,7 ve 175 ms makine yükü. Temiz kopyada (vehicle hariç) 504 test geçti, 0 kaldı, 26 atlandı; play_stress 25 (interrupt_walk atlandı); clippy ve fmt temiz.
+
+## 2026-12-30 05:21
+- Ajan: alt ajan (OpenAI Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: 75cbd44 arşivinde bağımsız patlayıcı testi. engine/tests/explosives_stress.rs eklendi. 13 normal ve 1 uzun test geçti. 5 hata ayrı ignore testlerinde doğrulandı (gövdesiz patlama, 6 mm duvar, aynı adlı farklı kayıt verisi, hasar ve parça kayıp sayaçları). 5 tohum × 2 × 3600 adım, adımda 0 tahsis. angine check hatalı grupta 7 sorun bildirdi. Test dosyasında clippy ve fmt temiz. Motor değişmedi.
+
+## 2026-12-30 05:28
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: G1 + G2 (Sonnet-2: zıplama, çömelme, tekerlek, kare sınırı, takılma analizi) temiz kopyada GEÇTİ (517 test, clippy, fmt, play_stress 25, tour), Astra-2'nin patlayıcı testleriyle birlikte commit edildi. İlk gerçek otomatik compact Opus-2'de görüldü (346k'den 84k'ye), sayaç çalıştı. G4 kollar ve patlayıcı modelleri Astra-1'e verildi.

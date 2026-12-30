@@ -116,6 +116,8 @@ pub struct World {
     pub interactables: [u16; 7],
     pub prompt: Option<(u16, Option<u16>)>,
     pub choices: usize,
+    /// The choice the wheel stands on; `use` takes it.
+    pub choice_focus: usize,
     pub particles: Particles<'static>,
     /// (sound, position) of this and earlier steps not yet played.
     pub sounds: Vec<(usize, Vec3)>,
@@ -411,6 +413,7 @@ impl World {
             interactables,
             prompt: None,
             choices: 0,
+            choice_focus: 0,
             particles: Particles::default(),
             sounds: Vec::with_capacity(SOUND_QUEUE),
             checkpoint: false,
@@ -422,7 +425,7 @@ impl World {
     }
 
     pub fn eye(&self) -> Vec3 {
-        self.player.position + Vec3::Y * EYE
+        self.player.position + Vec3::Y * self.player.eye_height(1.0)
     }
 
     pub fn view(&self) -> Quat {

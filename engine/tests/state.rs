@@ -121,7 +121,12 @@ fn a_character_continues_from_its_save() {
         let player = Character::new(CharacterConfig::default(), Vec3::Y * 0.5, &mut bodies).unwrap();
         (bodies, player)
     };
-    let input = |n: u32| CharacterInput { walk: Vec2::new(0.6, 0.8), jump: n == 90, crouch: (60..120).contains(&n) };
+    let input = |n: u32| CharacterInput {
+        walk: Vec2::new(0.6, 0.8),
+        jump: n == 90,
+        crouch: (60..120).contains(&n),
+        ..Default::default()
+    };
     let (mut bodies, mut player) = make();
     player.set_walk_speed(7.0);
     (0..95).for_each(|n| {

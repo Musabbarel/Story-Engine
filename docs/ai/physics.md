@@ -127,10 +127,11 @@ A swept shape stops 0.005 mm to 0.01 mm short of contact.
 
 ```rust
 let mut player = Character::new(CharacterConfig::default(), feet_position, &mut bodies)?;
-let events = player.step(&world, &mut bodies, CharacterInput { walk, jump, crouch });   // once per 60 Hz step
+let events = player.step(&world, &mut bodies, CharacterInput { walk, jump, jump_released, crouch });   // once per 60 Hz step
 player.position   player.velocity   // pub; the lowest point of the capsule; relative to the ground under it
 player.body() -> Handle<Body>       // what others bump into and queries hit; despawn it with the character
 player.ground() -> Option<Ground { point, normal, object, surface }>      // None in the air
+player.eye_height(alpha)   player.landing_dip(alpha)   // drawing: metres above position, and to subtract from it
 player.is_crouching()   player.height()   player.shape()   player.pose()
 CharacterEvents { jumped, landed, hit_wall, hit_ceiling }
 ```
@@ -168,15 +169,24 @@ with a 16 MiB limit per checkpoint copy. The limit is independent of play time.
 | `CharacterConfig` field | Default |
 |---|---|
 | `radius`, `height`, `crouch_height` | 0.35, 1.8, 1.0 m |
-| `walk_speed`, `crouch_speed`, `jump_speed` | 4.5, 2.25, 5.0 m/s |
-| `gravity`, `air_acceleration` | 9.81, 10.0 m/s² |
+| `walk_speed`, `crouch_speed`, `jump_speed` | 4.5, 2.25, 5.5 m/s |
+| `rise_gravity`, `fall_gravity` (the character's motion) | 15.5, 21.0 m/s² |
+| `gravity` (only its weight on what it stands on), `air_acceleration` | 9.81, 10.0 m/s² |
+| `jump_cut`, `coyote_time`, `jump_buffer` | 0.5, 0.1 s, 0.1 s |
+| `eye_height`, `crouch_time`, `dip_depth` | 1.65 m, 0.15 s, 0.08 m |
 | `step_height` | 0.3 m |
 | `slope_limit` | `Radians::from_degrees(45.0)` |
 | `mass`, `push_force` | 75 kg, 300 N |
 | `layers`, `collides_with` | `DEFAULT`, `ALL` |
 
 - `walk` is the wanted direction in world X and Z; length 1 is full speed. Rotate it by the camera yaw yourself.
-- `jump` acts on the ground only and repeats while held. Pass the pressed edge, not the held state.
+- `jump` is the pressed edge, not the held state, and `jump_released` the released edge. The default jump is
+  0.93 m high and 0.65 s long; a tap rises about 0.3 m. A held jump gets onto ledges up to 1.24 m.
+- A jump still works `coyote_time` after walking off an edge, and one pressed up to `jump_buffer` before
+  landing happens on landing.
+- `eye_height(alpha)` moves between standing and crouched in `crouch_time`. `landing_dip(alpha)` is for the
+  camera only, so switching it off changes nothing in the simulation.
+- Jump timers and eye state are in `CharacterSave`; older saves load with them at rest.
 - After `crouch` is released the character stands up as soon as there is room.
 - On the ground, speed along a slope equals the walk speed. In the air, input changes the velocity by
   `air_acceleration`; without input the horizontal speed is kept.

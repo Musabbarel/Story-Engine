@@ -88,7 +88,7 @@ catalog! {
         "A deadzone is outside 0.0..1.0 (1.0 excluded), or a scale is not a finite number, or neg and pos are the same key.",
         "Use deadzone 0.0..0.99, a finite scale, and two different keys for a key axis.";
     RECORDING_INVALID = "E0208", "recording_invalid",
-        "The input recording is malformed, has an unsupported version, or was made for different actions or axes.",
+        "The input recording is malformed, has an unsupported version, or names an action or axis the bindings lack.",
         "Record again with the current bindings, or load the bindings file the recording was made with.";
     RECORDING_FILE_FAILED = "E0209", "recording_file_failed",
         "The input recording file could not be read or written.",

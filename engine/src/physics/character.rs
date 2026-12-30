@@ -23,6 +23,46 @@ pub struct CharacterSave {
     pub(crate) ground: Option<GroundSave>,
     pub(crate) crouching: bool,
     pub(crate) walk_speed: f32,
+    #[serde(default)]
+    pub(crate) jump: JumpState,
+    #[serde(default)]
+    pub(crate) eye: EyeState,
+}
+
+/// Jump timers, counted in steps.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct JumpState {
+    /// Airborne steps in which a jump is still allowed.
+    coyote: u8,
+    /// Steps a pressed jump still waits for the ground.
+    buffer: u8,
+    /// In the air because of a jump.
+    jumping: bool,
+    /// The key was let go since the last press.
+    released: bool,
+}
+
+/// Where the eyes are, apart from the feet.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct EyeState {
+    /// Metres below standing eye height, now and a step ago.
+    drop: f32,
+    previous: f32,
+    /// Depth of the running landing dip, metres, and its age in steps.
+    dip: f32,
+    age: u8,
+}
+
+/// Length of a landing dip, down and up again.
+const DIP_STEPS: u8 = 15;
+/// Falls slower than this make no dip, metres per second. A step down is slower.
+const DIP_FROM: f32 = 2.0;
+/// Metres of dip per metre per second above `DIP_FROM`.
+const DIP_PER_SPEED: f32 = 0.025;
+
+/// Whole 60 Hz steps in `seconds`.
+fn steps(seconds: f32) -> u8 {
+    (seconds * 60.0).round().clamp(0.0, 254.0) as u8
 }
 
 /// Contacts handled in one move. The motion left after the last one is dropped.
@@ -45,8 +85,24 @@ pub struct CharacterConfig {
     pub crouch_speed: f32,
     /// Upward speed at the start of a jump, metres per second.
     pub jump_speed: f32,
-    /// Metres per second squared, positive.
+    /// Its weight on what it stands on is `mass * gravity`. Metres per second squared, positive.
     pub gravity: f32,
+    /// Pull while moving up and while falling, metres per second squared. Falling harder than rising
+    /// keeps a jump from feeling floaty.
+    pub rise_gravity: f32,
+    pub fall_gravity: f32,
+    /// Letting the jump key go on the way up caps the upward speed at this share of `jump_speed`, 0..=1.
+    pub jump_cut: f32,
+    /// Seconds after walking off an edge in which a jump still works.
+    pub coyote_time: f32,
+    /// Seconds a jump pressed before landing is remembered.
+    pub jump_buffer: f32,
+    /// Eye height above the feet while standing, metres. Crouching lowers it by `height - crouch_height`.
+    pub eye_height: f32,
+    /// Seconds the eyes take between standing and crouched.
+    pub crouch_time: f32,
+    /// Deepest camera dip on landing, metres; 0 switches it off. Only `landing_dip` reads it.
+    pub dip_depth: f32,
     /// How fast input changes the horizontal velocity in the air, metres per second squared.
     pub air_acceleration: f32,
     /// Highest step climbed or walked down without falling, metres.
@@ -69,8 +125,16 @@ impl Default for CharacterConfig {
             crouch_height: 1.0,
             walk_speed: 4.5,
             crouch_speed: 2.25,
-            jump_speed: 5.0,
+            jump_speed: 5.5,
             gravity: 9.81,
+            rise_gravity: 15.5,
+            fall_gravity: 21.0,
+            jump_cut: 0.5,
+            coyote_time: 0.1,
+            jump_buffer: 0.1,
+            eye_height: 1.65,
+            crouch_time: 0.15,
+            dip_depth: 0.08,
             air_acceleration: 10.0,
             step_height: 0.3,
             slope_limit: Radians::from_degrees(45.0),
@@ -87,7 +151,10 @@ impl Default for CharacterConfig {
 pub struct CharacterInput {
     /// Wanted direction in world X and Z. Length 1 is full speed; longer is clamped.
     pub walk: Vec2,
+    /// The jump key went down in this step.
     pub jump: bool,
+    /// The jump key went up in this step: a jump still rising is cut short.
+    pub jump_released: bool,
     /// Held to stay crouched. After release the character stands up once there is room.
     pub crouch: bool,
 }
@@ -129,6 +196,8 @@ pub struct Character {
     filter: Filter,
     ground: Option<Ground>,
     crouching: bool,
+    jump: JumpState,
+    eye: EyeState,
     /// Velocity asked for in the last step.
     wish: Vec3,
     config: CharacterConfig,
@@ -163,6 +232,14 @@ impl Character {
             ("crouch_speed", c.crouch_speed, 0.0, f32::MAX),
             ("jump_speed", c.jump_speed, 0.0, f32::MAX),
             ("gravity", c.gravity, 0.0, f32::MAX),
+            ("rise_gravity", c.rise_gravity, 0.0, f32::MAX),
+            ("fall_gravity", c.fall_gravity, 0.0, f32::MAX),
+            ("jump_cut", c.jump_cut, 0.0, 1.0),
+            ("coyote_time", c.coyote_time, 0.0, 1.0),
+            ("jump_buffer", c.jump_buffer, 0.0, 1.0),
+            ("eye_height", c.eye_height, c.height - c.crouch_height, c.height),
+            ("crouch_time", c.crouch_time, 0.0, 1.0),
+            ("dip_depth", c.dip_depth, 0.0, 0.5),
             ("air_acceleration", c.air_acceleration, 0.0, f32::MAX),
             ("mass", c.mass, 1.0, f32::MAX),
             ("push_force", c.push_force, 0.0, f32::MAX),
@@ -193,6 +270,8 @@ impl Character {
             filter: Filter { layers: c.collides_with, exclude: Some(Bodies::object(body)) },
             ground: None,
             crouching: false,
+            jump: JumpState::default(),
+            eye: EyeState::default(),
             wish: Vec3::ZERO,
             walkable_y: c.slope_limit.get().cos(),
             standing,
@@ -226,6 +305,8 @@ impl Character {
             ground,
             crouching: self.crouching,
             walk_speed: self.config.walk_speed,
+            jump: self.jump,
+            eye: self.eye,
         }
     }
 
@@ -267,6 +348,10 @@ impl Character {
             (finite(&save.wish), "wish"),
             (save.ground.is_none_or(|g| finite(&g.0) && finite(&g.1) && g.2 < 3), "ground"),
             (save.walk_speed.is_finite() && save.walk_speed >= 0.0, "walk_speed"),
+            (
+                [save.eye.drop, save.eye.previous, save.eye.dip].iter().all(|v| (0.0..=self.config.height).contains(v)),
+                "eye",
+            ),
         ]
         .iter()
         .filter(|c| !c.0)
@@ -279,6 +364,7 @@ impl Character {
         (self.position, self.velocity) = (save.position.into(), save.velocity.into());
         (self.wish, self.crouching) = (save.wish.into(), save.crouching);
         self.config.walk_speed = save.walk_speed;
+        (self.jump, self.eye) = (save.jump, save.eye);
         self.ground = save.ground.map(|(point, normal, kind, index, surface)| {
             let object = match kind {
                 0 => ObjectId::Triangle(index),
@@ -301,6 +387,20 @@ impl Character {
     /// Current full height in metres. The eyes are a little below `position + height`.
     pub const fn height(&self) -> f32 {
         if self.crouching { self.config.crouch_height } else { self.config.height }
+    }
+    /// Eyes above `position` in metres, `alpha` of the way from the step before to the last one. Moves
+    /// smoothly between standing and crouched.
+    pub fn eye_height(&self, alpha: f32) -> f32 {
+        self.config.eye_height - (self.eye.previous + (self.eye.drop - self.eye.previous) * alpha)
+    }
+    /// How far a camera sits below the eyes just after a landing, metres. For drawing only: leaving it
+    /// out changes nothing in the simulation.
+    pub fn landing_dip(&self, alpha: f32) -> f32 {
+        if self.eye.age >= DIP_STEPS {
+            return 0.0;
+        }
+        let t = (f32::from(self.eye.age) + alpha) / f32::from(DIP_STEPS);
+        self.eye.dip * (t.min(1.0) * std::f32::consts::PI).sin().max(0.0)
     }
     /// Current capsule; with `pose`, what other objects should collide with.
     pub const fn shape(&self) -> &Shape {
@@ -405,11 +505,30 @@ impl Character {
 
         let was_grounded = self.ground.is_some();
         let mut events = CharacterEvents::default();
-        if input.jump && was_grounded {
-            self.velocity.y = self.config.jump_speed;
-            self.ground = None;
-            events.jumped = true;
+        let c = &self.config;
+        let jump = &mut self.jump;
+        if input.jump {
+            (jump.buffer, jump.released) = (steps(c.jump_buffer) + 1, false);
         }
+        jump.released |= input.jump_released;
+        if was_grounded {
+            (jump.coyote, jump.jumping) = (steps(c.coyote_time), false);
+        }
+        if jump.buffer > 0 && (was_grounded || jump.coyote > 0) {
+            self.velocity.y = c.jump_speed;
+            self.ground = None;
+            (jump.buffer, jump.coyote, jump.jumping) = (0, 0, true);
+            events.jumped = true;
+        } else {
+            jump.buffer = jump.buffer.saturating_sub(1);
+            if !was_grounded {
+                jump.coyote = jump.coyote.saturating_sub(1);
+            }
+        }
+        if jump.jumping && jump.released {
+            self.velocity.y = self.velocity.y.min(c.jump_speed * c.jump_cut);
+        }
+        let falling = -self.velocity.y;
         let hits = if let Some(ground) = self.ground {
             self.walk(scene, walk, ground, dt, &mut events)
         } else {
@@ -427,7 +546,22 @@ impl Character {
             self.velocity += carried;
         }
         events.landed = self.ground.is_some() && !was_grounded;
+        self.move_eyes(events.landed, falling);
         (events, hits)
+    }
+
+    fn move_eyes(&mut self, landed: bool, falling: f32) {
+        let c = &self.config;
+        let low = c.height - c.crouch_height;
+        let target = if self.crouching { low } else { 0.0 };
+        let pace = low / f32::from(steps(c.crouch_time).max(1));
+        let eye = &mut self.eye;
+        eye.previous = eye.drop;
+        eye.drop += (target - eye.drop).clamp(-pace, pace);
+        eye.age = eye.age.saturating_add(1);
+        if landed && falling > DIP_FROM {
+            (eye.dip, eye.age) = (((falling - DIP_FROM) * DIP_PER_SPEED).min(c.dip_depth), 0);
+        }
     }
 
     /// Moves out of objects that moved into the capsule since the last step.
@@ -488,7 +622,8 @@ impl Character {
 
     /// One step in the air: gravity, then slide along whatever is hit until ground is found.
     fn fly(&mut self, scene: Scene, dt: f32, events: &mut CharacterEvents) -> [Option<Hit>; MAX_PLANES] {
-        self.velocity.y -= self.config.gravity * dt;
+        let c = &self.config;
+        self.velocity.y -= if self.velocity.y > 0.0 { c.rise_gravity } else { c.fall_gravity } * dt;
         let delta = self.velocity * dt;
         let slide = self.slide(scene, self.position, delta, false);
         self.position = slide.position;

@@ -145,7 +145,7 @@ impl Session {
                 settings
             },
         );
-        Ok(Session {
+        let mut session = Session {
             sampler: InputSampler::new(map),
             menu_sampler: InputSampler::new(menu_map.clone()),
             menu_map,
@@ -157,7 +157,9 @@ impl Session {
             game,
             paused: false,
             quit: false,
-        })
+        };
+        session.apply_settings();
+        Ok(session)
     }
 
     fn pause(&mut self, paused: bool) {
@@ -166,6 +168,7 @@ impl Session {
             self.menu.focus = 0;
             // Forget what was held: it was meant for the other screen.
             self.sampler.set_map(self.game.action_map().clone());
+            self.apply_settings();
             self.menu_sampler.set_map(self.menu_map.clone());
             if !paused
                 && let Some(store) = &self.store
@@ -176,6 +179,14 @@ impl Session {
         }
     }
 
+    /// The settings the game and its input hold a copy of.
+    fn apply_settings(&mut self) {
+        if let Some(crouch) = self.sampler.map().action("crouch") {
+            self.sampler.set_toggle(crouch, self.settings.crouch_toggle);
+        }
+        self.game.camera_dip = self.settings.camera_dip;
+    }
+
     /// One 60 Hz step of the game, which is not paused.
     fn step(&mut self, input: StepInput) {
         if let Some((recorder, _)) = &mut self.record {
@@ -184,6 +195,10 @@ impl Session {
         if self.game.action_map().action("pause").is_some_and(|a| input.pressed(a)) {
             self.pause(true);
         } else {
+            let fresh = ["reset", "load"];
+            if fresh.iter().any(|n| self.game.action_map().action(n).is_some_and(|a| input.pressed(a))) {
+                self.sampler.release_toggles();
+            }
             self.game.step(&input);
         }
     }
@@ -195,8 +210,21 @@ impl Session {
             return self.pause(false);
         }
         let story = &self.game.world().story;
-        let mut text = [const { String::new() }; 9];
-        let keys = ["title", "continue", "reset", "volume", "sensitivity", "invert", "dither", "fullscreen", "quit"];
+        let mut text = [const { String::new() }; 12];
+        let keys = [
+            "title",
+            "continue",
+            "reset",
+            "volume",
+            "sensitivity",
+            "invert",
+            "dither",
+            "fullscreen",
+            "quit",
+            "frame_limit",
+            "crouch_toggle",
+            "camera_dip",
+        ];
         for (slot, key) in text.iter_mut().zip(keys) {
             let id = story.id(Space::Line, &format!("menu.{key}"));
             *slot = id.map_or("?", |id| story.text(id)).to_owned();
@@ -204,6 +232,7 @@ impl Session {
         let s = &mut self.settings;
         let mut volume = s.volumes.master.min(1.0);
         let mut sensitivity = (s.mouse_sensitivity - 0.2) / 2.8;
+        let mut limit = usize::from(s.frame_cap == 30);
         let mut items = [
             (text[1].as_str(), Item::Button),
             (&text[2], Item::Button),
@@ -212,20 +241,28 @@ impl Session {
             (&text[5], Item::Toggle(&mut s.invert_y)),
             (&text[6], Item::Toggle(&mut s.dither)),
             (&text[7], Item::Toggle(&mut s.fullscreen)),
+            (&text[9], Item::Choice(&mut limit, &["60 FPS", "30 FPS"])),
+            (&text[10], Item::Toggle(&mut s.crouch_toggle)),
+            (&text[11], Item::Toggle(&mut s.camera_dip)),
             (&text[8], Item::Button),
         ];
         let ui = self.game.ui_mut();
         ui.clear();
         let chosen = ui.menu(&text[0], &mut items, &mut self.menu, &self.actions, MenuInput { step, cursor });
+        s.frame_cap = if limit == 1 { 30 } else { 60 };
         s.volumes.master = volume;
         s.mouse_sensitivity = 0.2 + sensitivity * 2.8;
         match chosen {
             Some(0) => self.pause(false),
             Some(1) => {
-                self.game.reset();
                 self.pause(false);
+                // As a step with the reset key, so a recording of this session replays the same.
+                if let Some(reset) = self.game.action_map().action_names().iter().position(|a| a == "reset") {
+                    let bit = 1 << reset;
+                    self.step(StepInput { held: bit, pressed: bit, ..StepInput::default() });
+                }
             }
-            Some(7) => self.quit = true,
+            Some(10) => self.quit = true,
             _ => {}
         }
     }
@@ -238,11 +275,10 @@ impl Session {
     }
 }
 
-fn load_game() -> Result<(Game, Package, [PathBuf; 3]), Vec<AngineError>> {
+fn load_game() -> Result<(Game, [PathBuf; 3]), Vec<AngineError>> {
     let (level, paths) = packages()?;
     let game = Game::load_level(repo("assets"), repo("data"), Some(level))?;
-    let level = Package::load(&paths[0]).map_err(|e| vec![e])?;
-    Ok((game, level, paths))
+    Ok((game, paths))
 }
 
 struct Running {
@@ -260,7 +296,6 @@ struct Running {
 
 struct Play {
     session: Session,
-    level: Package,
     paths: [PathBuf; 3],
     running: Option<Running>,
 }
@@ -285,7 +320,7 @@ impl Program for Play {
     fn start(&mut self, window: &Window) -> Result<(), AngineError> {
         let renderer = Renderer::new(window, &view::config())?;
         let paths = self.paths.each_ref().map(PathBuf::as_path);
-        let view = View::new(renderer, &self.level, paths)?;
+        let view = View::new(renderer, paths)?;
         let audio = Audio::open();
         if let Some(note) = &audio.output().note {
             eprintln!("{note}");
@@ -385,6 +420,11 @@ impl Program for Play {
         Ok(!session.quit)
     }
 
+    fn frame_limit(&self) -> u32 {
+        // Whole divisors of 60 Hz only: 50 or 45 would judder.
+        if self.session.settings.frame_cap == 30 { 30 } else { TARGET_FPS }
+    }
+
     fn stop(&mut self) {
         self.running = None;
     }
@@ -392,12 +432,12 @@ impl Program for Play {
 
 fn play(options: Options) -> Result<(), Vec<AngineError>> {
     let one = |e: AngineError| vec![e];
-    let (mut game, level, paths) = load_game()?;
+    let (mut game, paths) = load_game()?;
     let dir = data_dir(GAME_ID).map_err(one)?;
     game.set_save_dir(&dir).map_err(one)?;
     let store = SaveStore::open_in(&dir, env!("CARGO_PKG_VERSION")).map_err(one)?;
     let session = Session::new(game, options.record, Some(store)).map_err(one)?;
-    let mut program = Play { session, level, paths, running: None };
+    let mut program = Play { session, paths, running: None };
     run_program(TITLE, (1280, 720), &mut program).map_err(one)?;
     program.session.save_record().map_err(one)
 }
@@ -418,7 +458,7 @@ impl MeanP99Max {
 fn headless(o: Options) -> Result<(), Vec<AngineError>> {
     let one = |e: AngineError| vec![e];
     let start = Instant::now();
-    let (mut game, level, paths) = load_game()?;
+    let (mut game, paths) = load_game()?;
     // Never the player's own saves.
     let saves = std::env::temp_dir().join(format!("test-dunyasi-{}", std::process::id()));
     game.set_save_dir(&saves).map_err(one)?;
@@ -429,7 +469,7 @@ fn headless(o: Options) -> Result<(), Vec<AngineError>> {
     };
     let size = o.size.unwrap_or((1280, 720));
     let renderer = Renderer::headless(size, &view::config()).map_err(one)?;
-    let mut view = View::new(renderer, &level, paths.each_ref().map(PathBuf::as_path)).map_err(one)?;
+    let mut view = View::new(renderer, paths.each_ref().map(PathBuf::as_path)).map_err(one)?;
     while !view.ready() {
         view.draw(&mut session, size, 1.0, 0, [0.0; 2]).map_err(one)?;
     }

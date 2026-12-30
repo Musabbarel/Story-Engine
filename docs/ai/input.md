@@ -31,6 +31,7 @@ Valid names:
   Tab, Backspace, ShiftLeft, ShiftRight, ControlLeft, ControlRight, AltLeft, AltRight, F1..F12.
   These are physical positions (winit `KeyCode`), so WASD stays WASD on any layout.
 - `Mouse(...)`: Left, Right, Middle, Back, Forward.
+- `Wheel(Up)` (away from the player), `Wheel(Down)`: one notch is one press.
 - `Pad(...)`: South, East, North, West, LeftTrigger, LeftTrigger2, RightTrigger, RightTrigger2, Select,
   Start, Mode, LeftThumb, RightThumb, DPadUp, DPadDown, DPadLeft, DPadRight.
 - Axis bindings: `Keys(neg, pos)`, `Pad(axis, deadzone)` with axis one of LeftStickX, LeftStickY,
@@ -46,6 +47,7 @@ ActionMap::from_ron_str(text, origin) -> Result<ActionMap, AngineError>
 ActionMap::load(path) -> Result<ActionMap, AngineError>
 map.action("jump") -> Option<ActionId>;  map.axis("move_x") -> Option<AxisId>   // resolve once at setup
 
+sampler.set_toggle(action, true);  sampler.release_toggles();   // press on, press off
 InputSampler::new(map);  sampler.apply(RawEvent);  sampler.sample() -> StepInput;  sampler.set_map(map)
 step_input.held(a) / .pressed(a) / .released(a) -> bool;  step_input.axis(id) -> f32
 
@@ -53,6 +55,7 @@ pub enum RawEvent {
     Key { key: Key, down: bool },
     Mouse { button: MouseButton, down: bool },
     MouseMotion { dx: f32, dy: f32 },      // relative, device units
+    Wheel { notches: f32 },                // parts of a notch add up; winit pixels: 40 per notch
     Pad { button: PadButton, down: bool },
     PadAxis { axis: PadAxis, value: f32 }, // -1.0..1.0; clamped
 }   // Clone, Copy, Debug, PartialEq
@@ -105,8 +108,11 @@ Traits: `StepInput`: Clone, Copy, Debug, Default, PartialEq (not Eq: it holds fl
 - File is text: a JSON header line (`format`, `version`, `actions`, `axes`, `steps`, `lost_steps`,
   `truncated`), then one JSON array per step: `[held, pressed, released, [8 axes]]`.
   Floats round-trip exactly, so replay yields the identical `StepInput` sequence.
-- `Replayer` checks format, version, action and axis names against the bindings, and the step count.
-  Any mismatch is E0208. That includes a header whose `actions`/`axes` are not arrays of strings, a missing
+- `set_toggle` is applied while sampling, so recorded steps do not depend on the player's hold/toggle choice.
+  Notches of one wheel direction within one step count once.
+- `Replayer` checks format, version and step count, and places actions and axes by name: a recording made
+  before an action or axis was added still plays. A recorded name the bindings do not have is E0208.
+  So is any other mismatch. That includes a header whose `actions`/`axes` are not arrays of strings, a missing
   or mistyped `lost_steps`/`truncated`, and step lines that set bits or axes the bindings do not define. Replay ends with `None`; the game decides what happens then.
 
 ## Errors
