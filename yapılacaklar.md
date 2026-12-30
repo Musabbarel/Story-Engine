@@ -469,7 +469,7 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - [x] Mesafe sisi, gökyüzü, alpha-test. (Sonnet)
 - [x] Malzeme seçenekleri: vertex titremesi, affine doku. Varsayılan kapalı; referansta belirgin değil. (Sonnet)
 - [x] `run --headless`: pencere açmadan çizim, PNG ve durum JSON'u. (Sonnet)
-- [~] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet)
+- [x] Parçacık sistemi: 4096'lık havuz, tek instanced çizim; duman, kar, kıvılcım, toz. (Sonnet; hız Opus) 2026-12-30: adım + paketleme 4096 kar için 1100 µs yerine 240-270 µs (hedef 300, AVX2'li işlemci; AVX2'siz yaklaşık 840), eski kodla bayt bayt aynı. Çok anahtarlı duman 320, 7 efekt karışık 575 µs: oyunda sorun çıkarsa yeniden aç.
 - [x] Bloom, renk LUT'u, sis rengini gökyüzünden alma; ayrı ayrı açılıp kapanır. (Sonnet)
 - [x] Malzeme seçenekleri: normal map, sade metal/roughness, akış dokusu, rüzgar. (Carbon)
 - [x] Özel malzeme shader'ı ve malzeme başına GPU süresi. (Carbon)

@@ -201,6 +201,7 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F2b | Hızlandırılan parçacık kodu farklı sonuç verdi ve karışık sahnede eskisinden yavaştı | Yalnızca tek efektli sahne ölçüldü, eski kodla bayt karşılaştırması yapılmadı | Eski kodu testte referans tut, aynı tohumla baytları karşılaştır; düz döngü yaz, derleyici iki işlemci için ayrı vektörlesin | 1100 µs, sonra 270 µs; karışık sahne 1216, sonra 575 µs | Hızlandırmayı en az üç farklı sahnede ve eski kodla bayt bayt sına; elle SIMD yazmadan önce düz döngüyü ölç |
 | Süreç | Derlemeler gece boyunca yavaşladı | Ajanlar temiz kopyayı `/tmp` içinde derledi; `/tmp` RAM'de, 7,2 GB doldu ve makine takasa girdi | Derleme klasörü diskte olsun; `df -h /tmp` ve takası izle | `/tmp` 7,2 GB, sonra 3,5 GB | Ajan görevine derleme klasörünün yerini açıkça yaz |
 | F7 | Araba karo birleşimlerinde yana savruldu | İleriye bakan temas, yüzeyi sonsuz düzlem saydı; 1,5 cm yandan geçen köşe 7,4 m/s itti | Temastan önce süpürme ile gerçekten değip değmediğine bak | 7,4 m/s yan itme, sonra 0 | Hızlı cismi köşenin hemen yanından geçirerek de sına |
 | G3 | 6 mm duvar patlama hasarını geçirdi | Işın denetimindeki sabit 1 cm pay ince duvarı da atladı | Pay içinde hedef yüzeyinin arkasından geri ışın at, duvar tamamen önde mi bak | 5 bağımsız testten 4 hata | Sabit uzaklık payı kullanan her denetimi, paydan ince engelle sına |

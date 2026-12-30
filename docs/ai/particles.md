@@ -91,5 +91,29 @@ Alpha sorted back to front by interpolated view depth. Additive unsorted.
 
 Use camera-facing quads, depth test without depth writes. Skip empty slices.
 
-Measured cost of a full pool (4096 snow particles, simulate and pack): 1.25 ms mean at load 19 on 8 logical
-CPUs. The target is 0.3 ms and is **not met yet**.
+## Cost
+
+CPU time of the thread for one step and one pack, `--release`, i7-1165G7 (8 logical CPUs). Original is the
+earlier one-particle-at-a-time code, run in the same minute.
+
+| Scene | Load | Original | Now |
+|---|---|---|---|
+| 4096 snow, 20 m/s, one emitter | 26 | 1100 us | 270 us |
+| 4096 snow, 20 m/s, one emitter | 5 | 597 us | 161 us |
+| 4081 smoke, 60 emitters of one effect, 3 size and 3 colour keys | 14 | 1159 us | 320 us |
+| 4096 from 64 emitters of 7 effects | 14 | 1216 us | 575 us |
+| 242 from one cigarette | 15 | 66 us | 29 us |
+
+The target, 0.3 ms for 4096 snow particles, is met on a CPU with AVX2. Without it the first scene takes about 840 us
+at load 19. Every size or colour key adds cost, and so does mixing
+effects: deaths move particles into free places, so those of one effect are no longer neighbours in memory.
+Emitters that share one `Effect` (the same reference or `Arc`) count as one effect; load each file once.
+
+## Inside
+
+Each field has its own array. `step` and `pack` list the particles of one effect, copy blocks of 64 into
+local arrays, and run plain float loops the compiler vectorises. The loops are built twice from one source,
+for any CPU and for AVX2, and chosen at run time. Rust does not fuse or reorder float operations, so both
+give the same bits (test `both_builds_agree`). Output equals the original byte for byte (test
+`same_bytes_as_scalar_original`). `Cone` and `Sphere` births use `sin`, `cos` and `cbrt` of the system's math
+library, so between machines with different libraries their last bits can differ.

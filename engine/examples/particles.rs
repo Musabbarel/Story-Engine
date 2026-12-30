@@ -16,24 +16,31 @@ fn bench() {
     let mut p = Particles::default();
     p.start(&snow, Vec3::ZERO, 123).unwrap();
     let mut times = Vec::with_capacity(3000);
+    let mut cpu = Vec::with_capacity(3000);
     for i in 0..3200 {
         let cam = camera(Vec3::X * (i as f32 / 3.));
         measure::section_begin();
         let now = Instant::now();
+        let start = measure::thread_cpu_ms().unwrap_or(0.);
         p.step(&cam);
         std::hint::black_box(p.pack(&cam, 0.5));
+        let cpu_us = (measure::thread_cpu_ms().unwrap_or(0.) - start) * 1e3;
         let us = now.elapsed().as_secs_f64() * 1e6;
         assert_eq!(measure::section_end(), 0);
         assert_eq!(p.live(), CAPACITY);
         if i >= 200 {
-            times.push(us)
+            times.push(us);
+            cpu.push(cpu_us);
         }
     }
     times.sort_unstable_by(f64::total_cmp);
+    cpu.sort_unstable_by(f64::total_cmp);
     println!(
-        "4096 snow, 20 m/s, 3000 steps, mean {:.2} us p99 {:.2} us, 0 allocs",
+        "4096 snow, 20 m/s, 3000 steps, mean {:.2} us p99 {:.2} us, CPU time of the thread mean {:.2} us p99 {:.2} us, 0 allocs",
         times.iter().sum::<f64>() / 3000.,
-        times[2969]
+        times[2969],
+        cpu.iter().sum::<f64>() / 3000.,
+        cpu[2969],
     );
 }
 const W: usize = 427;
