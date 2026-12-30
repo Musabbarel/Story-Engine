@@ -1,13 +1,13 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 11:15. **MOLA: kullanıcı dönene kadar İŞ YOK** (kullanıcının sözü, 30 Aralık). Ajan başlatma, görev kurma, kod yazma. Uyandırma görevi silindi. Kullanıcı dönünce "Dönünce" bölümünden devam et.
+Son güncelleme: 2026-12-30 17:48. **Mola bitti**, kullanıcı döndü ve F13'ü istedi (keskin görüntü + ayna yansıması, ajan seçer). Çalışanlar: Opus-1 (F13 render), Astra-1 (F13 bütçe profili, sonra göl sahnesi), Sonnet-2 (G7, canlı klasörde). Opus-2 motor onarımları Opus-1 bitene kadar bekler (en fazla 2 Claude).
 
 - Ad değişti: komut, crate'ler ve belgeler artık `story-engine` / Story Engine. Yerel klasör `ai-angine` ve T3 projesi aynı kaldı. Kayıt ve oyun kaydı (rec) biçiminin adı da değişti: kullanıcının üç kaydı yeni klasöre kopyalandı ve açıldığı denendi (`~/.local/share/story-engine-test-world`), eskiler yerinde. Eski `.rec` dosyaları yeni oyunda açılmaz; eski derleme `target/oynanis/yeni/test-dunyasi` açar.
 - Depo herkese açık: `Musabbarel/Story-Engine`. Her push görünür, kişisel bilgi yazma. README'ye oyun resmi koyma; amaç optimizasyon ve ajan kullanımı. İkon: kamp ateşi (`assets/icon.svg`, geçici). Lisans kullanıcının kendi metni + CC0 cümlesi (`licenses/CC0-1.0.txt`).
 - Depoda en sonda yalnızca motor + ajan .md dosyaları kalacak; asset ve zip web sitesinde (`yapılacaklar.md` F10b, taşıma yapılmadı).
 - `/clear` sonrası önce bu dosyanın tamamını oku.
 
-- Aktif modlar: gece modu + geniş mod (mola bitene kadar yeni iş yok). **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
+- Aktif modlar: gece modu + geniş mod. **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 3 çalışır (kullanıcı kararı).
 
@@ -35,11 +35,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta (303k, temiz bağlamla iş ver). `preview` commit edildi |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (17:48): F13 render, kopya `target/ajan/f13-render` |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | DURDURULDU (mola). Motor onarımları yarım |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | DURDURULDU (mola). G7 yarım |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (17:48): G7 |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri commit edildi |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. Örnek oyun modelleri commit edildi. Sıradaki işi: model kusurları |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (17:48): F13 bütçe profili, kopya `target/ajan/f13-asset`. Sonra göl sahnesi ve model kusurları |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU: Gemini HAFTALIK kotası doldu, 4 Ocak 23:00 civarı açılır. İşi Opus-1 aldı |

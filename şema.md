@@ -119,26 +119,27 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ 8.5 Oyun içeriği ekleme | 270-317 |
 | ↳ 8.6 İstenen görsel teknikler | 319-345 |
 | 9. Devir dosyası: `yapılacakskill.md` | 347-353 |
-| 10. Fazlar | 355-625 |
+| 10. Fazlar | 355-637 |
 | ↳ Lisans (kullanıcı kararı, 2026-12-29) | 367-379 |
 | ↳ Test dünyası (kullanıcı için) | 381-394 |
 | ↳ Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30) | 396-444 |
-| ↳ F0 Kurulum ve ölçüm | 446-455 |
-| ↳ F1 Çekirdek | 457-467 |
-| ↳ F2 Temel render | 469-488 |
-| ↳ F3 Varlık hattı | 490-501 |
-| ↳ F4 Işık | 503-515 |
-| ↳ F5 Fizik | 517-529 |
-| ↳ F6 Karakter ve hikaye | 531-547 |
-| ↳ F7 Araç ve uzun yol | 549-559 |
-| ↳ F8 Parçalama | 561-569 |
-| ↳ F9 Ses, kayıt, menü | 571-579 |
-| ↳ F10 AI katmanı ve örnek oyun | 581-595 |
-| ↳ F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30) | 597-610 |
-| ↳ F11 Devir teslim | 612-616 |
-| ↳ F12 Diğer motorlarla kıyaslama | 618-625 |
-| 11. Riskler | 627-643 |
-| 12. Araştırma kaynakları | 645-691 |
-| ↳ Benzer oyunların mağaza gereksinimleri | 663-669 |
-| ↳ Varlık kaynakları ve lisans (2026-12-29) | 671-684 |
-| ↳ Araştırmada bulunamayanlar | 686-691 |
+| ↳ F13 Keskin görüntü ve ayna yansıması (kullanıcı kararı, 2026-12-30) | 446-456 |
+| ↳ F0 Kurulum ve ölçüm | 458-467 |
+| ↳ F1 Çekirdek | 469-479 |
+| ↳ F2 Temel render | 481-500 |
+| ↳ F3 Varlık hattı | 502-513 |
+| ↳ F4 Işık | 515-527 |
+| ↳ F5 Fizik | 529-541 |
+| ↳ F6 Karakter ve hikaye | 543-559 |
+| ↳ F7 Araç ve uzun yol | 561-571 |
+| ↳ F8 Parçalama | 573-581 |
+| ↳ F9 Ses, kayıt, menü | 583-591 |
+| ↳ F10 AI katmanı ve örnek oyun | 593-607 |
+| ↳ F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30) | 609-622 |
+| ↳ F11 Devir teslim | 624-628 |
+| ↳ F12 Diğer motorlarla kıyaslama | 630-637 |
+| 11. Riskler | 639-655 |
+| 12. Araştırma kaynakları | 657-703 |
+| ↳ Benzer oyunların mağaza gereksinimleri | 675-681 |
+| ↳ Varlık kaynakları ve lisans (2026-12-29) | 683-696 |
+| ↳ Araştırmada bulunamayanlar | 698-703 |
