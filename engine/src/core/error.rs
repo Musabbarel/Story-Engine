@@ -1,4 +1,4 @@
-//! Error catalog and the fixed error format (yapılacaklar.md section 8.3).
+//! Error catalog and the fixed error format.
 //! The labels `ölçülen`, `sınır`, `düzelt`, `bilgi` are part of the fixed format.
 
 use std::fmt;

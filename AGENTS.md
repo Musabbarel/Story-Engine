@@ -2,10 +2,9 @@
 
 Story Engine: a from-scratch Rust + Vulkan 1.3 engine for short, story-driven, low-poly first-person games.
 Its main users are AI agents, so every command prints plain text (or JSON) you can read.
-Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
-instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
-probe sampling, fog, sky, custom shaders), F2d (UI, skinned characters, held items, level streaming, bloom, color table,
-detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in story-engine-pack. The game loop of a first-person game is `fps::run`; `test-dunyasi` is a whole game on it.
+Making a game from a story? Start with the skill `skill/story-engine-game/SKILL.md`, then the task index `docs/guide/README.md`.
+The game loop of a first-person game is `fps::run`; `test-dunyasi` (folder `game/`) is a whole game on it.
+The engine is in development: names and functions can still change.
 
 ## Setup and build
 
@@ -98,7 +97,9 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     pack/                       glTF -> package library             docs/ai/assets.md
     bench/                      comparison with Rapier (`--example rapier`)
     game/                       playable test world: simulation (`Game`), drawing and window (`test-dunyasi`), data in game/data
-    yapılacaklar.md, şema.md    plan and its line map (owned by the overseer; do not edit)
+    skill/story-engine-game/    skill: from a story to a finished game, step by step
+    docs/guide/                 how to add or change each thing, by task
+    sample/                     free starter models (CC0) and a sample scene
 
 ## Error format
 
@@ -174,5 +175,5 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 3. No performance claim without a number from a command you ran. Do not weaken a measurement
    or threshold to make it pass; report the real figure.
 4. Every `unsafe` block gets a one-line SAFETY comment. Comments say why, not what.
-5. Smallest change that does the job. No dependency beyond what the plan allows.
+5. Smallest change that does the job. No new dependency without a strong reason.
 6. Do not document a command here until it exists.

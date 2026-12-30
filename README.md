@@ -15,7 +15,7 @@ The engine is our own code, not a mod of another engine. It is written in the Ru
 ```mermaid
 flowchart LR
     S[Your story] --> A[AI agent]
-    D[AGENTS.md and docs/ai] --> A
+    D[Skill, guide and AGENTS.md] --> A
     A --> G[Game code and data]
     G --> C[story-engine check, run, bench]
     C -->|error with its fix, picture, measured times| A
@@ -41,10 +41,11 @@ The engine talks to the agent at every step:
 | File | What it gives the agent |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Start here: commands, map of the code, rules |
-| [docs/ai/](docs/ai) | One page per topic: rendering, physics, story, items, vehicles, sound, saves and more |
+| [Game skill](skill/story-engine-game/SKILL.md) | From your story to a finished game, step by step: parts, map, chapters, places, characters, models, animation, testing |
+| [docs/guide/](docs/guide/README.md) | "How do I add or change this?", one page per task |
+| [docs/ai/](docs/ai) | Exact reference, one page per topic: rendering, physics, story, items, vehicles, sound, saves and more |
 | [docs/ai/costs.md](docs/ai/costs.md) | What each feature costs, measured |
 | [docs/ai/errors.md](docs/ai/errors.md) | Every error code with cause and fix |
-| [Optimization guide](yap%C4%B1lacakskill.md) (Turkish, draft) | How to keep a game fast: workflow, symptom and cure table, object pools, low-poly models, warning signs. It will become an agent skill |
 
 ## Optimization is the main goal
 
@@ -77,6 +78,16 @@ Measured on the target machine: a night street with 100,000 triangles, 500 draw 
 - Story: flags, triggers, dialogue, characters with routes
 - Items and weapons, skinned animation, menus and HUD, 3D sound, save games
 
+## Make a game
+
+Give your agent this repository and your story. For example:
+
+> Make a game with Story Engine: https://github.com/Musabbarel/Story-Engine
+> Read AGENTS.md and follow skill/story-engine-game/SKILL.md. My story: ...
+
+The free starter models in [sample/starter](sample/starter/README.md) and the playable test world in `game/` are there to copy from.
+The skill and the guide are new and still growing.
+
 ## Install
 
 1. [Rust](https://rustup.rs), stable
@@ -88,7 +99,8 @@ cargo build --release
 target/release/story-engine help
 ```
 
-Development happens on Linux. A tested Windows package is planned.
+Download a version from [Releases](https://github.com/Musabbarel/Story-Engine/releases), or clone the repository for the newest state.
+Development happens on Linux. Windows is not tested yet.
 
 ## License
 
@@ -105,6 +117,6 @@ Sample games, templates and assets are free for any use under [CC0 1.0](licenses
 
 Story Engine iki amaçla yapılıyor: zayıf bilgisayarda bile hızlı çalışan oyunlar ve bu oyunları yazan yapay zeka ajanları. Sen hikayeni anlatırsın, ajan bu depodaki dosyaları okuyup oyunu yapar. Motor her adımda ajana yol gösterir: hatalar çözümüyle birlikte gelir, her özelliğin maliyeti ölçülüp yazılmıştır, bütçeyi aşan model veya kod bildirilir.
 
-Ajan önce [AGENTS.md](AGENTS.md) dosyasını, sonra [docs/ai/](docs/ai) içindeki konu sayfalarını okur. Oyunu hızlı tutmanın yolları [optimizasyon rehberinde](yap%C4%B1lacakskill.md) anlatılır. Lisansın Türkçe özeti: [LISANS-OZETI.md](LISANS-OZETI.md).
+Ajan önce [AGENTS.md](AGENTS.md) dosyasını, sonra [docs/ai/](docs/ai) içindeki konu sayfalarını okur. Hikayeden oyuna giden yolu [oyun yapma skill'i](skill/story-engine-game/SKILL.md) adım adım, tek tek işleri [rehber](docs/guide/README.md) anlatır (ikisi de İngilizce). Lisansın Türkçe özeti: [LISANS-OZETI.md](LISANS-OZETI.md).
 
 Created in [T3 Code](https://t3.codes).
