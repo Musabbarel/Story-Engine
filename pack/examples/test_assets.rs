@@ -243,6 +243,257 @@ fn explosives(w: &mut Glb) {
     fixed(w, "blast_screen", [12., 0.6, -6.15], [0.2, 1.2, 1.8], CEMENT);
 }
 
+// One BC1 block per swatch. All corners of a face sample its centre.
+const INK: usize = 0;
+const BLUED: usize = 1;
+const GUNMETAL: usize = 2;
+const SILVER: usize = 3;
+const EDGE: usize = 6;
+const BRASS: usize = 4;
+const LEATHER: usize = 5;
+const ENAMEL: usize = 7;
+
+fn item_palette(g: &mut Glb) -> usize {
+    let colors = [
+        [18, 22, 29, 255],
+        [45, 55, 66, 255],
+        [93, 114, 132, 255],
+        [162, 188, 200, 255],
+        [248, 165, 53, 255],
+        [85, 42, 28, 255],
+        [242, 245, 231, 255],
+        [24, 116, 135, 255],
+    ];
+    let row = colors.map(|c| [c; 4]);
+    let texture = g.png("item_colors", 32, 4, &row.as_flattened().as_flattened().repeat(4));
+    g.material("item_colors", Some(texture))
+}
+
+// Work in millimetres. Rings wind counterclockwise seen from the positive axis.
+#[derive(Default)]
+struct Prop(Geo);
+impl Prop {
+    fn paint(&mut self, start: usize, color: usize) {
+        self.0.uv[start..].fill([(color as f32 + 0.5) / 8., 0.5]);
+    }
+    fn block(&mut self, color: usize, at: P, size: P) {
+        let start = self.0.p.len();
+        self.0.block(at, size, 0);
+        self.paint(start, color);
+    }
+    fn bridge(&mut self, a: &[Vec3], b: &[Vec3], colors: &[usize]) {
+        assert_eq!(a.len(), b.len());
+        for i in 0..a.len() {
+            let j = (i + 1) % a.len();
+            let start = self.0.p.len();
+            self.0.face([a[i], a[j], b[j], b[i]], 0);
+            self.paint(start, colors[i % colors.len()]);
+        }
+    }
+    fn cap(&mut self, ring: &[Vec3], color: usize, reverse: bool) {
+        let start = self.0.p.len();
+        self.0.p.extend(ring.iter().map(|p| p.to_array()));
+        self.0.uv.resize(self.0.p.len(), [0.; 2]);
+        self.paint(start, color);
+        for i in 1..ring.len() - 1 {
+            let mut tri = [0, i, i + 1];
+            if reverse {
+                tri.reverse();
+            }
+            self.0.i.extend(tri.map(|j| (start + j) as u32));
+        }
+    }
+    fn finish(
+        mut self,
+        g: &mut Glb,
+        name: &str,
+        mat: usize,
+        budget: std::ops::RangeInclusive<usize>,
+        lo: P,
+        hi: P,
+    ) -> usize {
+        assert!(budget.contains(&(self.0.i.len() / 3)));
+        // Keep the original box arithmetic at the extrema. World physics uses these exact floats.
+        for p in &mut self.0.p {
+            for k in 0..3 {
+                let v = p[k] / 1000.;
+                p[k] = if (v - lo[k]).abs() < 1e-7 {
+                    lo[k]
+                } else if (v - hi[k]).abs() < 1e-7 {
+                    hi[k]
+                } else {
+                    v
+                };
+                assert!((lo[k]..=hi[k]).contains(&p[k]));
+            }
+        }
+        for k in 0..3 {
+            assert!(self.0.p.iter().any(|p| p[k] == lo[k]));
+            assert!(self.0.p.iter().any(|p| p[k] == hi[k]));
+        }
+        let prim = self.0.prim(g, mat);
+        g.mesh(name, vec![prim])
+    }
+}
+
+fn pistol(g: &mut Glb, mat: usize) -> usize {
+    let mut gun = Prop::default();
+    let slide =
+        |z| [(-21., 35.), (21., 35.), (21., 63.), (14., 72.), (-14., 72.), (-21., 63.)].map(|(x, y)| vec3(x, y, z));
+    gun.bridge(&slide(-180.), &slide(54.), &[INK, GUNMETAL, SILVER, GUNMETAL, SILVER, GUNMETAL]);
+    gun.cap(&slide(-180.), BLUED, true);
+    gun.cap(&slide(54.), BLUED, false);
+    let muzzle = |r: f32, z| {
+        std::array::from_fn::<_, 12, _>(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 12.;
+            vec3(r * a.cos(), 50. + r * a.sin(), z)
+        })
+    };
+    gun.bridge(&muzzle(13., -185.), &muzzle(13., -179.), &[BLUED]);
+    gun.bridge(&muzzle(8., -185.), &muzzle(13., -185.), &[SILVER]);
+    gun.bridge(&muzzle(8., -181.), &muzzle(8., -185.), &[INK]);
+    gun.cap(&muzzle(8., -181.), INK, true);
+    gun.block(BLUED, [0., 28., -61.], [40., 17., 222.]);
+    gun.block(INK, [0., 34., -61.], [41., 3., 222.]);
+    // Chamber, port lip, rear plate and three sight dots.
+    gun.block(INK, [4., 67., -55.], [35., 11., 49.]);
+    gun.block(SILVER, [4., 68., -52.], [29., 10., 37.]);
+    gun.block(INK, [0., 53., 54.], [26., 29., 2.]);
+    gun.block(INK, [0., 77., -166.], [7., 11., 13.]);
+    gun.block(BRASS, [0., 78., -159.], [5., 6., 2.]);
+    for s in [-1., 1.] {
+        gun.block(INK, [s * 11., 77., 39.], [12., 11., 18.]);
+        gun.block(EDGE, [s * 11., 78., 48.], [6., 5., 2.]);
+        for i in 0..6 {
+            let z = 1. + i as f32 * 8.;
+            let start = gun.0.p.len();
+            gun.0.face(
+                [vec3(21.5, 38., z), vec3(21.5, 63., z + 6.), vec3(21.5, 63., z + 10.), vec3(21.5, 38., z + 4.)]
+                    .map(|v| vec3(v.x * s, v.y, if s > 0. { v.z } else { 51. - v.z })),
+                0,
+            );
+            gun.paint(start, INK);
+        }
+    }
+    let grip = |y, z: f32, w: f32| [(-w, -27.), (-w, 27.), (w, 27.), (w, -27.)].map(|(x, d)| vec3(x, y, z + d));
+    gun.bridge(&grip(-62., 12., 19.), &grip(23., -3., 20.), &[LEATHER, BLUED, LEATHER, BLUED]);
+    gun.block(INK, [0., -65., 12.], [45., 10., 60.]);
+    gun.block(BLUED, [0., -8., -78.], [16., 56., 8.]);
+    gun.block(BLUED, [0., -32., -51.], [16., 8., 54.]);
+    gun.block(INK, [0., 4., -50.], [9., 33., 8.]);
+    gun.block(INK, [0., -11., -53.], [9., 6., 11.]);
+    gun.finish(g, "pistol", mat, 250..=450, [-0.0225, -0.07, -0.185], [0.0225, 0.055 + 0.0275, 0.055])
+}
+
+fn sword(g: &mut Glb, mat: usize) -> usize {
+    let mut blade = Prop::default();
+    let section = |z, w: f32| {
+        [
+            (35., 0.),
+            (22., 10.),
+            (10., 10.),
+            (6., 5.),
+            (-6., 5.),
+            (-10., 10.),
+            (-22., 10.),
+            (-35., 0.),
+            (-22., -10.),
+            (-10., -10.),
+            (-6., -5.),
+            (6., -5.),
+            (10., -10.),
+            (22., -10.),
+        ]
+        .map(|(x, y)| vec3(x * w, y * w, z))
+    };
+    let shoulder = section(-1050., 0.72);
+    blade.bridge(&shoulder, &section(-205., 1.), &[EDGE, SILVER, GUNMETAL, BLUED, GUNMETAL, SILVER, EDGE]);
+    for i in 0..14 {
+        blade.cap(
+            &[shoulder[(i + 1) % 14], shoulder[i], vec3(0., 0., -1200.)],
+            if i % 7 == 3 { GUNMETAL } else { EDGE },
+            false,
+        );
+    }
+    let guard = |x, h: f32, z: f32| [(-h, -16.), (h, -16.), (h, 16.), (-h, 16.)].map(|(y, d)| vec3(x, y, z + d));
+    for (a, b) in [(-160., -38.), (38., 160.)] {
+        let ring = |x: f32| if x.abs() > 100. { guard(x, 13., -238.) } else { guard(x, 24., -202.) };
+        blade.bridge(&ring(a), &ring(b), &[BRASS]);
+        let left = a < 0.;
+        blade.cap(&ring(if left { a } else { b }), LEATHER, left);
+    }
+    blade.block(BRASS, [0., 0., -200.], [80., 60., 55.]);
+
+    let ring = |z, r: f32| {
+        std::array::from_fn::<_, 8, _>(|i| {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            vec3(r * a.cos(), r * a.sin(), z)
+        })
+    };
+    let mut last = ring(-173., 22.);
+    for (z, r, color) in [
+        (-145., 21., BRASS),
+        (-115., 23., LEATHER),
+        (-106., 21., INK),
+        (-76., 23., LEATHER),
+        (-67., 21., INK),
+        (62., 21., LEATHER),
+        (72., 22., INK),
+        (101., 21., LEATHER),
+        (125., 30., BRASS),
+        (160., 18., BRASS),
+    ] {
+        let next = ring(z, r);
+        blade.bridge(&last, &next, &[color]);
+        last = next;
+    }
+    blade.cap(&last, LEATHER, false);
+    blade.finish(g, "sword", mat, 120..=250, [-0.16, -0.03, -1.2], [0.16, 0.03, -0.02 + 0.18])
+}
+
+fn cup(g: &mut Glb, mat: usize) -> usize {
+    let mut mug = Prop::default();
+    let ring = |y, r: f32| {
+        std::array::from_fn::<_, 12, _>(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 12.;
+            vec3(r * a.cos(), y, -r * a.sin())
+        })
+    };
+    let mut last = ring(-70., 37.);
+    mug.cap(&last, EDGE, true);
+    for (y, r, color) in [
+        (-62., 44., ENAMEL),
+        (-42., 45., ENAMEL),
+        (59., 50., EDGE),
+        (72.5, 50., ENAMEL),
+        (72.5, 44., ENAMEL),
+        (63., 44., EDGE),
+    ] {
+        let next = ring(y, r);
+        mug.bridge(&last, &next, &[color]);
+        last = next;
+    }
+    // Slightly overlap the inner wall so coarse detail keeps the coffee a separate surface.
+    let coffee = ring(60., 41.);
+    mug.bridge(&ring(62., 44.5), &coffee, &[LEATHER]);
+    mug.cap(&coffee, LEATHER, false);
+    let handle = |x: f32, y, dx: f32, dy: f32| {
+        [(1., 9.), (1., -9.), (-1., -9.), (-1., 9.)].map(|(s, z)| vec3(x + s * dx, y + s * dy, z))
+    };
+    let mut prev = handle(40., -41., 0., -7.);
+    for next in [
+        handle(69., -41., 4., -7.),
+        handle(77., -33., 9., -3.),
+        handle(77., 32., 9., 3.),
+        handle(69., 41., 4., 7.),
+        handle(42., 41., 0., 7.),
+    ] {
+        mug.bridge(&prev, &next, &[ENAMEL]);
+        prev = next;
+    }
+    mug.finish(g, "cup", mat, 150..=250, [-0.05, -0.07, -0.05], [0.066 + 0.02, 0.071 + 0.0015, 0.05])
+}
+
 fn world() -> Glb {
     let mut g = palette(false);
     let w = &mut g;
@@ -336,37 +587,14 @@ fn world() -> Glb {
         fixed(w, "trestle", [x, 0.4, -3.], [0.12, 0.8, 0.85], STEEL)
     }
     fixed(w, "stand", [4., 0.1, -2.], [0.7, 0.2, 0.6], WOOD);
-    let gun = parts(
-        w,
-        "pistol",
-        &[
-            (STEEL, [0., 0.055, -0.065], [0.045, 0.055, 0.24]),
-            (WOOD, [0., -0.02, 0.], [0.04, 0.1, 0.055]),
-            (STEEL, [0., 0.01, -0.05], [0.02, 0.04, 0.02]),
-        ],
-    );
+    let mat = item_palette(w);
+    let gun = pistol(w, mat);
     spawn(w, "item_pistol", [1.55, 0.97, -3.], gun);
-    let blade = parts(
-        w,
-        "sword",
-        &[
-            (WHITE, [0., 0., -0.7], [0.07, 0.025, 1.]),
-            (GOLD, [0., 0., -0.2], [0.32, 0.06, 0.04]),
-            (GOLD, [0., 0., -0.02], [0.045, 0.045, 0.36]),
-        ],
-    );
+    let blade = sword(w, mat);
     let sword = spawn(w, "item_sword", [4., 0.36, -2.], blade);
     // Combat sweeps down local -Z. Only the stand holds it upright.
     w.nodes[sword]["rotation"] = json!(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2).to_array());
-    let cup = parts(
-        w,
-        "cup",
-        &[
-            (WHITE, [0.; 3], [0.1, 0.14, 0.1]),
-            (WHITE, [0.066, 0., 0.], [0.04, 0.07, 0.025]),
-            (STEEL, [0., 0.071, 0.], [0.082, 0.003, 0.082]),
-        ],
-    );
+    let cup = cup(w, mat);
     spawn(w, "item_cup", [2.5, 0.97, -3.], cup);
     explosives(w);
     let mut boards = vec![(WOOD, [0.; 3], [0.56, 0.6, 0.56])];
@@ -642,6 +870,7 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     let phase = t * std::f32::consts::TAU;
     let pulse = (phase * 0.5).sin();
     let sword = right && clip.starts_with("sword_");
+    let cup = right && matches!(clip, "cup_idle" | "use");
     let mut r = vec3(0.25 + 0.018 * phase.sin(), if right { 0.26 } else { -0.22 }, 0.);
     let mut offset = Vec3::ZERO;
     if sword {
@@ -675,9 +904,10 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
                 offset *= (1. - t) / 0.6;
             }
         }
-        "cup_idle" if right => {
-            r = Vec3::ZERO;
-            offset = vec3(-0.06, 0.12, -0.015);
+        _ if cup => {
+            let sip = if clip == "use" { pulse } else { 0. };
+            r = vec3(0.32 * sip, 0., 0.);
+            offset = vec3(-0.06 - 0.08 * sip, 0.12 - 0.05 * sip, -0.015 + 0.09 * sip);
         }
         _ => {}
     }
@@ -704,7 +934,7 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     let elbow = Vec3::from(ARMS[base + 1].2);
     let rest = Vec3::from(ARMS[base + 2].2);
     let wrist = vec3(0.029 * s, 0., 0.055);
-    let shift = if right && clip == "cup_idle" { vec3(0.066, 0., 0.) } else { Vec3::ZERO };
+    let shift = if cup { vec3(0.066, 0., 0.) } else { Vec3::ZERO };
     let target = grip + rotation * (shift + palm * wrist);
     let lift = if sword { 0.04 } else { 0. };
     let bend = elbow + (target - rest - wrist) * 0.46 + Vec3::Y * (lift + 0.004 * phase.sin());
@@ -713,7 +943,7 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     let open = match clip {
         "grenade_throw" if right => ((t - 0.3) * 10.).clamp(0., 1.),
         "grenade_hold" | "grenade_idle" if right => 0.16,
-        "cup_idle" if right => 0.4,
+        _ if cup => 0.4,
         "use" if !right => pulse,
         "idle" => 0.8,
         "pistol_reload" if !right => 0.73 - 0.4 * pulse,

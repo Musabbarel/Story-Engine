@@ -1,7 +1,7 @@
 # Day yard
 
 Run `cargo run -p angine-pack --example test_assets` at the workspace root.
-All eight 128² PNG textures are generated and embedded. Coordinates and sizes
+The generator embeds eight 128² PNGs and a 32 × 4 item palette. Coordinates and sizes
 are XYZ metres, Y up, forward −Z. The 40 × 40 yard is centred at zero.
 
 Every row has `spawn` equal to the node name. Points have no mesh or extent.
@@ -51,6 +51,15 @@ and `break_event` to that name plus `_broken`. In glass, wood, brick order,
 and box colliders. Ramps and displaced stone use mesh colliders.
 Pack to generate stone relief (0.11 m, 3 subdivisions) and Tuft scatter
 (14 candidates/m², seed 17).
+
+## Hand-held props
+
+Pistol (326 triangles), sword (240) and cup (228) share one flat palette.
+Each swatch occupies one BC1 block. The grenade keeps its original 244 triangles.
+The generator checks triangle ranges and preserves the exact local bounds
+used for pickup and drop collision. The hand clips move the entire item node,
+so the slide stays fixed. The bore follows −Z at Y = 0.05 m. The cup handle
+surrounds the palm offset at X = 0.066 m.
 
 ## Clips
 
