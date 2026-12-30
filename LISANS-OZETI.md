@@ -9,6 +9,10 @@ Bu özet kolay anlaşılması için yazıldı. Bağlayıcı olan metin İngilizc
 - Kendi modellerini, seslerini, kodlarını satabilir; oyun geliştirme, eğitim ya da destek için ücret alabilirsin.
 - Motorun üstüne yaptığın her şey sana aittir ve gizli kalabilir.
 
+## Örnek oyunlar ve assetler
+
+Motorla gelen örnek oyunlar, şablonlar, modeller, sesler ve diğer assetler motor lisansına girmez. Aksi yazmıyorsa [CC0 1.0](LICENSE-CC0) ile dağıtılır: istediğin gibi kullanabilir, değiştirebilir ve satabilirsin. İzin almak, ad yazmak ya da değişikliği paylaşmak gerekmez.
+
 ## Yapman gerekenler
 
 1. **Motorun adını göster.** Yayınladığın her oyunda hem oyunun sonunda hem emeği geçenler kısmında "Made with Story Engine" yazmalı.

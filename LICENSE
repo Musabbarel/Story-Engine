@@ -16,7 +16,9 @@ itself.
 
 "Engine" means the software in the Official Repository, in source or compiled
 form, including any Engine Modification made available under this License. It
-does not include Third-Party Components.
+does not include Third-Party Components. It also does not include Sample
+Material: the sample games, templates, models, sounds and other assets supplied
+with the Engine, which are released under CC0 1.0 unless marked otherwise.
 
 "Third-Party Component" means a library, font or other material that someone
 other than the Licensor made and that is used by, or supplied with, the Engine

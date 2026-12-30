@@ -370,7 +370,7 @@ F1'den itibaren her fazın ortak teslimi:
 - Oyunda motorun yapımcısı yazılır, açılışta motorun adı gösterilir.
 - Motoru değiştiren veya geliştiren, bununla oyun dağıtırsa motor kısmını aynı lisansla açık yayınlar. Örnek: ışın izleme ekleyen motor kodunu açar, oyununu açmaz.
 - [x] Mevcut lisans metinlerini doğrula. (Haiku)
-- [x] Lisans metni: kullanıcı yazdı (Story Engine License 1.0, `LICENSE` + `LISANS-OZETI.md`), 2026-12-30'da eklendi, depo aynı gün herkese açıldı. Hukukçu kontrolü yapılmadı. Açık öneri (kullanıcı kararı bekliyor): depodaki test dünyası, şablon ve modeller bugün "Engine" tanımına giriyor; `game/` değiştirilip oyun yapılırsa madde 1(a) yüzünden paylaşmak gerekir ve modeller tek başına satılamaz. Örnek içerik ve asset paketi için ayrı izin maddesi gerekli.
+- [x] Lisans metni: kullanıcı yazdı (Story Engine License 1.0, `LICENSE` + `LISANS-OZETI.md`), 2026-12-30'da eklendi, depo aynı gün herkese açıldı. Hukukçu kontrolü yapılmadı. Örnek içerik istisnası (CC0) aynı gün kullanıcı onayıyla eklendi.
 - [ ] Lisans madde 4: "Made with Story Engine" yazısı oyun sonunda ve yapımcılar bölümünde gösterilir (açılış şartı kalktı). Hazır bitiş ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
 - [ ] Bağımlılık lisans listesi oyun paketine otomatik eklenir. (Sonnet)
 
@@ -604,9 +604,10 @@ Oyun yapmak isteyen kişi ajana yalnızca bu zip'i ve hikayesini verir; ajan ara
 - [ ] Temel assetler: yalnızca en temel eşya, ekipman, duvar, zemin, kapı, pencere, mobilya, insan, eller. Amaç örnek olmak ve hızlıca oynanabilir demo kurmak; hikayeye özel modeli ajan kendisi yapar. (Astra)
 - [ ] Katalog: her asset için ad, resim, ölçü, üçgen sayısı, yuva/düğüm adları, etiket; metin olarak aranabilir. Resimler `angine preview` ile üretilir. (Sonnet)
 - [ ] Yeni asset yapma rehberi: aynı tarz, ölçü ve bütçe, üretici örneği, `angine check` + `angine preview` ile denetim. (Astra)
-- [ ] Assetler motor lisansından ayrı, tamamen serbest bir lisansla dağıtılır (kullanma, değiştirme, satma). Öneri CC0 1.0; kullanıcı onayı bekliyor. LICENSE'taki "Engine" tanımı örnek içeriği dışarıda bırakmalı.
+- [x] Assetler, örnek oyunlar ve şablonlar motor lisansından ayrı: CC0 1.0 (kullanıcı kararı, 2026-12-30; `LICENSE` bölüm 1 "Sample Material", `LICENSE-CC0`). Pakete giren her dosya kendi üretimimiz olmalı; başkasının dosyası varsa ayrıca işaretlenir.
 - [ ] Kabul: motoru tanımayan temiz bağlamlı ajan, yalnızca zip ve kısa bir hikayeyle oynanabilir demo yapar; takıldığı her yer paket hatası sayılır.
-- Sonrası (kullanıcı düşünüyor): zip ve assetleri dağıtan web sitesi. Paket bittikten sonra planlanır.
+- [ ] Depoda yalnızca motor ve ajanlara motoru anlatan `.md` dosyaları kalır; assetler ve toplu zip web sitesinde durur (kullanıcı kararı, 2026-12-30). Taşınacak: `game/`, `sample/`, plan ve kayıt dosyaları (`yapılacaklar.md`, `şema.md`, `anlık.md`, `logbook.md`). Önce karar: `angine-game` ve `pack` testleri `game/assets` kullanıyor; taşımadan önce motor testleri kendi küçük üretilmiş verisiyle çalışmalı. Geliştirme deposu özel (private) olabilir.
+- [ ] Web sitesi: zip ve asset indirme, sürüm listesi. Paket bittikten sonra planlanır.
 
 ### F11 Devir teslim
 

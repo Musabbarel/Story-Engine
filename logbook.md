@@ -617,3 +617,8 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (depoyu herkese aç, adını değiştir, lisansı ekle)
 - Yapılan iş: Yayındaki iki dal tarandı (43 commit, 913 dosya sürümü; anahtar, şifre, e-posta yok). Depo Musabbarel/Story-Engine adıyla herkese açıldı. LICENSE ve LISANS-OZETI.md değiştirilmeden eklendi (53a3453).
+
+## 2026-12-30 10:25
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (lisansa CC0 cümlesi; GitHub sayfasını beğenmedi)
+- Yapılan iş: LICENSE bölüm 1'e "Sample Material" cümlesi, resmi CC0 metni (LICENSE-CC0) ve Türkçe özete bölüm eklendi. README motorun amacını (optimizasyon, ajan kullanımı) ve ajan dosyalarını anlatacak şekilde yeniden yazıldı, oyun resimleri kaldırıldı.

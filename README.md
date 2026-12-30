@@ -2,95 +2,107 @@
 
 # Story Engine
 
-A from-scratch Rust and Vulkan 1.3 engine for short, story-driven, low-poly first-person games. Its docs are plain text, so AI agents can use it too.
+A game engine built for two things: **games that run fast on weak hardware**, and **AI agents that write those games**.
 
-The public name is Story Engine. The command and the crates are still called `angine`.
+You tell an agent your story. The agent reads the docs in this repository and builds a short, low-poly, first-person game with the engine. The engine measures the result and tells the agent what is too heavy and how to fix it.
 
-![A shooting range in the test world](docs/images/shooting-range.jpg)
+Written from scratch in Rust and Vulkan 1.3. In development: the API is not stable yet. The command and the crates are still called `angine`.
 
-**Status:** In development. The playable test world works. The API is not stable.
+## How an agent works with it
 
-## What works now
-
-- Vulkan 1.3 renderer, in a window or headless (screenshots and PNG output)
-- Fixed 60 Hz step, fixed-size pools, frame and zone arenas, action map input with record and replay
-- Lights, shadows, lightmaps and probes, fog, sky, custom material shaders
-- Skinned characters, held items, UI, particles, bloom
-- Vehicles: car, boat, endless road
-- Story flags, triggers, dialogue and saves; NPCs with waypoint routes
-- Items, weapons, explosives and breaking objects at run time
-- glTF to package pipeline (`angine pack`), offline static baking, and `angine check` for models and game data
-
-## Requirements
-
-- Rust (stable, installed with rustup)
-- A GPU driver with Vulkan 1.3
-- `glslc` at build time (package `shaderc`)
-- A graphical session for the window modes. `--headless` needs no window.
-
-If `cargo` is not on your PATH:
-
-```sh
-export PATH="$HOME/.cargo/bin:$PATH"
+```mermaid
+flowchart LR
+    S[Your story] --> A[AI agent]
+    D[AGENTS.md and docs/ai] --> A
+    A --> G[Game code and data]
+    G --> C[angine check, run, bench]
+    C -->|error with its fix, picture, measured times| A
+    C --> O[Game inside its budget]
 ```
 
-## Build and run
+The engine talks to the agent at every step:
+
+- **Errors carry the fix.** Each one has a code, the measured value, the limit and what to do. `angine explain CODE` gives the cause.
+
+  ```
+  E0704 triangle_budget
+    cause: An object has more triangles than the budget of its kind.
+    fix: Decimate the mesh, or set the extras `kind` to what it really is.
+  ```
+
+- **The code explains itself.** Modules start with notes on what they do, and the docs quote examples that compile.
+- **The agent can look at its work.** `angine run --headless` draws without a window and writes a PNG and the state as JSON.
+- **Every command prints plain text or JSON.** There is no editor to click through.
+
+## Files for agents
+
+| File | What it gives the agent |
+|---|---|
+| [AGENTS.md](AGENTS.md) | Start here: commands, map of the code, rules |
+| [docs/ai/](docs/ai) | One page per topic: rendering, physics, story, items, vehicles, sound, saves and more |
+| [docs/ai/costs.md](docs/ai/costs.md) | What each feature costs, measured |
+| [docs/ai/errors.md](docs/ai/errors.md) | Every error code with cause and fix |
+| [Optimization guide](yap%C4%B1lacakskill.md) (Turkish, draft) | How to keep a game fast: workflow, symptom and cure table, object pools, low-poly models, warning signs. It will become an agent skill |
+
+## Optimization is the main goal
+
+The target machine is a laptop with integrated graphics (Intel i7-1165G7, Iris Xe). These are the limits the engine is built around:
+
+| Per frame | Limit |
+|---|---|
+| Frame time | 16.67 ms (60 FPS), also for the slowest 1% |
+| CPU / GPU | 4 ms / 5 ms |
+| Physics | 1 ms |
+| Game and story code | 1 ms |
+| Visible triangles / draw calls | 100,000 / 500 |
+| Memory allocations | 0 |
+
+How the engine keeps a game inside them:
+
+- Every game system must declare its time budget, how often it runs and its capacity. Without them the code does not compile. The report shows who goes over.
+- Bullets, debris, particles and sounds live in fixed pools that are reserved when the level loads.
+- Static light is baked before the game runs. The scene is drawn at low resolution and scaled up.
+- `angine check` reports models and data that are too heavy before they reach the game.
+- `angine bench` compares a change with a saved baseline and fails when it got slower.
+
+Measured on the target machine: a night street with 100,000 triangles, 500 draw calls and every effect on takes 1.44 ms of GPU time on average and 4.31 ms for the slowest 1%, at 1280x720. Details and conditions are in [costs.md](docs/ai/costs.md). The steady 60 FPS goal is still to be confirmed on an idle machine.
+
+## What the engine has
+
+- Renderer: baked and moving lights, shadow, fog, sky, particles, bloom, custom shaders
+- Physics: rigid bodies, joints, character movement, breaking objects, explosions
+- Vehicles: car, boat, endless road
+- Story: flags, triggers, dialogue, characters with routes
+- Items and weapons, skinned animation, menus and HUD, 3D sound, save games
+
+## Install
+
+1. [Rust](https://rustup.rs), stable
+2. `glslc`, the shader compiler: package `shaderc` on Arch, or the [Vulkan SDK](https://vulkan.lunarg.com)
+3. A graphics driver with Vulkan 1.3
 
 ```sh
 cargo build --release
-cargo test
-cargo run --release -p angine-game     # the playable test world (binary: test-dunyasi)
+target/release/angine help
 ```
 
-The test world runs with keys shown on screen. Escape pauses.
-
-Headless mode renders without a window and replays recorded input:
-
-```sh
-target/release/test-dunyasi --headless --frames N [--screenshot PNG [--at FRAME]]
-```
-
-The `angine` command is built to `target/release/angine`. Run `angine help` for the list of commands.
-
-## Pictures
-
-| Picture | What it shows |
-|---|---|
-| <img src="docs/images/npc-talk.jpg" width="240" alt=""> | Talking to an NPC, with the key help on screen |
-| <img src="docs/images/smoke-and-debris.jpg" width="240" alt=""> | Smoke and breaking brick |
-| <img src="docs/images/car-road.png" width="240" alt=""> | Driving the car on the endless road |
-| <img src="docs/images/boat-lake.png" width="240" alt=""> | The boat on the lake |
-
-## Docs
-
-- [AGENTS.md](AGENTS.md): commands, repo map, rules for agents
-- [docs/ai/render.md](docs/ai/render.md): renderer, drawing, headless screenshots
-- [docs/ai/lighting.md](docs/ai/lighting.md): lights, shadows, fog, sky
-- [docs/ai/materials.md](docs/ai/materials.md): material options and custom shaders
-- [docs/ai/systems.md](docs/ai/systems.md): systems, scheduler, events
-- [docs/ai/input.md](docs/ai/input.md): bindings, record and replay
-- [docs/ai/vehicles.md](docs/ai/vehicles.md): car, boat, endless road
-- [docs/ai/story.md](docs/ai/story.md): story data, dialogue, triggers
-- [docs/ai/npc.md](docs/ai/npc.md): NPC files and routes
-- [docs/ai/items.md](docs/ai/items.md): items, weapons, damage
-- [docs/ai/assets.md](docs/ai/assets.md): glTF packages and `angine check`
-- [docs/ai/bench.md](docs/ai/bench.md): benchmark baseline
+Development happens on Linux. A tested Windows package is planned.
 
 ## License
 
 [Story Engine License 1.0](LICENSE). In short; the license text decides:
 
-- You may make and sell games with the engine for free. Your game code and assets are yours and may stay private.
+- Make and sell games for free. Your game code and assets are yours and may stay private.
 - Show "Made with Story Engine" at the end of the game and in its credits.
 - If you release a changed engine, or a game that contains one, publish the engine changes in a public GitHub fork.
-- You may not sell the engine itself.
+- You may not sell the engine itself. Because of this rule it is not an open source license in the usual sense.
 
-The source is public, but this is not an open source license in the usual sense, because of the last rule.
-
-Third-party parts keep their own licenses. These are the Rust libraries, among them Symphonia (MPL-2.0), and the DejaVu Sans font, whose license is in [engine/src/ui/LICENSE](engine/src/ui/LICENSE).
+Sample games, templates and assets are free for any use under [CC0 1.0](LICENSE-CC0). Third-party parts keep their own licenses. These are the Rust libraries, among them Symphonia (MPL-2.0), and the DejaVu Sans font, whose license is in [engine/src/ui/LICENSE](engine/src/ui/LICENSE).
 
 ## Türkçe
 
-Story Engine, kısa ve hikaye odaklı birinci şahıs oyunlar için Rust ve Vulkan 1.3 ile yazılmış bir motordur. Proje hâlâ geliştirme aşamasındadır. Test dünyasını çalıştırmak için Vulkan 1.3 destekleyen bir ekran sürücüsü ve Rust gerekir. Proje klasöründe `cargo run --release -p angine-game` komutunu çalıştırın; ayrıntılar için AGENTS.md dosyasına bakın. Lisansın Türkçe özeti: [LISANS-OZETI.md](LISANS-OZETI.md).
+Story Engine iki amaçla yapılıyor: zayıf bilgisayarda bile hızlı çalışan oyunlar ve bu oyunları yazan yapay zeka ajanları. Sen hikayeni anlatırsın, ajan bu depodaki dosyaları okuyup oyunu yapar. Motor her adımda ajana yol gösterir: hatalar çözümüyle birlikte gelir, her özelliğin maliyeti ölçülüp yazılmıştır, bütçeyi aşan model veya kod bildirilir.
+
+Ajan önce [AGENTS.md](AGENTS.md) dosyasını, sonra [docs/ai/](docs/ai) içindeki konu sayfalarını okur. Oyunu hızlı tutmanın yolları [optimizasyon rehberinde](yap%C4%B1lacakskill.md) anlatılır. Lisansın Türkçe özeti: [LISANS-OZETI.md](LISANS-OZETI.md).
 
 Created in [T3 Code](https://t3.codes).
