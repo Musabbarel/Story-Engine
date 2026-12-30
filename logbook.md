@@ -667,3 +667,13 @@
 - Ajan: alt ajan (Opus 5.6)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: API incelemesinin küçük onarımları, temiz kopyada (target/ajan/onarim): A1 (`story_engine_pack::cached` ve belge), A2, A3, A5 (paket sürümü 4), A6 (geçici çözüm: modeldeki `trigger` E0708), A8, A12, A17, A18, A20 ve D bölümü belge hataları. Tam koşu 641 geçti, 1 hata (render_layers içinde sabit 16 poz sayısı), 37 atlandı; test sınır sabitine bağlandı, render_layers yeniden 9/9 geçti, tam koşu tekrarlanmadı. Clippy ve fmt temiz. sample/stress/night resimleri bayt özdeş, test-dunyasi 14 kayıtta süre paneli dışında özdeş.
+
+## 2026-12-30 21:01
+- Ajan: alt ajan (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Windows hazırlığı, temiz kopyada (target/ajan/windows; yama: target/ajan/windows.patch): Linux'a özel hatalar onarıldı (pipeline cache LOCALAPPDATA, audio_bench unix, /proc okuyan test ve örnek, kullanılmayan import, 1 MiB ana iş parçacığı yığını, kopyalanan test-dunyasi.exe'nin veri yolu), `.gitattributes`, `.cargo/config.toml` ve `.github/workflows/test.yml` eklendi. Linux: cargo test 636 geçti, 0 hata, 37 atlandı; clippy (Linux ve windows-gnu hedefi) ve fmt temiz. CI henüz çalıştırılmadı. Kazara canlı ağacın Cargo.toml/Cargo.lock dosyasına giren deneme üyesi `flags` geri alındı.
+
+## 2026-12-30 21:07
+- Ajan: alt ajan (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Sürüm 1 öncesi genel API sabitlendi, temiz kopyada (target/ajan/api; yama: target/ajan/api.patch): B1-B8 ve C. Tek `Errors`, tek `Names`, `restore`/`adopt` adları, dışarıda `Vec3` ve `Radians`, `set[id]`, tek `Renderer::draw`, `SystemSpec` üç alan, iç modüller gizlendi. Takma ad yok, kayıt biçimi aynı. cargo test 643 geçti, 0 hata, 37 atlandı; clippy ve fmt temiz. Eski sürümle 17 kayıt/sahne karşılaştırıldı: raporlar aynı, resimlerde yalnızca süre panelinin rakamları farklı. Bir test satırı ("2 story error(s)" başlığı) başlıkla birlikte kalktı. E ve F başlatılmadı.
