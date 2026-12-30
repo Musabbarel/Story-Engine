@@ -5,7 +5,7 @@ Its main users are AI agents, so every command prints plain text (or JSON) you c
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
 instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
 probe sampling, fog, sky, custom shaders), F2d (UI, skinned characters, held items, level streaming, bloom, color table,
-detail levels, particles). F4a offline baking is available in angine-pack. The game loop is not built yet.
+detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in angine-pack. The game loop is not built yet.
 
 ## Setup and build
 
@@ -73,11 +73,12 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics)
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics|drive)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
     engine/src/combat/explosion.rs  explosives, blasts, chains      docs/ai/explosives.md
+    engine/src/vehicle/          car, boat, water, endless road   docs/ai/vehicles.md
     engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
@@ -141,6 +142,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
 - `docs/ai/items.md`: item files, weapon states, bullets, melee, `Damage`, health; example `--example items`.
 - `docs/ai/explosives.md`: explosive files, thrown and placed charges, blasts, shielding, chains; example `--example explosives`.
+- `docs/ai/vehicles.md`: vehicle files, seat, cameras, gauges, waves, endless road, origin shift, own models; example `--example drive`.
 - `docs/ai/npc.md`: NPC files, waypoint routes, states, story link, perception; example `--example npc`.
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.

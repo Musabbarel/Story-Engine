@@ -13,6 +13,7 @@ use angine_engine::core::system::Scheduler;
 use angine_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
 use angine_engine::particles::Effect;
 use angine_engine::story::{Story, StoryErrors, play};
+use angine_engine::vehicle::{Names as VehicleNames, VehicleSet};
 use angine_pack::{Package, Report, bake};
 
 use super::{Command, arg_err, value};
@@ -145,6 +146,7 @@ enum Kind {
     Story,
     Items,
     Explosives,
+    Vehicles,
     Npcs,
     Effect,
     Input,
@@ -160,6 +162,7 @@ impl Kind {
             Kind::Story => "story",
             Kind::Items => "items",
             Kind::Explosives => "explosives",
+            Kind::Vehicles => "vehicles",
             Kind::Npcs => "npcs",
             Kind::Effect => "effects",
             Kind::Input => "input",
@@ -202,6 +205,7 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
     match folder(dir) {
         "items" => whole(Kind::Items, dir),
         "explosives" => whole(Kind::Explosives, dir),
+        "vehicles" => whole(Kind::Vehicles, dir),
         "npcs" => whole(Kind::Npcs, dir),
         "effects" => file(Kind::Effect),
         "tables" => file(Kind::Table),
@@ -573,6 +577,34 @@ fn story(run: &mut Run) {
     }
 }
 
+fn vehicles(run: &mut Run) {
+    for dir in run.of(Kind::Vehicles) {
+        run.not_checked.insert("vehicle model, sound and part names (the game supplies the lists)".into());
+        let mut names: [BTreeSet<String>; 3] = Default::default();
+        let errors = learning(
+            &mut names,
+            |names| {
+                let [models, sounds, parts] =
+                    names.each_ref().map(|n| n.iter().map(String::as_str).collect::<Vec<_>>());
+                let names = VehicleNames { models: &models, sounds: &sounds, parts: &parts };
+                VehicleSet::load_dir(&dir, &names).err().unwrap_or_default()
+            },
+            |names, e| {
+                if e.info.code != error::VEHICLE_UNKNOWN_NAME.code {
+                    return false;
+                }
+                let list = match field(e).split('.').next() {
+                    Some("sounds") => 1,
+                    Some("parts") => 2,
+                    _ => 0,
+                };
+                names[list].insert(e.measured.clone())
+            },
+        );
+        run.errors.extend(errors);
+    }
+}
+
 /// An empty scheduler knows no system, so the reader stops at the first name: syntax is all it judges.
 fn budgets(run: &mut Run) {
     for path in run.of(Kind::Budgets) {
@@ -594,6 +626,7 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     story(&mut run);
     items(&mut run, &known);
     explosives(&mut run);
+    vehicles(&mut run);
     npcs(&mut run, &known);
     tables(&mut run);
     for path in run.of(Kind::Effect) {

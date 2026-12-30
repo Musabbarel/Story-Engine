@@ -37,6 +37,8 @@ pub struct BodyDesc {
     pub piece: bool,
     pub(super) motion: Motion,
     pub(super) density: f32,
+    /// Kilograms and mass centre that replace what shape and density give.
+    pub(super) weight: Option<(f32, Vec3)>,
     pub(super) parts: [Option<(Shape, Pose)>; MAX_PARTS],
 }
 
@@ -66,6 +68,7 @@ impl BodyDesc {
             piece: false,
             motion: Motion::Static,
             density: 0.0,
+            weight: None,
             parts: [Some((shape, Pose::at(Vec3::ZERO))), None, None, None],
         }
     }
@@ -76,6 +79,13 @@ impl BodyDesc {
             None => return Err(AngineError::new(BODY_INVALID, "BodyDesc::with", "5 shapes", "4 shapes per body")),
         }
         Ok(self)
+    }
+
+    /// Sets the mass in kilograms and the mass centre in the body's frame. For things that are no solid
+    /// block, such as a car with its engine low down. The spread of the mass stays that of the shapes.
+    pub fn weighing(mut self, mass: f32, center: Vec3) -> Self {
+        self.weight = Some((mass, center));
+        self
     }
 
     /// Mass, mass centre and inertia about it, in the body's frame.
@@ -91,7 +101,10 @@ impl BodyDesc {
                 Mat3::from_diagonal(Vec3::splat(d.length_squared())) - Mat3::from_cols(d * d.x, d * d.y, d * d.z);
             inertia += turn * m.inertia * turn.transpose() + shift * m.volume;
         }
-        (volume * self.density, center, inertia * self.density)
+        match self.weight {
+            Some((mass, center)) => (mass, center, inertia * (mass / volume)),
+            None => (volume * self.density, center, inertia * self.density),
+        }
     }
 
     pub(super) fn is_usable(&self) -> bool {
@@ -100,6 +113,7 @@ impl BodyDesc {
         pose && places
             && self.velocity.is_finite()
             && self.spin.is_finite()
+            && self.weight.is_none_or(|(mass, center)| mass.is_finite() && mass >= 0.001 && center.is_finite())
             && self.spin_damping.is_finite()
             && self.spin_damping >= 0.0
     }
@@ -176,6 +190,12 @@ impl Body {
     /// Velocity of the point of the body that is at `point`, in the world.
     pub fn velocity_at(&self, point: Vec3) -> Vec3 {
         self.velocity + self.spin.cross(point - self.center())
+    }
+    /// Speed along unit vector `dir` that one newton second along `dir` at world `point` adds there: the
+    /// inverse of the mass felt at that point.
+    pub fn response(&self, point: Vec3, dir: Vec3) -> f32 {
+        let turn = self.inv_inertia * (self.pose.rotation().conjugate() * (point - self.center()).cross(dir));
+        self.inv_mass + (self.pose.rotation() * turn).cross(point - self.center()).dot(dir)
     }
     /// Upper bound for the speed of any of its points.
     pub(super) fn point_speed(&self) -> f32 {

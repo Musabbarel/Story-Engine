@@ -77,7 +77,7 @@ impl Pose {
         self.rotation
     }
     /// `local` is given in this pose's frame; the result is in the frame this pose is in.
-    pub(super) fn then(&self, local: Pose) -> Pose {
+    pub(crate) fn then(&self, local: Pose) -> Pose {
         Pose::new(self.position + self.rotation * local.position, self.rotation * local.rotation)
     }
 }

@@ -767,3 +767,21 @@ fn snapshot_continues_stacks_motor_and_platform() {
         assert_eq!(expected, run(&mut s, &mut c));
     }
 }
+
+/// Contacts are made a step ahead. A fast box that only passes a corner must not feel it.
+#[test]
+fn a_near_miss_does_not_push() {
+    // A barrier whose end slants back, as on the vehicle road. The box passes 1.5 cm beside it.
+    let corners: Vec<Vec3> =
+        [(0., 0.), (1., 4.), (1., -14.), (0., -10.)].iter().flat_map(|&(x, z)| [v(x, -2., z), v(x, 2., z)]).collect();
+    for start in 0..8 {
+        let mut s = Sim::new(StaticWorld::build(&[], &[]));
+        s.bodies.spawn(&BodyDesc::fixed(Shape::hull(&corners).unwrap(), Pose::at(Vec3::ZERO))).unwrap();
+        let mover = s.add(cube(1.), 100., Pose::at(v(-1.015, 0., 8. + start as f32 * 0.07)));
+        s.bodies.apply_impulse(mover, Vec3::NEG_Z * 32. * 800., s.at(mover));
+        s.run(25);
+        assert!(s.at(mover).z < -3.);
+        let speed = s.velocity(mover);
+        assert!(speed.z < -31.9 && speed.x.abs() < 0.01, "start {start}: {speed}");
+    }
+}

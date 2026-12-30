@@ -543,12 +543,13 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 
 ### F7 Araç ve uzun yol
 
-- [ ] Dört ışınlı süspansiyon, motor, fren, direksiyon, arcade tutuş. (Carbon)
-- [ ] `VehicleModel` arayüzü, su yüzeyi, `Boat` modeli. (Carbon)
+- [x] Dört ışınlı süspansiyon, motor, fren, direksiyon, arcade tutuş. (Carbon)
+- [x] `VehicleModel` arayüzü, su yüzeyi, `Boat` modeli. (Carbon)
 - [ ] Kokpit göstergeleri, iç ve dış kamera, binme/inme. (Sonnet)
-- [ ] Dönen yol parçaları, orijin kaydırma. (Carbon)
-- [ ] 10 dakikalık otomatik sürüş testi. (Neon)
+- [x] Dönen yol parçaları, orijin kaydırma. (Carbon)
+- [~] 10 dakikalık otomatik sürüş testi. (yazan ajanda geçti; bağımsız test Astra)
 - Kabul: 10 dakikada RAM artışı yok, bölge geçişinde takılan kare yok. Tekne dalgada 5 dakika devrilmeden yüzer. Araba ve tekne aynı koltuk, kamera ve girdi kodunu kullanır.
+- F7 motor tarafı (2026-12-30, Opus): temiz kopyada 550 test + araç 22 + fizik 63 + `play_stress` 25 + `tour` GEÇTİ. 10 dakikada 20 km, 99 orijin kaydırma, ayırma 0. Adım (yük 13): 8 araba ortalama 40, %1 53, en kötü 106 µs. Fizik çekirdeğinde hata düzeldi: hızlı cisim komşu karonun köşesinden 7,4 m/s savruluyordu. Sınır: `StaticWorld` orijinle kaymaz, yol ayrı bölge ister. Kalan: oyuna bağlama (Sonnet), bağımsız test, elle sürüş hissi.
 - F7 varlıkları (2026-12-30): araba 4.588, tekne 1.874, yol 6.792, göl 3.204 üçgen; denetim GEÇTİ. Saydam cam F2d-2 ile gelecek (2 uyarı).
 
 ### F8 Parçalama

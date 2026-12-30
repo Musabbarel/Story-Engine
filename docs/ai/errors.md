@@ -151,6 +151,12 @@ Source: `engine/src/core/error.rs`. `angine explain <code>` prints one entry.
 | E1056 | npc_save_mismatch | A saved NPC state does not match the loaded npcs folder, or holds a value out of range. | Load the save with the data it was made with; points and NPC names must be unchanged. |
 | E1057 | npc_start_blocked | An NPC starts inside a wall or another solid. | Move the start point into free space. |
 | E1060 | npc_stuck | An NPC made no progress for 1.5 s. It re-plans, then avoids the link, then gives up and retries. | Look at the printed position: move a point or a link away from the obstacle. |
+| E1100 | vehicle_file_unreadable | A vehicle, water or road file or directory cannot be read. | Check the path and permissions of the .ron file or vehicles folder. |
+| E1101 | vehicle_parse | A vehicle, water or road file is not valid RON for the expected schema. | Fix the line and column shown. Format: docs/ai/vehicles.md. |
+| E1102 | vehicle_unknown_name | A vehicle uses a model, sound or part name, or the game a road tile name, that is not registered. | Use the closest registered name shown in sınır, or register the new one. |
+| E1103 | vehicle_value_invalid | A vehicle, water, camera or road parameter is out of range, non-finite or inconsistent. | Set the named field inside the printed range. Metres, seconds, kilograms; degrees where the name ends in _deg. |
+| E1104 | vehicle_limit | A list of a vehicle, water or road file has too few or too many entries, or Bodies had no free slot. | Keep the count in the printed range. A road needs two free bodies per active tile, a vehicle one. |
+| E1105 | vehicle_save_mismatch | Saved vehicle, water or road state does not match the loaded definitions or contains non-finite values. | Load the save with the vehicle and road data it was made with. |
 | E1200 | check_unrecognised | `angine check` cannot tell what a .ron file is from its name and folder, so nothing checked it. | Put it in the folder or give it the name listed in docs/ai/assets.md under `angine check`. |
 | E1201 | check_path_unreadable | A path given to `angine check` does not exist or cannot be read. | Check the path and permissions. |
 | E1300 | game_load_failed | The game's level, character models or data lack something the game needs. | Add what the message names; see game/assets/README.md for the level contract. |

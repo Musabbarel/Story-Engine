@@ -472,6 +472,39 @@ impl Bodies {
         self.place(body);
     }
 
+    /// Velocity that carried the body through the last step if only gravity and impulses given before the
+    /// step acted on it. Gravity comes in slices during a step, so `Body::velocity` is ahead of this. A
+    /// force that is given as one impulse per step must be computed from this one to hold still.
+    pub fn mean_velocity(&self, body: Handle<Body>) -> Option<Vec3> {
+        let ahead = (SUBSTEPS - 1) as f32 / (2 * SUBSTEPS) as f32 * FixedStep::dt_seconds();
+        self.pool.get(body).map(|b| if b.asleep { Vec3::ZERO } else { b.velocity - self.gravity * ahead })
+    }
+
+    /// Moves everything by `delta`, for a world that shifts its origin. Speeds, sleep and contacts between
+    /// bodies stay. The caller moves whatever else has world coordinates; a `StaticWorld` cannot move.
+    pub fn shift(&mut self, delta: Vec3) {
+        if !delta.is_finite() {
+            return;
+        }
+        let by = |p: Pose| Pose::new(p.position() + delta, p.rotation());
+        for b in self.pool.as_mut_slice() {
+            (b.pose, b.last_pose) = (by(b.pose), by(b.last_pose));
+        }
+        for slot in 0..self.handles.len() {
+            if let Some(h) = self.handles[slot] {
+                self.place(h);
+            }
+        }
+        for j in self.joints.as_mut_slice().iter_mut().filter(|j| j.b.is_none()) {
+            j.row.anchor_b += delta;
+        }
+        let bodies = self.config.bodies;
+        self.contacts.retain(|c| (c.b as usize) < bodies);
+        self.sleeping_contacts.retain(|c| (c.b as usize) < bodies);
+        self.ranges_hold = false;
+        self.marks.fill(None);
+    }
+
     /// Hits a dynamic body: `impulse` in newton seconds at a world point. Wakes it.
     pub fn apply_impulse(&mut self, body: Handle<Body>, impulse: Vec3, point: Vec3) {
         if !impulse.is_finite() || !point.is_finite() {
@@ -492,7 +525,7 @@ impl Bodies {
         self.clouds[i].fresh = false;
         self.marks[body.slot()] = None;
     }
-    pub(super) fn set_ignored(&mut self, body: Handle<Body>, ignored: Option<ObjectId>) {
+    pub(crate) fn set_ignored(&mut self, body: Handle<Body>, ignored: Option<ObjectId>) {
         if let Some(b) = self.pool.get_mut(body) {
             b.ignores = if let Some(ObjectId::Moving(slot)) = ignored { slot } else { NONE };
         }
@@ -802,7 +835,7 @@ impl Bodies {
                     self.make_clouds(ib);
                     let (ca, cb) = (&self.colliders[ia as usize], &self.colliders[ib as usize]);
                     let (sa, sb) = (self.clouds[ia as usize].solid(ca), self.clouds[ib as usize].solid(cb));
-                    let points = touch(&sa, &sb, &mut warm, origin, &|n| reach_ahead(velocity, turning, n, dt));
+                    let points = touch(&sa, &sb, &mut warm, origin, velocity * dt, turning * dt);
                     let (object, surfaces) = (ObjectId::Moving(b), [ca.surface, cb.surface]);
                     self.keep(Contact { warm, ..Contact::new(key, a, b, object, surfaces) }, points);
                 }
@@ -861,7 +894,8 @@ impl Bodies {
                             let last = self.table.find_any(&self.last_contacts, key);
                             let mut warm = last.map_or(Warm::default(), |c| c.warm);
                             let clouds = Clouds::new(solid);
-                            let points = touch(&sa, &clouds.solid(solid), &mut warm, origin, &ahead);
+                            let points =
+                                touch(&sa, &clouds.solid(solid), &mut warm, origin, velocity * dt, turning * dt);
                             if found_count < MAX_SOLIDS {
                                 let contact = Contact::new(key, a, world_slot, object, [surface, other]);
                                 found[found_count] = Some((Contact { warm, ..contact }, points));
@@ -1081,7 +1115,10 @@ impl Bodies {
                 if new > old {
                     b.spin *= (old / new).sqrt();
                 }
-                b.still = if b.point_speed() < STILL_SPEED { b.still + dt } else { 0.0 };
+                // An impulse that holds a body against gravity (a car on its springs) leaves speed at the
+                // end of a step in which it went nowhere, so the way it moved counts as well.
+                let moved = Vec3::from(drift.moved).length() / dt + b.spin.length() * b.reach;
+                b.still = if b.point_speed().min(moved) < STILL_SPEED { b.still + dt } else { 0.0 };
             }
             self.place(handle);
         }
@@ -1217,11 +1254,20 @@ fn reach_ahead(velocity: Vec3, turning: f32, normal: Vec3, dt: f32) -> f32 {
     MARGIN + ((-velocity.dot(normal)).max(0.0) + turning) * dt
 }
 
-fn touch(a: &Solid, b: &Solid, warm: &mut Warm, origin: Vec3, ahead: &impl Fn(Vec3) -> f32) -> Points {
-    let (normal, on_b, _) = narrow::separate(a.core.view(), b.core.view(), warm);
+/// `path` is how far `a` moves relative to `b` in this step, `turn` how far their surfaces turn.
+fn touch(a: &Solid, b: &Solid, warm: &mut Warm, origin: Vec3, path: Vec3, turn: f32) -> Points {
+    let (va, vb) = (a.core.view(), b.core.view());
+    let (normal, on_b, _) = narrow::separate(va, vb, warm);
     let n = normal.as_vec3();
     let mut out = Points::new(n);
-    collide(&a.side(-n), &b.side(n), Some(on_b), origin.as_dvec3(), ahead(n), &mut out);
+    collide(&a.side(-n), &b.side(n), Some(on_b), origin.as_dvec3(), reach_ahead(path, turn, n, 1.0), &mut out);
+    // A contact is an endless plane. Close past the corner of a shape, a fast body would hit the plane
+    // where it only passes the shape, so contacts it does not reach are left out.
+    let far = !out.as_slice().is_empty() && out.as_slice().iter().all(|p| p.gap > MARGIN + turn);
+    let (dir, length) = path.as_dvec3().normalize_and_length();
+    if far && narrow::sweep(va, vb, dir, length + f64::from(MARGIN), true).is_none() {
+        return Points::new(n);
+    }
     out
 }
 

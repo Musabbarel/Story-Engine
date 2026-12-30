@@ -14,3 +14,4 @@ pub mod render;
 pub mod save;
 pub mod story;
 pub mod ui;
+pub mod vehicle;

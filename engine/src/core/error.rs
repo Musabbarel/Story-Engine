@@ -442,6 +442,24 @@ catalog! {
     SAVE_READ_FAILED = "E0960", "save_read_failed",
         "A save file or directory exists but cannot be read.",
         "Check permissions and the disk.";
+    VEHICLE_FILE = "E1100", "vehicle_file_unreadable",
+        "A vehicle, water or road file or directory cannot be read.",
+        "Check the path and permissions of the .ron file or vehicles folder.";
+    VEHICLE_PARSE = "E1101", "vehicle_parse",
+        "A vehicle, water or road file is not valid RON for the expected schema.",
+        "Fix the line and column shown. Format: docs/ai/vehicles.md.";
+    VEHICLE_UNKNOWN_NAME = "E1102", "vehicle_unknown_name",
+        "A vehicle uses a model, sound or part name, or the game a road tile name, that is not registered.",
+        "Use the closest registered name shown in sınır, or register the new one.";
+    VEHICLE_VALUE = "E1103", "vehicle_value_invalid",
+        "A vehicle, water, camera or road parameter is out of range, non-finite or inconsistent.",
+        "Set the named field inside the printed range. Metres, seconds, kilograms; degrees where the name ends in _deg.";
+    VEHICLE_LIMIT = "E1104", "vehicle_limit",
+        "A list of a vehicle, water or road file has too few or too many entries, or Bodies had no free slot.",
+        "Keep the count in the printed range. A road needs two free bodies per active tile, a vehicle one.";
+    VEHICLE_SAVE = "E1105", "vehicle_save_mismatch",
+        "Saved vehicle, water or road state does not match the loaded definitions or contains non-finite values.",
+        "Load the save with the vehicle and road data it was made with.";
     CHECK_UNRECOGNISED = "E1200", "check_unrecognised",
         "`angine check` cannot tell what a .ron file is from its name and folder, so nothing checked it.",
         "Put it in the folder or give it the name listed in docs/ai/assets.md under `angine check`.";

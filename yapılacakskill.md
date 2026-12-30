@@ -201,6 +201,7 @@ Her fazın sonunda doldurulur. Yalnızca gerçekten yaşanan ve ölçülen şeyl
 
 | Faz | Sorun | Neden | Çözüm | Önce / sonra | Skill'e yazılacak ders |
 |---|---|---|---|---|---|
+| F7 | Araba karo birleşimlerinde yana savruldu | İleriye bakan temas, yüzeyi sonsuz düzlem saydı; 1,5 cm yandan geçen köşe 7,4 m/s itti | Temastan önce süpürme ile gerçekten değip değmediğine bak | 7,4 m/s yan itme, sonra 0 | Hızlı cismi köşenin hemen yanından geçirerek de sına |
 | G3 | 6 mm duvar patlama hasarını geçirdi | Işın denetimindeki sabit 1 cm pay ince duvarı da atladı | Pay içinde hedef yüzeyinin arkasından geri ışın at, duvar tamamen önde mi bak | 5 bağımsız testten 4 hata | Sabit uzaklık payı kullanan her denetimi, paydan ince engelle sına |
 | G4 | Yeni animasyon verisi tek başına 26 testi düşürdü | Veri dosyası, kodda henüz olmayan `release` olayına bağlıydı | Birbirine muhtaç teslimleri birlikte sına ve commit et | 26 hata, sonra 530 geçti | Veri ve kod ayrı ajandaysa ortak adları görev metnine yaz |
 | F2c | Ortalama GPU süresine bakarak ayar yapmak yanılttı | GPU saat hızı yüke göre değişiyor | En kötü %1 kareyi karşılaştır | ortalama 2,0-2,3; %1 kare 4,9 ms | GPU ayarını ortalamayla değil p99 ile yap |
