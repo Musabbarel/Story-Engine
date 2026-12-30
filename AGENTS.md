@@ -41,6 +41,10 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     test-dunyasi [--record FILE]
     test-dunyasi --headless --frames N [--input FILE] [--size WxH] [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]
 
+    cargo run --release -p story-engine-pack --example lake_walk -- [--render WxH|native] [--aa] [--no-mirror] [--view X,Z,YAW,PITCH]
+
+- `lake_walk` is the winter lake sample on foot, the small example of a game on the kit (`docs/ai/fps.md`); it also
+  takes the headless flags of `test-dunyasi` (`--headless --frames N ...`, `--bench`).
 - `test-dunyasi` runs from any directory inside the repo. Keys are on screen; Escape pauses, a click or
   "Devam" goes on. It packs `game/assets` into `target/test-dunyasi/` and bakes the sky light on first start.
 - `--headless` replays recorded input, one 60 Hz step per frame, and prints a JSON report (same input, same

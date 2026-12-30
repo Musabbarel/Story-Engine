@@ -625,6 +625,7 @@ fn headless<G: FirstPerson>(
         report["gpu_pass_ms"] = serde_json::json!({
             "shadow": gpu_of(|g| g.shadow_ms), "forward": gpu_of(|g| g.forward_ms),
             "post": gpu_of(|g| g.post_ms), "ui": gpu_of(|g| g.ui_ms),
+            "mirror": gpu_of(|g| g.mirror_ms),
         });
     }
     println!("{}", serde_json::to_string_pretty(&report).expect("report serializes"));
@@ -633,7 +634,16 @@ fn headless<G: FirstPerson>(
 
 /// The whole `main`: reads the arguments, then plays in a window or headless. `load` builds the game.
 pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Vec<EngineError>>) -> ExitCode {
-    let result = options(about.binary, std::env::args().skip(1))
+    run_with(about, std::env::args().skip(1), load)
+}
+
+/// `run` for a game with arguments of its own: `args` is what is left after it took them.
+pub fn run_with<G: FirstPerson>(
+    about: About,
+    args: impl Iterator<Item = String>,
+    load: impl FnOnce() -> Result<G, Vec<EngineError>>,
+) -> ExitCode {
+    let result = options(about.binary, args)
         .map_err(|e| vec![e])
         .and_then(|o| if o.headless { headless(&about, o, load) } else { play(&about, o.record, load()?) });
     match result {

@@ -31,7 +31,7 @@ pub use draw::{Draw, LevelView};
 pub use hands::{Throw, Toss};
 pub use level::{Prop, Rig};
 pub use people::Person;
-pub use run::{About, FirstPerson, MenuChoice, run};
+pub use run::{About, FirstPerson, MenuChoice, run, run_with};
 pub use sound::{Cues, SoundBank};
 pub use walk::{LOOK, Pad, STICK, Walker};
 
