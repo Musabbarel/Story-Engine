@@ -379,3 +379,38 @@ fn baked_light_loads_with_the_level_and_switches_dim_their_zone() {
         assert_eq!(t.r.gpu_memory().used_bytes, used);
     }
 }
+
+/// Pixels of the draw list seen by a camera on the first two boxes of `lit_sample`, all in one white material.
+fn lit_picture(t: &mut Rig, light: &LevelLight) -> Vec<u8> {
+    let camera =
+        Camera::perspective(Vec3::new(-1.0, 0.7, 2.5), Vec3::new(-1.0, 0.7, 0.0), Vec3::Y, 0.9, 1.0, 0.1, 50.0);
+    let mut env = Environment { sun: None, ..Environment::default() };
+    light.apply(&mut env, Vec3::new(-1.0, 0.0, 0.0));
+    t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+    t.r.read_pixels().unwrap()
+}
+
+#[test]
+fn the_first_person_view_keeps_the_baked_light_of_every_zone() {
+    let mut t = Rig::new("view", RenderConfig { max_lightmaps: 2, ..RenderConfig::default() });
+    let mut package = lit_sample();
+    // The second box as the packer writes merged static geometry.
+    package.instances[1].flags = 3;
+    let path = t.save("lit.pak", &package);
+    t.r.load_level(&path).unwrap();
+    let mut level = t.wait().0.unwrap_or_else(|e| panic!("{e}"));
+    let white = t.r.create_material(&MaterialDesc::default()).unwrap();
+    level.items.iter_mut().for_each(|i| i.material = white);
+    level.items.iter().take(2).for_each(|&i| t.draws.push(DrawItem { casts_shadow: true, ..i }).unwrap());
+    let right = lit_picture(&mut t, level.light.as_ref().unwrap());
+
+    // The third box and the person move: their node is the game's.
+    let moving: Vec<u32> = package.instances[2..].iter().map(|i| i.node).collect();
+    let mut package_nodes = level.package.instances.iter_mut().enumerate();
+    package_nodes.by_ref().skip(2).for_each(|(_, i)| i.node = moving[0]);
+    let view = story_engine::fps::LevelView::new(level, |node| node == moving[0]);
+    t.draws.clear();
+    view.fixed(&mut t.draws).unwrap();
+    assert_eq!(t.draws.len(), 2);
+    assert!(lit_picture(&mut t, view.level.light.as_ref().unwrap()) == right, "the boxes are lit differently");
+}

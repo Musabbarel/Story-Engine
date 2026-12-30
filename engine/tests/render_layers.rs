@@ -161,8 +161,8 @@ fn skinned_characters_match_cpu_skinning_also_in_their_shadow() {
         player.render(1.0, p);
     }
     let place = Mat4::from_rotation_y(0.4) * Mat4::from_scale(Vec3::splat(1.1));
-    // The last of all 16 poses; a wrong bone offset would show another one.
-    for which in [15, 4] {
+    // The last of all poses; a wrong bone offset would show another one.
+    for which in [MAX_POSES - 1, 4] {
         t.draws.clear();
         t.draws.push(DrawItem::new(floor, material, Mat4::IDENTITY)).unwrap();
         let ids: Vec<PoseId> = palettes.iter().map(|p| t.draws.push_pose(p).unwrap()).collect();
@@ -171,7 +171,7 @@ fn skinned_characters_match_cpu_skinning_also_in_their_shadow() {
         t.draws.push(DrawItem { pose: Some(ids[which]), ..item }).unwrap();
         let gpu = t.shoot(&camera, &env, &Layers::default());
         let stats = t.r.stats();
-        assert_eq!((stats.rejected, stats.shadow_casters, stats.poses), (0, 1, 16));
+        assert_eq!((stats.rejected, stats.shadow_casters, stats.poses), (0, 1, MAX_POSES as u32));
 
         let posed = skinned(&model, palettes[which].rows());
         let rigid = t.r.create_mesh(&posed, &model.indices).unwrap();

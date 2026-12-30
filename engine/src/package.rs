@@ -18,7 +18,7 @@ use crate::core::error::{self, EngineError};
 use crate::render::Vertex;
 
 pub const MAGIC: [u8; 8] = *b"ANGPAK01";
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 pub const ALIGN: usize = 64;
 /// Largest package that is written or read.
 pub const MAX_FILE: usize = 512 << 20;
@@ -144,6 +144,7 @@ records! {
     /// `kind`: 0 trigger (world box), 1 spawn (min = max = position).
     VolumeRec { name: u32, node: u32, kind: u32, min: [f32; 3], max: [f32; 3] }
     /// `material`: 0 unset, 1 glass, 2 wood, 3 concrete, 4 brick, 5 ceramic. `event` is a name or NONE.
+    /// `threshold`: -1 unset.
     BreakRec { node: u32, material: u32, threshold: f32, pieces: u32, anchor: u32, event: u32,
         first_piece: u32, inside: u32 }
     /// Coordinates in metres in the orthonormal node frame. Inertia is column major about center.
@@ -563,7 +564,7 @@ impl Package {
                 node(b.node)
                     && b.material <= 5
                     && opt(b.event, self.names.len())
-                    && b.threshold >= 0.
+                    && (b.threshold >= 0. || b.threshold == -1.)
                     && (b.inside as usize) < self.materials.len()
                     && (2..=32).contains(&b.pieces)
                     && b.first_piece as usize == piece

@@ -173,7 +173,7 @@ impl Game {
         if let Some(away) = &mut self.away {
             let view = away.camera_view(1.0);
             listen(audio, view.position, view.rotation);
-            for (sound, at) in away.sounds.drain(..) {
+            for (sound, at) in away.sounds.drain() {
                 bank.0.play_at(audio, sound, at, 0.6);
             }
             audio.update();
@@ -181,7 +181,7 @@ impl Game {
         }
         listen(audio, self.world.eye(), self.world.view());
         let player = &self.world.walker.player;
-        for (sound, at) in self.world.sounds.drain(..) {
+        for (sound, at) in self.world.sounds.drain() {
             // The player's own steps are soft while crouched.
             let soft = sound == systems::STEP && at == player.position && player.is_crouching();
             bank.0.play_at(audio, sound, at, if soft { 0.2 } else { 0.6 });

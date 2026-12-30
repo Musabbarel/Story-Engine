@@ -195,8 +195,8 @@ pub enum InMirrors {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PoseId(u8);
 
-/// Animated characters per frame.
-pub const MAX_POSES: usize = 16;
+/// Animated characters per frame: every NPC (`npc::MAX_NPCS`), the hands, and some of the game's own.
+pub const MAX_POSES: usize = 24;
 
 impl DrawItem {
     /// Ambient light only, no shadow.

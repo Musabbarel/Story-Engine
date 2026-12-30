@@ -37,9 +37,9 @@ Stats.fracture_time measures only the fracture stage.
 - E0801 rejects more than 16384 triangles across one object's pieces.
   The source object still has its usual kind budget.
 
-## Package version 2
+## Package records
 
-Repack version 1 assets. Each BreakRec references consecutive Package.pieces records
+Each BreakRec references consecutive Package.pieces records
 starting at first_piece. Its inside field indexes materials. Each PieceRec references
 consecutive meshes (first_mesh, mesh_count) and hull support points in Package.hulls
 (first_hull, hull_count). Slice both ranges by count. All offsets are element indices.
@@ -145,7 +145,7 @@ An optional argument after `--` sets the spawn limit for comparison.
 
 Default thresholds in N s are 0.5 for glass, 3.5 for wood, 8 for concrete or brick,
 and 0 for ceramic. Use `None` for defaults and `Some(0.0)` for any positive impulse.
-Package v2 stores zero even when omitted, so the adapter must choose a convention.
+A package stores -1 when `break_threshold` is omitted; `fps::level::breakables` turns that into `None`.
 Cut patterns and counts come from the offline table above.
 
 Release measurement on 8 logical CPUs (8 objects x 24 hulls, 180 ticks, two runs per

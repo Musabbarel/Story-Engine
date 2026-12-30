@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use common::{Glb, Rng, pattern};
 use serde_json::{Value, json};
 use story_engine_pack::package::{MAGIC, NONE, SECTIONS, crc32};
-use story_engine_pack::{Package, Report, build, check, pack, tex};
+use story_engine_pack::{Package, Report, bake, build, cached, check, pack, tex};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("story-engine-pack-{}-{name}", std::process::id()));
@@ -57,7 +57,6 @@ fn town() -> Glb {
         json!({"name": "crate", "mesh": crate_mesh, "scale": [2, 2, 2], "extras": {"collider": "box", "breakable": true,
         "break_material": "wood", "break_pieces": 12, "break_event": "crate_broken", "break_threshold": 3.5}}),
     );
-    g.node(json!({"name": "gate_zone", "translation": [5, 0, 0], "extras": {"trigger": "at_gate"}}));
     g.node(json!({"name": "start", "translation": [1, 2, 3], "extras": {"spawn": "player"}}));
     g.node(json!({"name": "floor", "mesh": floor, "extras": {"collider": "mesh"}}));
     g
@@ -138,8 +137,7 @@ fn round_trip_keeps_every_record() {
     assert_eq!((loaded.colliders[1].kind, loaded.colliders[1].point_count, loaded.colliders[1].index_count), (4, 4, 6));
     let b = &loaded.breakables[0];
     assert_eq!((b.material, b.pieces, b.threshold, loaded.name(b.event)), (2, 12, 3.5, "crate_broken"));
-    assert_eq!((loaded.volumes[0].kind, loaded.volumes[0].min), (0, [4.0, -1.0, -1.0]));
-    assert_eq!((loaded.volumes[1].kind, loaded.volumes[1].min), (1, [1.0, 2.0, 3.0]));
+    assert_eq!((loaded.volumes[0].kind, loaded.volumes[0].min), (1, [1.0, 2.0, 3.0]));
 
     let mesh = &loaded.meshes[merged[0].mesh as usize];
     let (v, i) = (loaded.mesh_vertices(mesh), loaded.mesh_indices(mesh));
@@ -482,4 +480,75 @@ fn detailed_triangle_limits() {
     ] {
         assert_eq!(Profile::Detailed.triangles(kind), limit);
     }
+}
+
+/// The breakable crate of `town`, hit as a level of a first-person game.
+#[test]
+fn an_omitted_break_threshold_is_the_default_of_the_material() {
+    use story_engine::combat::{Damage, NOBODY};
+    use story_engine::fps::level::breakables;
+    use story_engine::physics::{Bodies, BodiesConfig};
+    let breaks = |threshold: Option<f32>, strength: f32| {
+        let mut g = town();
+        let node = g.nodes.iter_mut().find(|n| n["name"] == "crate").unwrap();
+        match threshold {
+            Some(t) => node["extras"]["break_threshold"] = json!(t),
+            None => drop(node["extras"].as_object_mut().unwrap().remove("break_threshold")),
+        }
+        let (built, _) = built("threshold", &g);
+        let level = Package::from_bytes(&built.to_bytes()).unwrap();
+        let mut bodies = Bodies::new(BodiesConfig::default());
+        let (mut fractures, _) = breakables(&level, &mut bodies, 1).unwrap();
+        let target = Bodies::object(bodies.iter().next().unwrap().0);
+        let (point, direction) = (glam::Vec3::X, glam::Vec3::NEG_X);
+        let hit = Damage { source: NOBODY, target, amount: 0.0, point, direction, impulse: strength, kind: 0 };
+        fractures.damage(&mut bodies, &hit, 0.5)
+    };
+    // Wood holds 3.5 N s.
+    assert!(!breaks(None, 1.0) && breaks(None, 4.0));
+    assert!(breaks(Some(0.0), 0.1) && !breaks(Some(9.0), 4.0));
+}
+
+#[test]
+fn a_trigger_in_the_model_is_refused_because_nothing_reads_it() {
+    let mut g = Glb::default();
+    g.node(json!({"name": "gate_zone", "extras": {"trigger": "at_gate"}}));
+    g.node(json!({"name": "quiet", "extras": {"trigger": false}}));
+    let r = check(&write("trigger", &g.bytes()));
+    assert_eq!(r.errors.len(), 1, "{r}");
+    assert!(r.errors[0].info.code == "E0708" && r.errors[0].subject.ends_with("gate_zone"), "{r}");
+    assert!(r.errors[0].limit.contains("Enter(Box("), "{r}");
+}
+
+#[test]
+fn cached_packs_only_what_changed() {
+    let glb = write("cached", &town().bytes());
+    let pak = glb.with_file_name("out").join("town.pak");
+    let age = |path: &std::path::Path, seconds: u64| {
+        let to = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(to).unwrap();
+        to
+    };
+    let written = || pak.metadata().unwrap().modified().unwrap();
+    let first = cached(&glb, &pak, None).unwrap();
+    assert_eq!(first, Package::load(&pak).unwrap());
+
+    age(&glb, 100);
+    let old = age(&pak, 50);
+    assert_eq!((cached(&glb, &pak, None).unwrap(), written()), (first.clone(), old), "nothing changed");
+    let image = glb.with_file_name("height.png");
+    std::fs::write(&image, "").unwrap();
+    cached(&glb, &pak, None).unwrap();
+    assert!(written() > old, "a newer image beside the model");
+    age(&image, 100);
+    let old = age(&pak, 50);
+    let light = bake::Settings { samples: 1, bounces: 0, texels_per_metre: 1.0, ..bake::Settings::preview() };
+    assert!(!cached(&glb, &pak, Some(light)).unwrap().lighting.is_empty() && written() > old, "light was asked for");
+
+    let old = age(&pak, 50);
+    std::fs::write(&glb, "no model").unwrap();
+    assert!(!cached(&glb, &pak, None).unwrap_err().is_empty());
+    assert_eq!(written(), old, "a broken model leaves the package");
+    std::fs::remove_file(&glb).unwrap();
+    assert_eq!(cached(&glb, &pak, None).unwrap_err()[0].info.code, "E0700");
 }

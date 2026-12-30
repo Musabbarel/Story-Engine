@@ -7,7 +7,7 @@ use super::sound::Cues;
 use crate::anim::{AnimEvent, LookAt, Palette, Player, Update};
 use crate::core::error::EngineError;
 use crate::core::event::EventQueue;
-use crate::npc::{NpcEvent, Npcs};
+use crate::npc::Npcs;
 
 /// One NPC's animation; index as in `Npcs`.
 pub struct Person {
@@ -42,27 +42,25 @@ pub fn remember(people: &mut [Person], npcs: &Npcs) {
 }
 
 /// After the step's damage: clips, head turn and death. Footsteps go into `cues` as `step_sound`.
+/// `Npcs::events` stay for the game.
 pub fn animate(
     people: &mut [Person],
-    npcs: &mut Npcs,
+    npcs: &Npcs,
     rig: &Rig,
     events: &mut EventQueue<AnimEvent>,
     footstep_event: Option<usize>,
     step_sound: usize,
     cues: &mut Cues,
 ) {
-    while let Some(e) = npcs.events.drain().next() {
-        if let NpcEvent::Died { npc } = e {
-            let actor = &mut people[usize::from(npc)];
+    let bones = (rig.skeleton.bone("neck"), rig.skeleton.bone("head"));
+    for (i, actor) in people.iter_mut().enumerate() {
+        if !actor.dead && npcs.health(i).is_some_and(|h| h.is_dead()) {
             actor.dead = true;
             if let Some(a) = rig.character.action("death") {
                 actor.player.play(a);
                 actor.player.set_speed(1.0);
             }
         }
-    }
-    let bones = (rig.skeleton.bone("neck"), rig.skeleton.bone("head"));
-    for (i, actor) in people.iter_mut().enumerate() {
         if !actor.dead {
             let anim = npcs.anim(i);
             if anim.action != actor.action {

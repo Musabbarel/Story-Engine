@@ -10,11 +10,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::event::{DeviceEvent, ElementState, WindowEvent};
 use winit::window::{CursorGrabMode, Fullscreen, Window};
 
+use super::level::fail;
 use crate::app::{Program, run_program};
 use crate::audio::{Audio, Bus};
 use crate::core::error::{self, EngineError};
@@ -86,6 +87,9 @@ pub struct About {
     pub version: &'static str,
     pub render: RenderConfig,
 }
+
+/// How long a headless run waits for `FirstPerson::ready`.
+const LOAD_LIMIT: Duration = Duration::from_secs(30);
 
 /// Half an hour of recorded steps.
 const RECORD_STEPS: usize = 60 * 60 * 30;
@@ -546,7 +550,12 @@ fn headless<G: FirstPerson>(
     let size = o.size.unwrap_or((1280, 720));
     let mut renderer = Renderer::headless(size, &about.render).map_err(one)?;
     session.game.load(&mut renderer).map_err(one)?;
+    let wait = Instant::now();
     while !session.game.ready() {
+        if wait.elapsed() > LOAD_LIMIT {
+            let limit = "true once loaded; levels only arrive while `present` draws, so never skip it";
+            return Err(vec![fail("FirstPerson::ready", format!("false for {LOAD_LIMIT:?}"), limit)]);
+        }
         session.draw(&mut renderer, size, 1.0, 0, [0.0; 2]).map_err(one)?;
     }
     let load_ms = start.elapsed().as_secs_f64() * 1e3;

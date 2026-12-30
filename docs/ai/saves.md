@@ -61,8 +61,10 @@ snapshot every time (median 5 us, max 57 us, 27 allocations for the passport sto
 Fields of `Settings`: `volumes` (master, music, voice, effects, ambience: 0..=4), `mouse_sensitivity`
 (0.05..=10), `invert_x`, `invert_y`, `language`, `subtitle_size` (Small, Medium, Large),
 `subtitle_background`, `hold_to_press`, `dither`, `window_size`, `fullscreen`, `frame_cap` (0 = uncapped,
-or 30..=1000), `crouch_toggle` (false), `camera_dip` (true), `bindings` (`InputConfig`, the format in `input.md`). The game applies them; the store only
-keeps them. A window program hands `frame_cap` to
+or 30..=1000), `crouch_toggle` (false), `camera_dip` (true), `bindings` (`InputConfig`, the format in `input.md`). The store only
+keeps them. `fps::run` applies `volumes.master`, `mouse_sensitivity`, `invert_x`, `invert_y`, `dither`, `fullscreen`,
+`frame_cap` (30 or else 60) and `crouch_toggle`, and passes `camera_dip` to the game. The others have no effect there
+yet, and the game cannot read them. A window program of your own applies them itself and hands `frame_cap` to
 `app::Program::frame_limit`; on a 60 Hz monitor only 60 and 30 look even.
 
 `settings.ron` is a map, one key per value: `{ "volume_music": 0.5, "invert_y": true, }`.

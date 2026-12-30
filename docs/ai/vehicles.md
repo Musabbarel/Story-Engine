@@ -37,7 +37,7 @@ let view = car.camera_view(&bodies, &world, alpha);                          // 
 - The gauges of a game's own model are limited to the ranges in the docs of `Gauges`, NaN becomes 0.
 - `Gauges` holds speed, rpm, gear, throttle, slip, `engine_pitch` and `engine_volume`. Play the `engine` loop with the
   last two, and the `skid` loop as loud as `slip`. `sounds()` and `parts()` give indices into the lists in `Names`.
-- For drawing: `body_pose(alpha)`, `gauges_between(alpha)`, `steering_wheel_rotation(alpha)`,
+- For drawing: `body_pose(&bodies, alpha)`, `gauges_between(alpha)`, `steering_wheel_rotation(alpha)`,
   `speed_needle_rotation(alpha, full_scale)`, `rpm_needle_rotation(alpha)`, `Wheeled::wheel_pose(body_pose, i, alpha)`,
   `Boat::outboard_rotation(alpha)`, `Boat::propeller_rotation(alpha)`. The model is the public field `model`.
 

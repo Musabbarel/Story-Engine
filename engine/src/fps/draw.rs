@@ -1,6 +1,6 @@
 //! A level and the models of a first-person game into a `DrawList`. Allocates only in [`LevelView::new`].
 
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec3};
 
 use super::level::{INTACT, node_pose};
 use crate::anim::Palette;
@@ -70,13 +70,12 @@ impl LevelView {
             if is_dynamic(instance.node) {
                 continue;
             }
-            // Flag 2: merged static geometry, the meshes the baker gave their own UV2.
-            let baked = if level.light.is_some() && instance.flags & 2 != 0 {
-                Baked::Lightmap { page: 0, scale: Vec2::ONE, offset: Vec2::ZERO }
-            } else {
-                lit(&level, level.items[i].transform.w_axis.truncate())
+            let item = level.items[i];
+            let baked = match item.baked {
+                Baked::None => lit(&level, item.transform.w_axis.truncate()),
+                lightmap => lightmap,
             };
-            fixed.push(DrawItem { baked, casts_shadow: true, ..level.items[i] });
+            fixed.push(DrawItem { baked, casts_shadow: true, ..item });
         }
         LevelView { level, of_node, fixed }
     }

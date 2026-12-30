@@ -450,7 +450,7 @@ pub fn build(model: &Model, out: &mut Package, report: &mut Report) {
             out.breakables.push(BreakRec {
                 node: i as u32,
                 material: material.map_or(0, |m| m as u32 + 1),
-                threshold: e.get("break_threshold").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+                threshold: e.get("break_threshold").and_then(Value::as_f64).map_or(-1.0, |t| t as f32),
                 pieces: e.get("break_pieces").and_then(Value::as_u64).unwrap_or(0).min(32) as u32,
                 anchor: u32::from(
                     e.get("break_anchor").is_some_and(|v| v.is_string() || checks::boolean(v) == Some(true)),

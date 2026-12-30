@@ -14,7 +14,7 @@ pub mod source;
 pub mod tex;
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use story_engine::core::error::{EngineError, ErrorInfo};
 
@@ -187,6 +187,42 @@ fn build_with(input: &Path, encode_textures: bool, separate: bool) -> (Option<Pa
         report.stats.fracture_time = start.elapsed();
     }
     (report.ok().then_some(package), report)
+}
+
+/// The package of `glb` with its textures, kept in the file `pak`: packs and writes only when the model, an image or
+/// `.bin` beside it or its `asset-profile.ron` is newer than `pak`, or `pak` is of another package version. Then load it
+/// with `Renderer::load_level(pak)`. `bake` adds static light; unchanged zones come from the old `pak`. Delete `pak`
+/// after changing the bake settings. On errors the old `pak` stays.
+pub fn cached(glb: &Path, pak: &Path, bake: Option<bake::Settings>) -> Result<Package, Vec<EngineError>> {
+    let changed = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let old = Package::load(pak).ok();
+    let newest = sources(glb).iter().filter_map(|p| changed(p)).max();
+    let fresh = glb.exists() && newest < changed(pak);
+    if let Some(p) = old.as_ref().filter(|p| fresh && p.lighting.is_empty() == bake.is_none()) {
+        return Ok(p.clone());
+    }
+    let (package, report) = match bake {
+        Some(settings) => bake::build(glb, settings, old.as_ref()),
+        None => build(glb, true),
+    };
+    let package = package.filter(|_| report.ok()).ok_or(report.errors)?;
+    if let Some(dir) = pak.parent() {
+        // A failure shows as the error of `save`.
+        let _ = std::fs::create_dir_all(dir);
+    }
+    package.save(pak).map_err(|e| vec![e])?;
+    Ok(package)
+}
+
+/// The model and the files beside it that it may be made of.
+fn sources(glb: &Path) -> Vec<PathBuf> {
+    let Ok(glb) = glb.canonicalize() else { return Vec::new() };
+    let part = |p: &PathBuf| p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "bin"].iter().any(|x| e == *x));
+    let beside = glb.parent().and_then(|d| d.read_dir().ok()).into_iter().flatten().flatten().map(|e| e.path());
+    let mut all: Vec<PathBuf> = beside.filter(part).collect();
+    all.extend(glb.ancestors().skip(1).map(|d| d.join(profile::FILE)).find(|p| p.exists()));
+    all.push(glb);
+    all
 }
 
 /// `story-engine check`: all errors and warnings, nothing written, textures not encoded.

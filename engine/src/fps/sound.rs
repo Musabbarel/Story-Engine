@@ -53,6 +53,11 @@ impl SoundBank {
 }
 
 /// (sound, position) of this and earlier steps not yet played. Holds 64; more are dropped.
+///
+/// It cannot grow past them:
+/// ```compile_fail,E0599
+/// story_engine::fps::Cues::default().extend([(0, glam::Vec3::ZERO)]);
+/// ```
 pub struct Cues(Vec<(usize, Vec3)>);
 
 impl Default for Cues {
@@ -68,7 +73,7 @@ impl std::fmt::Debug for Cues {
 }
 
 impl std::ops::Deref for Cues {
-    type Target = Vec<(usize, Vec3)>;
+    type Target = [(usize, Vec3)];
     fn deref(&self) -> &Self::Target {
         &self.0
     }
@@ -80,7 +85,15 @@ impl std::ops::DerefMut for Cues {
 }
 
 impl Cues {
-    /// Shadows `Vec::push`, which would grow.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Takes all of them out.
+    pub fn drain(&mut self) -> std::vec::Drain<'_, (usize, Vec3)> {
+        self.0.drain(..)
+    }
+
     pub fn push(&mut self, sound: usize, at: Vec3) {
         if self.0.len() < 64 {
             self.0.push((sound, at));

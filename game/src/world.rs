@@ -9,7 +9,7 @@ use story_engine::core::error::EngineError;
 use story_engine::core::event::EventQueue;
 use story_engine::core::input::StepInput;
 use story_engine::core::pool::{Handle, WhenFull};
-use story_engine::fps::level::{self, fail, node_bounds, node_hull, node_pose, prop, spawn};
+use story_engine::fps::level::{self, fail, node_bounds, node_hull, node_pose, prop, spawn, spawn_pose};
 use story_engine::fps::{Booms, Cues, Walker, hands, hud, people};
 use story_engine::fracture::Fractures;
 use story_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
@@ -133,11 +133,11 @@ impl World {
         let one = |e: EngineError| vec![e];
         let level = &content.level;
         let mut bodies = Bodies::new(BodiesConfig { bodies: 256, contacts: 2048, ..BodiesConfig::default() });
-        let statics = level::statics(level, BARRIER).map_err(one)?;
+        let statics = level::statics(level, BARRIER)?;
 
-        let at = |name: &str| spawn(level, name).map(|v| Vec3::from(v.min));
-        let feet = at("player").map_err(one)?;
-        let walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies).map_err(one)?;
+        let (feet, yaw) = spawn_pose(level, "player").map_err(one)?;
+        let mut walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies).map_err(one)?;
+        walker.yaw = yaw;
 
         bodies.set_material(GRENADE_SURFACE, story_engine::physics::Material { friction: 0.7, bounce: 0.45 });
         let mut crates = Vec::new();

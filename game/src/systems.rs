@@ -463,7 +463,9 @@ impl System<World> for AnimSystem {
         w.hands.step(Update::Full, &mut w.anim_events);
         w.hands.render(1.0, &mut w.palette);
         let foot = EVENTS.iter().position(|&e| e == "foot");
-        people::animate(&mut w.actors, &mut w.npcs, &w.content.person, &mut w.people_events, foot, STEP, &mut w.sounds);
+        people::animate(&mut w.actors, &w.npcs, &w.content.person, &mut w.people_events, foot, STEP, &mut w.sounds);
+        // This game needs none of them.
+        w.npcs.events.drain().for_each(drop);
     }
 }
 

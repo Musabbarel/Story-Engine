@@ -49,20 +49,12 @@ const SNOW: &str = "(emission: Burst(900), shape: Weather((7.,4.,7.)), direction
     speed: (0.4,0.9), curl: 0.35, wind: (0.06,0.,0.), layer: 1, priority: 0, fade: (4.,9.), \
     size: [(0.,0.018),(1.,0.028)], colour: [(0.,(0.84,0.92,1.,0.8))])";
 
-/// The package of a sample model, packed again only when the GLB is newer.
+/// The package of a sample model, packed only when it changed.
 fn packed(name: &str) -> Result<PathBuf, EngineError> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("pack is in the workspace");
-    let glb = root.join(format!("sample/winter_lake/{name}.glb"));
-    let dir = root.join("target/lake_walk");
-    let pak = dir.join(format!("{name}.pak"));
-    let time = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    if time(&pak).is_none_or(|t| Some(t) < time(&glb)) {
-        std::fs::create_dir_all(&dir).map_err(|e| fail(name, e.to_string(), "a writable target folder"))?;
-        let report = story_engine_pack::pack(&glb, &pak);
-        if !report.ok() {
-            return Err(fail(name, report.to_string(), "a model that packs"));
-        }
-    }
+    let pak = root.join(format!("target/lake_walk/{name}.pak"));
+    story_engine_pack::cached(&root.join(format!("sample/winter_lake/{name}.glb")), &pak, None)
+        .map_err(|mut errors| errors.remove(0))?;
     Ok(pak)
 }
 

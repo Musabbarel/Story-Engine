@@ -146,7 +146,12 @@ fn check_extras(object: &str, e: &Map<String, Value>, report: &mut Report) {
             "break_pieces" => (v.as_u64().is_some_and(|x| (2..=32).contains(&x)), "2..=32".into()),
             "break_event" | "zone" => (v.is_string(), "a name".into()),
             "collider" => (one_of(&COLLIDERS), format!("one of {COLLIDERS:?}")),
-            "trigger" | "spawn" => (v.is_string() || boolean(v).is_some(), "a name or true".into()),
+            "spawn" => (v.is_string() || boolean(v).is_some(), "a name or true".into()),
+            // Nothing in the engine reads a trigger of the model.
+            "trigger" => (
+                boolean(v) == Some(false),
+                "no trigger in a model: write its box in story.ron, `on: Enter(Box(min: (..), max: (..)))`".into(),
+            ),
             "kind" => (one_of(&kinds), format!("one of {kinds:?}")),
             "skeleton" => (one_of(&["humanoid"]), "\"humanoid\"".into()),
             key if dressing_key(key) => continue,

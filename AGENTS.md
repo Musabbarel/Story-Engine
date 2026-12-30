@@ -5,7 +5,7 @@ Its main users are AI agents, so every command prints plain text (or JSON) you c
 Status: F0, F1 core (pool, arenas, fixed step, input, events, systems), F2a render foundation (meshes, textures,
 instancing, culling, low-res upscale, headless screenshots), F2c lighting and materials (lights, shadow, lightmap and
 probe sampling, fog, sky, custom shaders), F2d (UI, skinned characters, held items, level streaming, bloom, color table,
-detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in story-engine-pack. The game loop is not built yet.
+detail levels, particles), vehicles (car, boat, endless road). F4a offline baking is available in story-engine-pack. The game loop of a first-person game is `fps::run`; `test-dunyasi` is a whole game on it.
 
 ## Setup and build
 
@@ -158,7 +158,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/saves.md`: save slots, crash safety, player settings; example `--example saves`.
 - `docs/ai/ui.md`: CPU text atlas, draw list, HUD, menus, PNG snapshots. Run `--example ui`.
 - `docs/ai/particles.md`: CPU particles, effect files, GPU instance format. Run `--example particles`.
-- `docs/ai/assets.md`: glTF extras, budgets, package format; `story-engine pack`, `story-engine check` and its folder layout.
+- `docs/ai/assets.md`: from a model to a running level (`cached`), glTF extras, budgets, package format; `story-engine pack`, `story-engine check` and its folder layout.
 - `docs/ai/fracture.md`: offline cutting (`--example fracture` in story-engine-pack), runtime breaking, debris, saves (`--example break`).
 - `docs/ai/baking.md`: offline static lighting, UV2, probes and switches. Run `--example baking` in story-engine-pack.
 

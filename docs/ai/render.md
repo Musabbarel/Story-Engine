@@ -162,7 +162,7 @@ Glass, water, plastic: a material with `opacity`, or glTF alpha mode BLEND in a 
 
 ```rust
 player.render(alpha, &mut palette);                  // docs/ai/animation.md
-let pose = Some(draws.push_pose(&palette)?);         // at most 16 per frame
+let pose = Some(draws.push_pose(&palette)?);         // at most 24 per frame
 draws.push(DrawItem { pose, casts_shadow: true, ..DrawItem::new(body, clothes, world) })?;
 draws.push(DrawItem { pose, casts_shadow: true, ..DrawItem::new(hat, felt, world) })?;
 ```
@@ -349,7 +349,7 @@ the 5 ms budget at p99: use a smaller `internal_size` or fewer features there.
 - All textures sit in one descriptor array, so materials cause no state changes. Instances and materials are
   storage buffers. Their layouts are written twice, in `common.glsl` and in Rust; the sizes are asserted.
 - **New shader**: add the file to `SHADERS` in `engine/build.rs`.
-- **New pipeline**: add an entry to the list in `Pipelines::load` and to `PipelineId`. Nothing may
+- **New pipeline**: add a field to `Pipelines` and create it in `Pipelines::load`, both in `pipeline.rs`. Nothing may
   create one later: `Pipelines::create` refuses with E0405.
 - Skin vertices and bones are read from storage buffers in `vertex.glsl`, so skinned meshes need no pipelines of their
   own.

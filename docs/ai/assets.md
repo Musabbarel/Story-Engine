@@ -10,6 +10,20 @@ if !report.ok() { eprintln!("{report}"); }                           // or repor
 let package = story_engine_pack::Package::load(Path::new("street.pak"))?;
 ```
 
+From a model to a running level in one program: `cached` packs only when the model, a `.png`, `.jpg`, `.jpeg` or `.bin`
+beside it or its `asset-profile.ron` is newer than the package file. Files in subfolders are not looked at.
+
+```rust
+use story_engine_pack::{bake, cached};
+let pak = Path::new("target/street.pak");
+let light = Some(bake::Settings::preview());                         // None = no baked light: persons, hands, props
+let package = cached(Path::new("assets/street.glb"), pak, light)?;   // Err has every problem; the old pak stays
+let statics = level::statics(&package, Layers::DEFAULT)?;            // story_engine::fps::level: colliders, spawns, ...
+renderer.load_level(pak)?;                                           // drawn: take_level() some frames later, render.md
+```
+
+Delete the package file after changing the bake settings.
+
 `report.errors` holds every problem of the run; nothing is written when it is not empty.
 `report.warnings` never block. `report.stats` has counts, quantisation error, PSNR and size.
 
@@ -83,14 +97,14 @@ In Blender: object or material custom properties, exported with "Custom Properti
 | `light_static` | node, inherited | bool | never moves: may be merged |
 | `detail_texture` | node (inherited) or material | bool | large-surface texture limit in the active profile |
 | `collider` | node | `box` `sphere` `capsule` `hull` `mesh` `none` | collision record |
-| `trigger` | node | name or true (node name) | world box; the mesh is not drawn |
 | `spawn` | node | name or true | position record |
 | `breakable` | node | bool | stays a separate object |
 | `break_material` | node | `glass` `wood` `concrete` `brick` `ceramic` | stored |
-| `break_threshold`, `break_pieces` | node | number >= 0, 2..=32 | stored |
+| `break_threshold`, `break_pieces` | node | number >= 0 (N s), 2..=32 | stored; without them the material decides |
 | `break_anchor`, `break_event` | node | bool or name, name | stored |
 | `skeleton` | skinned node | `humanoid` | bone names are checked |
 
+`trigger` is refused (E0708): triggers are written in `story.ron`, see [story](story.md).
 Other names give warning E0709 with the closest known name. See [offline fracture](fracture.md) for defaults, break_grain and package records.
 
 Colliders take their size from the mesh bounds; a node without a mesh counts as a 2 m cube
@@ -194,7 +208,7 @@ kept). `tex::decode_bc(data, format, w, h)` gives RGBA8 back, for checking.
 
 ## Package file
 
-Little endian. 32-byte header (`ANGPAK01`, version 3, section count, file length, table CRC),
+Little endian. 32-byte header (`ANGPAK01`, version 4, section count, file length, table CRC),
 22 entries of (CRC32, count, offset, length), then the sections on 64-byte boundaries:
 names, vertices, skin vertices, indices, meshes, textures, texture data, materials, nodes,
 instances, colliders, points, collider indices, volumes, breakables, skins, clips, anim floats, pieces, hull points, lighting, light data. See [static lighting](baking.md).
