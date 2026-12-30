@@ -339,9 +339,31 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> SaveStore<G> {
         story: &Story,
         game: G,
     ) -> Result<(), EngineError> {
-        let mut state = self.writer.take_spare();
+        self.checkpoint_with(slot, checkpoint, play_seconds, story, |_| game)
+    }
+
+    /// `checkpoint` that also hands back a written game value, for its memory: `make` turns it into the new one.
+    pub fn checkpoint_with(
+        &self,
+        slot: &str,
+        checkpoint: impl Into<Cow<'static, str>>,
+        play_seconds: u64,
+        story: &Story,
+        make: impl FnOnce(Option<G>) -> G,
+    ) -> Result<(), EngineError> {
+        let (mut state, old) = self.writer.take_spare().map_or_else(Default::default, |(s, g)| (s, Some(g)));
         story.save_into(&mut state);
-        self.save(slot, checkpoint, play_seconds, state, game)
+        self.save(slot, checkpoint, play_seconds, state, make(old))
+    }
+
+    /// Makes the buffers `checkpoint_with` needs for one slot, at load: one being written, one waiting, one being
+    /// filled.
+    pub fn prime(&self, story: &Story, make: impl Fn() -> G) {
+        for _ in 0..3 {
+            let mut state = SaveState::default();
+            story.save_into(&mut state);
+            self.writer.give_spare(state, make());
+        }
     }
 
     /// The next finished write, oldest first. Only the latest 16 are kept.

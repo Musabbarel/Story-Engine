@@ -71,10 +71,15 @@ pub struct BallisticsSave {
 }
 impl Ballistics {
     pub fn save(&self) -> BallisticsSave {
+        self.save_over(None)
+    }
+    /// `save` in the memory of an older one.
+    pub(crate) fn save_over(&self, old: Option<BallisticsSave>) -> BallisticsSave {
+        let (bullets, casings, marks) = old.map(|o| (o.bullets, o.casings, o.marks)).unwrap_or_default();
         BallisticsSave {
-            bullets: self.bullets.snapshot(),
-            casings: self.casings.snapshot(),
-            marks: self.marks.snapshot(),
+            bullets: self.bullets.snapshot(bullets),
+            casings: self.casings.snapshot(casings),
+            marks: self.marks.snapshot(marks),
             layers: self.layers,
             rng: self.rng.state(),
         }

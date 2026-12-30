@@ -219,6 +219,30 @@ pub fn cached(glb: &Path, pak: &Path, bake: Option<bake::Settings>) -> Result<Pa
     Ok(package)
 }
 
+/// [`cached`] for every `.glb` in `models`: `name.glb` goes to `paks/name.pak`, as `story_engine::fps::Stage::load`
+/// wants them. `level` is the name of the model with static light and how to bake it. The error has the problems of
+/// all models.
+pub fn cached_dir(models: &Path, paks: &Path, level: Option<(&str, bake::Settings)>) -> Result<(), Errors> {
+    // Two threads of one program, such as its tests, would write the same file.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let unreadable = |e: std::io::Error| {
+        story_engine::fps::level::fail(models.display().to_string(), e.to_string(), "a folder of .glb files")
+    };
+    let mut files: Vec<PathBuf> = models.read_dir().map_err(unreadable)?.flatten().map(|e| e.path()).collect();
+    files.retain(|p| p.extension().is_some_and(|e| e == "glb"));
+    files.sort_unstable();
+    let mut errors = Vec::new();
+    for glb in files {
+        let name = glb.file_stem().unwrap_or_default().to_string_lossy();
+        let bake = level.as_ref().filter(|l| l.0 == name).map(|l| l.1);
+        if let Err(e) = cached(&glb, &paks.join(format!("{name}.pak")), bake) {
+            errors.extend(e);
+        }
+    }
+    if errors.is_empty() { Ok(()) } else { Err(Errors(errors)) }
+}
+
 /// The model and the files beside it that it may be made of.
 fn sources(glb: &Path) -> Vec<PathBuf> {
     let Ok(glb) = glb.canonicalize() else { return Vec::new() };

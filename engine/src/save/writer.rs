@@ -46,8 +46,8 @@ impl<G> Job<G> {
 
 struct State<G> {
     queue: Vec<Job<G>>,
-    /// Written story snapshots, reused by the next `checkpoint`.
-    spare: Vec<SaveState>,
+    /// What was written, reused by the next `checkpoint`.
+    spare: Vec<(SaveState, G)>,
     reports: VecDeque<SaveReport>,
     busy: bool,
     quit: bool,
@@ -90,16 +90,20 @@ impl<G: Serialize + DeserializeOwned + Send + 'static> Writer<G> {
 }
 
 impl<G> Writer<G> {
-    pub fn take_spare(&self) -> SaveState {
-        self.shared.lock().spare.pop().unwrap_or_default()
+    pub fn take_spare(&self) -> Option<(SaveState, G)> {
+        self.shared.lock().spare.pop()
+    }
+
+    pub fn give_spare(&self, story: SaveState, game: G) {
+        recycle(&mut self.shared.lock().spare, story, game);
     }
 
     pub fn queue(&self, job: Job<G>) -> Result<(), EngineError> {
         let target = job.target();
         let mut s = self.shared.lock();
         if let Some(i) = s.queue.iter().position(|j| j.target() == target) {
-            if let Job::Slot { story, .. } = std::mem::replace(&mut s.queue[i], job) {
-                recycle(&mut s.spare, story);
+            if let Job::Slot { story, game, .. } = std::mem::replace(&mut s.queue[i], job) {
+                recycle(&mut s.spare, story, game);
             }
         } else if s.queue.len() < QUEUE {
             s.queue.push(job);
@@ -133,9 +137,9 @@ impl<G> Drop for Writer<G> {
     }
 }
 
-fn recycle(spare: &mut Vec<SaveState>, story: SaveState) {
+fn recycle<G>(spare: &mut Vec<(SaveState, G)>, story: SaveState, game: G) {
     if spare.len() < SPARE {
-        spare.push(story);
+        spare.push((story, game));
     }
 }
 
@@ -165,15 +169,15 @@ fn run<G: Serialize + DeserializeOwned>(shared: &Shared<G>, root: &Path, game_ve
             Job::Slot { slot, checkpoint, play_seconds, saved_unix, story, game } => {
                 (info.checkpoint, info.play_seconds, info.saved_unix) = (checkpoint, play_seconds, saved_unix);
                 let written = write_slot(&slot_path(root, slot), &info, &story, &game, &mut buf);
-                (written, Some(story))
+                (written, Some((story, game)))
             }
             Job::Settings(text) => (write_settings(&root.join(settings::FILE), &text), None),
         }))
         .unwrap_or_else(|_| (Err(fail(error::SAVE_WRITE_FAILED, "save", "the writer panicked", "no panic")), None));
-        let (result, story) = result;
+        let (result, done) = result;
         let mut s = shared.lock();
-        if let Some(story) = story {
-            recycle(&mut s.spare, story);
+        if let Some((story, game)) = done {
+            recycle(&mut s.spare, story, game);
         }
         if s.reports.len() == REPORTS {
             s.reports.pop_front();

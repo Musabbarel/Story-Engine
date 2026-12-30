@@ -1,6 +1,7 @@
 use super::*;
 use crate::core::error::{EngineError, SAVED_STATE_INVALID};
 use crate::core::event::EventQueue;
+use crate::core::pool::refill;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
@@ -69,16 +70,16 @@ impl Playback {
 }
 
 /// One playing action in a save. Times are clock ticks, `speed` is `f64::to_bits`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct PlaybackSave {
-    action: String,
+    action: Arc<str>,
     time: i64,
     speed: u64,
 }
 
 /// Everything `Player` needs to go on bit for bit. `f64` values are stored as bits, because text
 /// formats may round them.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PlayerSave {
     current: PlaybackSave,
     outgoing: Option<PlaybackSave>,
@@ -93,14 +94,12 @@ pub struct PlayerSave {
     angles: [f32; 2],
 }
 
-fn pack_pose(pose: &Pose, bones: usize) -> Vec<[f32; 10]> {
-    pose[..bones]
-        .iter()
-        .map(|t| {
-            let ([a, b, c], [d, e, f, g], [h, i, j]) = (t.translation.into(), t.rotation.into(), t.scale.into());
-            [a, b, c, d, e, f, g, h, i, j]
-        })
-        .collect()
+fn pack_pose(old: Vec<[f32; 10]>, pose: &Pose, bones: usize) -> Vec<[f32; 10]> {
+    let pack = |t: &Transform| {
+        let ([a, b, c], [d, e, f, g], [h, i, j]) = (t.translation.into(), t.rotation.into(), t.scale.into());
+        [a, b, c, d, e, f, g, h, i, j]
+    };
+    refill(old, bones, pose[..bones].iter().map(pack))
 }
 
 fn unpack_pose(saved: &[[f32; 10]]) -> Pose {
@@ -219,15 +218,22 @@ impl Player {
     }
     /// Allocates; not for use inside a frame.
     pub fn save(&self) -> PlayerSave {
+        self.save_over(PlayerSave::default())
+    }
+
+    /// `save` in the memory of an older one.
+    pub(crate) fn save_over(&self, old: PlayerSave) -> PlayerSave {
+        let [a, b, c, d] = old.poses;
         let play =
-            |p: &Playback| PlaybackSave { action: p.action.name().to_owned(), time: p.time, speed: p.speed.to_bits() };
+            |p: &Playback| PlaybackSave { action: p.action.shared_name(), time: p.time, speed: p.speed.to_bits() };
         let bones = self.current.action.clip.rig.bones.len();
         PlayerSave {
             current: play(&self.current),
             outgoing: self.outgoing.as_ref().map(play),
             layer: self.layer.as_ref().map(|(p, mask, weight)| (play(p), *mask, *weight)),
             fade_elapsed: self.fade_elapsed.to_bits(),
-            poses: [&self.frozen, &self.base, &self.previous, &self.pose].map(|p| pack_pose(p, bones)),
+            poses: [(a, &self.frozen), (b, &self.base), (c, &self.previous), (d, &self.pose)]
+                .map(|(old, p)| pack_pose(old, p, bones)),
             rate: match self.rate {
                 Update::Full => 0,
                 Update::Hold10 => 1,

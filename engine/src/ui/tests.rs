@@ -129,6 +129,25 @@ fn subtitle_contrast_on_white() {
 }
 
 #[test]
+fn subtitles_follow_the_settings() {
+    let mut ui = ui();
+    let width = |ui: &mut Ui, size| {
+        ui.clear();
+        ui.subtitle_size = size;
+        ui.subtitle(None, ["Işığı söndür, Çağrı. Öğleden sonra görüş"]);
+        let x = ui.vertices.iter().map(|v| v.pos[0]);
+        x.clone().fold(0.0, f32::max) - x.fold(f32::MAX, f32::min)
+    };
+    let [small, medium, large] = [Size::Body, Size::Subtitle, Size::SubtitleLarge].map(|s| width(&mut ui, s));
+    assert!(small < medium && medium < large && large < ui.safe().2, "{small} {medium} {large}");
+    let boxed = ui.vertices.len();
+    ui.subtitle_background = false;
+    width(&mut ui, Size::Subtitle);
+    // Every letter twice, no box.
+    assert_eq!(ui.vertices.len(), 2 * (boxed - 4));
+}
+
+#[test]
 fn menu_input() {
     let mut ui = ui();
     let map = ActionMap::from_ron_str(include_str!("menu.ron"), "menu").unwrap();

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::Driver;
+use common::*;
 use glam::{Vec3, vec3};
 use story_engine::core::input::{Key, Recorder};
 
@@ -117,10 +117,10 @@ fn write_recordings() {
     scene("walker", |d| {
         d.go(5.0, 3.0);
         d.wait(200);
-        let walker = d.game.world().npcs.id("npc_walker").unwrap();
-        let at = d.game.world().npcs.position(walker);
+        let walker = d.game.stage.npcs.id("npc_walker").unwrap();
+        let at = d.game.stage.npcs.position(walker);
         d.go(at.x - 1.0, at.z - 2.8);
-        let at = d.game.world().npcs.position(walker);
+        let at = d.game.stage.npcs.position(walker);
         d.look_at(at + Vec3::Y);
     });
     scene("pause", |d| {
@@ -185,11 +185,11 @@ fn write_recordings() {
         d.look_at(vec3(10.0, 1.4, 11.0));
         d.tap(Key::KeyE);
         for _ in 0..1500 {
-            if d.game.world().choices > 0 {
+            if d.game.stage.choices > 0 {
                 d.tap(Key::Digit1);
             }
             d.step();
-            if d.game.world().story.idle() {
+            if d.game.stage.story.idle() {
                 break;
             }
         }

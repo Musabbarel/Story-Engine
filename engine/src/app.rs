@@ -65,6 +65,19 @@ pub enum RenderSize {
     Native,
 }
 
+impl Picture {
+    /// Leaves what was not asked for.
+    pub fn apply(self, config: &mut RenderConfig) {
+        config.anti_alias |= self.anti_alias;
+        config.smooth_textures |= self.smooth_textures;
+        match self.size {
+            RenderSize::Default => {}
+            RenderSize::Fixed(w, h) => (config.native, config.internal_size) = (false, (w, h)),
+            RenderSize::Native => config.native = true,
+        }
+    }
+}
+
 /// A renderer with a built-in scene. Frames run on a 60 Hz scene clock.
 struct Stage {
     renderer: Renderer,
@@ -96,13 +109,7 @@ impl Stage {
             config.max_vertices = config.max_vertices.max(triangles.saturating_mul(2));
             config.max_indices = config.max_indices.max(triangles.saturating_mul(6));
         }
-        config.anti_alias = picture.anti_alias;
-        config.smooth_textures = picture.smooth_textures;
-        match picture.size {
-            RenderSize::Default => {}
-            RenderSize::Fixed(w, h) => config.internal_size = (w, h),
-            RenderSize::Native => config.native = true,
-        }
+        picture.apply(&mut config);
         let mut renderer = match window {
             Some(w) => Renderer::new(w, &config)?,
             None => Renderer::headless(size, &config)?,

@@ -255,3 +255,19 @@ fn unknown_asset_profile_fails_every_reader() {
         assert!(!out.exists());
     }
 }
+
+#[test]
+fn a_game_folder_is_clean_and_its_stage_and_sounds_are_read() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pack/examples/crates/data");
+    let (code, out, err) = story_engine(&["check", "--json", example.to_str().unwrap()]);
+    assert_eq!((code, json(&out)["warnings"].as_array().unwrap().len()), (0, 0), "{out}{err}");
+
+    let t = Tmp::new("stage");
+    t.write("stage.ron", "(walk_speed: -1.0, props: [(name: \"gate\", as: Door(400.0))])");
+    t.write("sounds.ron", "{ \"bell\": (0.0, 5.0, 880.0, 0.0) }");
+    let (code, _, err) = story_engine(&["check", t.0.to_str().unwrap()]);
+    assert_eq!(code, 1);
+    for what in ["walk_speed", "`gate` Door", "sounds.ron `bell`"] {
+        assert!(err.contains(what), "{what} missing: {err}");
+    }
+}

@@ -4,7 +4,7 @@
 //! Actions read here: `pause`, `crouch` (hold or toggle), `reset`, `load`. Menu lines: `menu.title`,
 //! `menu.continue`, `menu.reset`, `menu.volume`, `menu.sensitivity`, `menu.invert`, `menu.dither`,
 //! `menu.fullscreen`, `menu.quit`, `menu.frame_limit`, `menu.crouch_toggle`, `menu.camera_dip`,
-//! `menu.loading`.
+//! `menu.loading`. A missing one is an error at the start.
 //!
 //! The binary installs `core::measure::CountingAlloc` for the report's `allocs`.
 
@@ -16,13 +16,12 @@ use winit::event::{DeviceEvent, ElementState, WindowEvent};
 use winit::window::{CursorGrabMode, Fullscreen, Window};
 
 use super::level::fail;
-use crate::app::{Program, run_program};
+use crate::app::{Picture, Program, RenderSize, run_program};
 use crate::audio::{Audio, Bus};
 use crate::core::error::{self, EngineError, Errors};
-use crate::core::input::{
-    ActionMap, GamepadPoller, InputConfig, InputSampler, RawEvent, Recorder, Replayer, StepInput, winit_edge,
-};
+use crate::core::input::{ActionMap, GamepadPoller, InputSampler, RawEvent, Recorder, Replayer, StepInput, winit_edge};
 use crate::core::measure::{self, Scope, Scopes};
+use crate::core::names::closest;
 use crate::core::pacing::{Pacer, TARGET_FPS};
 use crate::core::step::FixedStep;
 use crate::render::{GpuTimes, Outcome, RenderConfig, Renderer, validation_messages};
@@ -48,16 +47,18 @@ pub trait FirstPerson {
     fn text(&self, key: &str) -> &str;
     /// Where the player's feet are, for the report.
     fn position(&self) -> glam::Vec3;
-    /// Saves go here from now on.
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), Errors>;
-    /// The player's "camera dip" setting.
-    fn set_camera_effects(&mut self, on: bool);
+    /// Saves go here from now on; `version` is that of the game.
+    fn set_save_dir(&mut self, dir: &Path, version: &str) -> Result<(), Errors>;
+    /// The player's settings, at the start and whenever the menu closes. The runner does volumes, mouse, keys,
+    /// crouch, dither, window and frame limit itself; what is left is `camera_dip`, `language`, `hold_to_press`,
+    /// `subtitle_size` and `subtitle_background`.
+    fn settings(&mut self, _: &Settings) {}
     fn menu_choice(&self) -> Option<MenuChoice> {
         None
     }
 
     fn open_audio(&mut self, audio: &Audio);
-    /// Plays what happened since the last call.
+    /// Plays what happened since the last call. The runner calls `Audio::update` after it.
     fn sounds(&mut self, audio: &mut Audio);
 
     /// Makes what drawing needs; may load in the background until `ready`.
@@ -104,27 +105,40 @@ struct Options {
     input: Option<PathBuf>,
     record: Option<PathBuf>,
     screenshot: Option<PathBuf>,
+    picture: Picture,
 }
 
 fn options(binary: &str, mut args: impl Iterator<Item = String>) -> Result<Options, EngineError> {
     let usage = format!(
-        "{binary} [--record FILE] | --headless --frames N [--input FILE] [--size WxH] \
-         [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]"
+        "{binary} [--record FILE] [PICTURE] | --headless --frames N [--input FILE] [--size WxH] \
+         [--screenshot PNG [--at FRAME]] [--record FILE] [--bench] [PICTURE]; \
+         PICTURE: [--render WxH|native] [--aa] [--smooth]"
     );
     let bad = |what: &str, got: String| EngineError::new(error::BAD_VALUE, what, got, &usage);
     let mut o = Options::default();
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or_else(|| EngineError::new(error::MISSING_VALUE, &a, "no value", &usage));
+        let size = |v: String| {
+            let parts = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+            parts.filter(|&(w, h): &(u32, u32)| w > 0 && h > 0).ok_or_else(|| bad(&a, v))
+        };
         let number = |v: String| v.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(|| bad(&a, v));
         match a.as_str() {
             "--headless" => o.headless = true,
             "--bench" => o.bench = true,
             "--frames" => o.frames = number(value()?)?,
             "--at" => o.at = Some(number(value()?)?),
-            "--size" => {
+            "--size" => o.size = Some(size(value()?)?),
+            "--aa" => o.picture.anti_alias = true,
+            "--smooth" => o.picture.smooth_textures = true,
+            "--render" => {
                 let v = value()?;
-                let parts = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                o.size = Some(parts.filter(|&(w, h)| w > 0 && h > 0).ok_or_else(|| bad(&a, v))?);
+                o.picture.size = if v == "native" {
+                    RenderSize::Native
+                } else {
+                    let (w, h) = size(v)?;
+                    RenderSize::Fixed(w, h)
+                };
             }
             "--input" => o.input = Some(value()?.into()),
             "--record" => o.record = Some(value()?.into()),
@@ -147,6 +161,8 @@ struct Session<G> {
     game: G,
     paused: bool,
     quit: bool,
+    /// The game's actions under the player's keys.
+    map: ActionMap,
     sampler: InputSampler,
     menu_sampler: InputSampler,
     menu_map: ActionMap,
@@ -160,9 +176,42 @@ struct Session<G> {
     scopes: Scopes,
 }
 
+/// The lines `menu.<name>`.
+const MENU: [&str; 13] = [
+    "title",
+    "continue",
+    "reset",
+    "volume",
+    "sensitivity",
+    "invert",
+    "dither",
+    "fullscreen",
+    "quit",
+    "frame_limit",
+    "crouch_toggle",
+    "camera_dip",
+    "loading",
+];
+
+/// Lines and actions of the menu that the game does not have.
+fn check(game: &impl FirstPerson) -> Result<(), Errors> {
+    let (map, choice) = (game.action_map(), game.menu_choice());
+    let menu = MENU.iter().map(|k| format!("menu.{k}"));
+    let own = choice.iter().flat_map(|c| [c.label].into_iter().chain(c.options.iter().map(|o| o.0)));
+    let missing = menu.chain(own.map(str::to_owned)).filter(|k| game.text(k) == "?");
+    let mut errors: Vec<EngineError> =
+        missing.map(|k| fail("menu", format!("no line `{k}`"), "in every language of story/lang")).collect();
+    let chosen = choice.iter().flat_map(|c| c.options.iter().map(|o| o.1));
+    for name in ["pause", "reset"].into_iter().chain(chosen).filter(|n| map.action(n).is_none()) {
+        let near = closest(name, map.action_names().iter().map(String::as_str));
+        errors.push(fail("input.ron", format!("no action `{name}`"), near));
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
+}
+
 impl<G: FirstPerson> Session<G> {
-    fn new(game: G, record: Option<PathBuf>, store: Option<SaveStore<()>>) -> Result<Self, EngineError> {
-        let map = game.action_map().clone();
+    fn new(game: G, record: Option<PathBuf>, store: Option<SaveStore<()>>) -> Result<Self, Errors> {
+        check(&game)?;
         // The menu's keys, plus what closes it again.
         let menu_text = include_str!("../ui/menu.ron").replacen(
             "actions: {",
@@ -173,16 +222,20 @@ impl<G: FirstPerson> Session<G> {
         let actions = MenuActions::bind(&menu_map).ok_or_else(|| {
             EngineError::new(error::BAD_VALUE, "menu.ron", "an action is missing", "every menu action")
         })?;
+        let keys = game.action_map().config();
         let settings = store.as_ref().map_or_else(
-            || Settings::new(InputConfig::default()),
+            || Settings::new(keys.clone()),
             |s| {
-                let (settings, problems) = s.load_settings(&InputConfig::default());
+                let (settings, problems) = s.load_settings(keys);
                 problems.iter().for_each(|p| eprintln!("{p}"));
                 settings
             },
         );
+        // The names are those of the game's own map, so the ids are too.
+        let map = ActionMap::from_config(&settings.bindings, "settings.ron")?;
         let mut session = Session {
-            sampler: InputSampler::new(map),
+            sampler: InputSampler::new(map.clone()),
+            map,
             menu_sampler: InputSampler::new(menu_map.clone()),
             menu_map,
             menu: MenuState::default(),
@@ -212,14 +265,11 @@ impl<G: FirstPerson> Session<G> {
                 self.chosen = self.current_choice();
             }
             // Forget what was held: it was meant for the other screen.
-            self.sampler.set_map(self.game.action_map().clone());
+            self.sampler.set_map(self.map.clone());
             self.apply_settings();
             self.menu_sampler.set_map(self.menu_map.clone());
-            if !paused
-                && let Some(store) = &self.store
-                && let Err(e) = store.save_settings(&self.settings)
-            {
-                eprintln!("{e}");
+            if !paused {
+                self.save_settings();
             }
             if !paused
                 && let Some(c) = self.game.menu_choice()
@@ -228,6 +278,14 @@ impl<G: FirstPerson> Session<G> {
             {
                 self.act(action);
             }
+        }
+    }
+
+    fn save_settings(&self) {
+        if let Some(store) = &self.store
+            && let Err(e) = store.save_settings(&self.settings)
+        {
+            eprintln!("{e}");
         }
     }
 
@@ -244,7 +302,7 @@ impl<G: FirstPerson> Session<G> {
         if let Some(crouch) = self.sampler.map().action("crouch") {
             self.sampler.set_toggle(crouch, self.settings.crouch_toggle);
         }
-        self.game.set_camera_effects(self.settings.camera_dip);
+        self.game.settings(&self.settings);
     }
 
     /// One 60 Hz step of the game, which is not paused.
@@ -425,7 +483,12 @@ impl<G: FirstPerson> Program for Play<G> {
         let Some(r) = &mut self.running else { return };
         let session = &mut self.session;
         match event {
-            WindowEvent::Resized(_) => r.renderer.mark_resized(),
+            WindowEvent::Resized(size) => {
+                r.renderer.mark_resized();
+                if !session.settings.fullscreen && size.width >= 320 && size.height >= 240 {
+                    session.settings.window_size = (size.width, size.height);
+                }
+            }
             WindowEvent::Focused(false) => {
                 session.pause(true);
                 r.captured = capture(window, false);
@@ -480,7 +543,16 @@ impl<G: FirstPerson> Program for Play<G> {
         let s = &session.settings;
         r.renderer.post.dither = f32::from(u8::from(s.dither));
         // A full queue drops the change until the next frame.
-        let _ = r.audio.set_bus_volume(Bus::Master, s.volumes.master);
+        let v = s.volumes;
+        for (bus, volume) in [
+            (Bus::Master, v.master),
+            (Bus::Music, v.music),
+            (Bus::Voice, v.voice),
+            (Bus::Effects, v.effects),
+            (Bus::Ambience, v.ambience),
+        ] {
+            let _ = r.audio.set_bus_volume(bus, volume);
+        }
         if s.fullscreen != r.fullscreen {
             r.fullscreen = s.fullscreen;
             window.set_fullscreen(r.fullscreen.then_some(Fullscreen::Borderless(None)));
@@ -494,6 +566,7 @@ impl<G: FirstPerson> Program for Play<G> {
             r.captured = capture(window, true);
         }
         session.game.sounds(&mut r.audio);
+        r.audio.update();
         Ok(!session.quit)
     }
 
@@ -507,13 +580,20 @@ impl<G: FirstPerson> Program for Play<G> {
     }
 }
 
-fn play<G: FirstPerson>(about: &About, record: Option<PathBuf>, mut game: G) -> Result<(), Errors> {
+fn play<G: FirstPerson>(
+    about: &About,
+    render: RenderConfig,
+    record: Option<PathBuf>,
+    mut game: G,
+) -> Result<(), Errors> {
     let dir = data_dir(about.game_id)?;
-    game.set_save_dir(&dir)?;
+    game.set_save_dir(&dir, about.version)?;
     let store = SaveStore::open_in(&dir, about.version)?;
     let session = Session::new(game, record, Some(store))?;
-    let mut program = Play { session, render: about.render.clone(), running: None };
-    run_program(about.title, (1280, 720), &mut program)?;
+    let size = session.settings.window_size;
+    let mut program = Play { session, render, running: None };
+    run_program(about.title, size, &mut program)?;
+    program.session.save_settings();
     Ok(program.session.save_record()?)
 }
 
@@ -530,19 +610,24 @@ impl MeanP99Max {
     }
 }
 
-fn headless<G: FirstPerson>(about: &About, o: Options, load: impl FnOnce() -> Result<G, Errors>) -> Result<(), Errors> {
+fn headless<G: FirstPerson>(
+    about: &About,
+    render: &RenderConfig,
+    o: Options,
+    load: impl FnOnce() -> Result<G, Errors>,
+) -> Result<(), Errors> {
     let start = Instant::now();
     let mut game = load()?;
     // Never the player's own saves.
     let saves = std::env::temp_dir().join(format!("{}-{}", about.binary, std::process::id()));
-    game.set_save_dir(&saves)?;
+    game.set_save_dir(&saves, about.version)?;
     let mut session = Session::new(game, o.record, None)?;
     let mut replay = match &o.input {
         Some(path) => Some(Replayer::load(path, session.game.action_map())?),
         None => None,
     };
     let size = o.size.unwrap_or((1280, 720));
-    let mut renderer = Renderer::headless(size, &about.render)?;
+    let mut renderer = Renderer::headless(size, render)?;
     session.game.load(&mut renderer)?;
     let wait = Instant::now();
     while !session.game.ready() {
@@ -583,6 +668,7 @@ fn headless<G: FirstPerson>(about: &About, o: Options, load: impl FnOnce() -> Re
         let stepped = started.elapsed();
         session.draw(&mut renderer, size, 1.0, TARGET_FPS, [0.0; 2])?;
         session.game.sounds(&mut audio);
+        audio.update();
         let allocs = measure::section_end();
         // Opening, drawing and closing the menu allocate; the measure is of the game.
         // So does building the place gone to.
@@ -646,14 +732,101 @@ pub fn run_with<G: FirstPerson>(
     args: impl Iterator<Item = String>,
     load: impl FnOnce() -> Result<G, Errors>,
 ) -> ExitCode {
-    let result = options(about.binary, args)
-        .map_err(Errors::from)
-        .and_then(|o| if o.headless { headless(&about, o, load) } else { play(&about, o.record, load()?) });
+    let result = options(about.binary, args).map_err(Errors::from).and_then(|o| {
+        let mut render = about.render.clone();
+        o.picture.apply(&mut render);
+        if o.headless { headless(&about, &render, o, load) } else { play(&about, render, o.record, load()?) }
+    });
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(errors) => {
             eprintln!("{errors}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::input::Key;
+
+    /// Counts what reaches it.
+    struct Fake {
+        map: ActionMap,
+        used: u32,
+        settings: Option<Settings>,
+    }
+
+    impl FirstPerson for Fake {
+        fn action_map(&self) -> &ActionMap {
+            &self.map
+        }
+        fn step(&mut self, input: &StepInput) {
+            self.used += u32::from(self.map.action("use").is_some_and(|a| input.pressed(a)));
+        }
+        fn text(&self, _: &str) -> &str {
+            "line"
+        }
+        fn position(&self) -> glam::Vec3 {
+            glam::Vec3::ZERO
+        }
+        fn set_save_dir(&mut self, _: &Path, _: &str) -> Result<(), Errors> {
+            Ok(())
+        }
+        fn settings(&mut self, settings: &Settings) {
+            self.settings = Some(settings.clone());
+        }
+        fn open_audio(&mut self, _: &Audio) {}
+        fn sounds(&mut self, _: &mut Audio) {}
+        fn load(&mut self, _: &mut Renderer) -> Result<(), Errors> {
+            Ok(())
+        }
+        fn ready(&self) -> bool {
+            true
+        }
+        fn ui(&mut self) -> &mut Ui<'static> {
+            unreachable!("nothing is drawn")
+        }
+        fn prepare(&mut self, _: &mut Renderer, _: (u32, u32), _: f32) -> Result<(), Errors> {
+            Ok(())
+        }
+        fn present(
+            &mut self,
+            _: &mut Renderer,
+            _: (u32, u32),
+            _: Option<u32>,
+            _: &mut Scopes,
+        ) -> Result<Outcome, Errors> {
+            Ok(Outcome::Skipped)
+        }
+    }
+
+    #[test]
+    fn the_players_keys_reach_the_game_as_its_own_actions() {
+        let dir = std::env::temp_dir().join(format!("story-engine-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = r#"{ "bindings": (actions: { "use": [Key(KeyT)] }, axes: {}), "hold_to_press": false }"#;
+        std::fs::write(dir.join("settings.ron"), settings).unwrap();
+        let bindings = r#"(actions: { "pause": [Key(Escape)], "reset": [Key(F5)], "use": [Key(KeyE)] }, axes: {})"#;
+        let game = Fake { map: ActionMap::from_ron_str(bindings, "input.ron").unwrap(), used: 0, settings: None };
+        let store = SaveStore::open_in(&dir, "0.1.0").unwrap();
+        let mut s = Session::new(game, None, Some(store)).unwrap();
+        let tap = |s: &mut Session<Fake>, key| {
+            for down in [true, false] {
+                s.sampler.apply(RawEvent::Key { key, down });
+                let input = s.sampler.sample();
+                s.step(input);
+            }
+            s.game.used
+        };
+        assert_eq!(tap(&mut s, Key::KeyE), 0, "the default key still works");
+        assert_eq!(tap(&mut s, Key::KeyT), 1);
+        assert!(!s.game.settings.as_ref().unwrap().hold_to_press);
+        // The menu and back.
+        s.pause(true);
+        s.pause(false);
+        assert_eq!(tap(&mut s, Key::KeyT), 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

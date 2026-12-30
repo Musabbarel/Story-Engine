@@ -48,7 +48,7 @@ impl Ui<'_> {
         let mut lines = lines.into_iter();
         let Some(first) = lines.next() else { return };
         let second = lines.next();
-        let size = Size::Subtitle;
+        let size = self.subtitle_size;
         let lh = size.line_height();
         let name_h = if speaker.is_some() { 38. } else { 0. };
         let h = 32. + name_h + if second.is_some() { 2. * lh } else { lh };
@@ -58,17 +58,25 @@ impl Ui<'_> {
             .max(self.font.width(second.unwrap_or(""), size))
             .max(self.font.width(speaker.unwrap_or(""), Size::Body));
         let r = self.centered(1026. - h, w + 72., h);
-        self.rect(r, 16., PANEL);
+        if self.subtitle_background {
+            self.rect(r, 16., PANEL);
+        }
         let mut row = Rect(r.0 + 24., r.1 + 16., r.2 - 48., name_h);
         if let Some(name) = speaker {
-            self.text(row, name, Size::Body, Align::Center, ACCENT);
+            self.spoken(row, name, Size::Body, ACCENT);
             row.1 += name_h;
         }
         row.3 = lh;
         for line in [Some(first), second].into_iter().flatten() {
-            self.text(row, line, size, Align::Center, WHITE);
+            self.spoken(row, line, size, WHITE);
             row.1 += lh;
         }
+    }
+    fn spoken(&mut self, r: Rect, text: &str, size: Size, color: Color) {
+        if !self.subtitle_background {
+            self.text(Rect(r.0 + 3., r.1 + 3., r.2, r.3), text, size, Align::Center, [0, 0, 0, 255]);
+        }
+        self.text(r, text, size, Align::Center, color);
     }
     pub fn prompt(&mut self, label: &str, progress: f32) {
         let r = self.centered(704., self.font.width(label, Size::Body) + 72., 78.);

@@ -2073,6 +2073,7 @@ dependencies = [
  "gltf",
  "png",
  "ron",
+ "serde",
  "serde_json",
  "story-engine",
  "zune-jpeg",

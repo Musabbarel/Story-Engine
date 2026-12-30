@@ -1,6 +1,8 @@
 //! Versioned save state. Everything is stored by name, so changed story data is detected.
 //! Writing it to disk is not done here.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use super::load::Space;
@@ -28,7 +30,7 @@ fn same_content(src: &str, saved: u64, renamed: &[(String, String)]) -> bool {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTrigger {
-    id: String,
+    id: Arc<str>,
     enabled: bool,
     used: bool,
     inside: bool,
@@ -39,17 +41,17 @@ pub struct SavedTrigger {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedLine {
     token: u32,
-    actor: Option<String>,
-    line: String,
-    voice: Option<String>,
+    actor: Option<Arc<str>>,
+    line: Arc<str>,
+    voice: Option<Arc<str>>,
     priority: u8,
     steps: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedDialogue {
-    dialogue: String,
-    node: String,
+    dialogue: Arc<str>,
+    node: Arc<str>,
     /// Content of the node; an edited node is refused.
     content: u64,
     phase: Phase,
@@ -57,7 +59,7 @@ pub struct SavedDialogue {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedSequence {
-    id: String,
+    id: Arc<str>,
     /// Content of the timeline; an edited sequence is refused.
     content: u64,
     tracks: Vec<(u32, Wait)>,
@@ -69,38 +71,33 @@ pub struct SavedSequence {
 pub struct SaveState {
     pub version: u32,
     now: u64,
-    flags: Vec<(String, i32)>,
-    items: Vec<(String, bool)>,
-    texts: Vec<(String, String)>,
-    used_nodes: Vec<(String, String)>,
-    used_choices: Vec<(String, String, String)>,
+    flags: Vec<(Arc<str>, i32)>,
+    items: Vec<(Arc<str>, bool)>,
+    texts: Vec<(Arc<str>, String)>,
+    used_nodes: Vec<(Arc<str>, Arc<str>)>,
+    used_choices: Vec<(Arc<str>, Arc<str>, Arc<str>)>,
     triggers: Vec<SavedTrigger>,
-    interactables: Vec<(String, bool, bool)>,
+    interactables: Vec<(Arc<str>, bool, bool)>,
     dialogues: Vec<SavedDialogue>,
     sequence: Option<SavedSequence>,
-    pending: Vec<String>,
+    /// The memory of its tracks while no sequence runs, always empty.
+    #[serde(skip)]
+    no_tracks: Vec<(u32, Wait)>,
+    pending: Vec<Arc<str>>,
     subtitle: Option<SavedLine>,
     queued: Vec<SavedLine>,
     /// (page, steps left, steps spent, gap, next token)
     subtitle_clock: (u32, u32, u32, u32, u32),
-    speaker: Option<String>,
-    events_waited: Vec<(u32, String)>,
-    waited_dialogues: Vec<(u32, String)>,
-    camera: Option<String>,
+    speaker: Option<Arc<str>>,
+    events_waited: Vec<(u32, Arc<str>)>,
+    waited_dialogues: Vec<(u32, Arc<str>)>,
+    camera: Option<Arc<str>>,
     faded: bool,
     locked: bool,
 }
 
-fn set(to: &mut String, v: &str) {
-    to.clear();
-    to.push_str(v);
-}
-
-fn set_some(to: &mut Option<String>, v: Option<&str>) {
-    match v {
-        Some(v) => set(to.get_or_insert_default(), v),
-        None => *to = None,
-    }
+fn make_room<T>(list: &mut Vec<T>, room: usize) {
+    list.reserve(room.saturating_sub(list.len()));
 }
 
 /// Overwrites `out` with one entry per item, keeping the entries (and their buffers) it already has.
@@ -117,16 +114,21 @@ fn fill<T: Default, I>(out: &mut Vec<T>, items: impl Iterator<Item = I>, mut wri
 }
 
 impl Story {
-    fn node_key(&self, node: u32) -> (&str, &str) {
+    /// The name, shared: a save copies no text.
+    fn key(&self, space: Space, id: u16) -> Arc<str> {
+        self.p.names[space as usize].get(usize::from(id)).cloned().unwrap_or_default()
+    }
+
+    fn node_key(&self, node: u32) -> (Arc<str>, Arc<str>) {
         let d = self.p.dialogues.iter().position(|d| d.nodes.contains(&node)).unwrap_or(0);
-        (self.name(Space::Dialogue, d as u16), &self.p.node_names[node as usize])
+        (self.key(Space::Dialogue, d as u16), self.p.node_names[node as usize].clone())
     }
 
     fn save_line(&self, to: &mut SavedLine, e: Entry) {
         to.token = e.token;
-        set_some(&mut to.actor, e.actor.map(|a| self.name(Space::Actor, a)));
-        set(&mut to.line, self.name(Space::Line, e.line));
-        set_some(&mut to.voice, e.voice.map(|v| self.name(Space::Sound, v)));
+        to.actor = e.actor.map(|a| self.key(Space::Actor, a));
+        to.line = self.key(Space::Line, e.line);
+        to.voice = e.voice.map(|v| self.key(Space::Sound, v));
         to.priority = e.priority;
         to.steps = e.steps;
     }
@@ -138,12 +140,24 @@ impl Story {
         out
     }
 
-    /// `save` into an existing snapshot. Allocates only for entries that are new or longer than
-    /// what `out` already holds, so a repeated checkpoint allocates nothing.
+    /// `save` into an existing snapshot. The first one makes room for all there can be, so another into the same
+    /// allocates nothing.
     pub fn save_into(&self, out: &mut SaveState) {
-        let own = |to: &mut String, s: Space, i: usize| set(to, self.name(s, i as u16));
+        let own = |to: &mut Arc<str>, s: Space, i: usize| *to = self.key(s, i as u16);
         out.version = SAVE_VERSION;
         out.now = self.now;
+        let tracks = self.tracks.capacity();
+        make_room(&mut out.used_nodes, self.used_nodes.len());
+        make_room(&mut out.used_choices, self.used_choices.len());
+        make_room(&mut out.dialogues, self.dialogues.capacity());
+        make_room(&mut out.pending, self.pending.capacity());
+        make_room(&mut out.queued, self.subs.waiting.capacity());
+        make_room(&mut out.events_waited, tracks);
+        make_room(&mut out.waited_dialogues, tracks);
+        let mut kept =
+            out.sequence.as_mut().map_or(std::mem::take(&mut out.no_tracks), |s| std::mem::take(&mut s.tracks));
+        kept.clear();
+        make_room(&mut kept, tracks);
         fill(&mut out.flags, self.flags.iter().enumerate(), |to, (i, v)| {
             own(&mut to.0, Space::Flag, i);
             to.1 = *v;
@@ -154,21 +168,21 @@ impl Story {
         });
         fill(&mut out.texts, self.texts.iter().enumerate(), |to, (i, v)| {
             own(&mut to.0, Space::Text, i);
-            set(&mut to.1, v);
+            to.1.clone_from(v);
         });
         let used = (0..self.used_nodes.len()).filter(|&i| self.used_nodes[i]);
         fill(&mut out.used_nodes, used, |to, i| {
             let (d, n) = self.node_key(i as u32);
-            set(&mut to.0, d);
-            set(&mut to.1, n);
+            to.0 = d;
+            to.1 = n;
         });
         let used = (0..self.used_choices.len()).filter(|&i| self.used_choices[i]);
         fill(&mut out.used_choices, used, |to, c| {
             let node = self.p.nodes.iter().position(|n| n.choices.contains(&(c as u32))).unwrap_or(0);
             let (d, n) = self.node_key(node as u32);
-            set(&mut to.0, d);
-            set(&mut to.1, n);
-            set(&mut to.2, self.name(Space::Line, self.p.choices[c].line));
+            to.0 = d;
+            to.1 = n;
+            to.2 = self.key(Space::Line, self.p.choices[c].line);
         });
         fill(&mut out.triggers, self.trig.iter().enumerate(), |to, (i, t)| {
             own(&mut to.id, Space::Trigger, i);
@@ -182,37 +196,37 @@ impl Story {
         });
         fill(&mut out.dialogues, self.dialogues.iter(), |to, r| {
             let (d, n) = self.node_key(r.node);
-            set(&mut to.dialogue, d);
-            set(&mut to.node, n);
+            to.dialogue = d;
+            to.node = n;
             to.content = fingerprint(&self.p.nodes[r.node as usize].src);
             to.phase = r.phase;
         });
         match self.sequence {
             Some(s) => {
                 let to = out.sequence.get_or_insert_default();
-                set(&mut to.id, self.name(Space::Sequence, s));
+                to.id = self.key(Space::Sequence, s);
                 to.content = fingerprint(&self.p.sequences[usize::from(s)].src);
-                to.tracks.clear();
-                to.tracks.extend(self.tracks.iter().map(|t| (t.pc, t.wait)));
+                kept.extend(self.tracks.iter().map(|t| (t.pc, t.wait)));
+                to.tracks = kept;
                 to.skipping = self.skipping;
             }
-            None => out.sequence = None,
+            None => (out.sequence, out.no_tracks) = (None, kept),
         }
-        fill(&mut out.pending, self.pending.iter(), |to, &s| set(to, self.name(Space::Sequence, s)));
+        fill(&mut out.pending, self.pending.iter(), |to, &s| *to = self.key(Space::Sequence, s));
         match self.subs.current {
             Some(e) => self.save_line(out.subtitle.get_or_insert_default(), e),
             None => out.subtitle = None,
         }
         fill(&mut out.queued, self.subs.waiting.iter(), |to, &e| self.save_line(to, e));
         out.subtitle_clock = (self.subs.page, self.subs.left, self.subs.spent, self.gap, self.subs.next_token);
-        set_some(&mut out.speaker, self.speaker.map(|a| self.name(Space::Actor, a)));
+        out.speaker = self.speaker.map(|a| self.key(Space::Actor, a));
         let waits = self.tracks.iter().enumerate().filter_map(|(i, t)| match t.wait {
             Wait::Event(e) => Some((i, e)),
             _ => None,
         });
         fill(&mut out.events_waited, waits, |to, (i, e)| {
             to.0 = i as u32;
-            set(&mut to.1, self.name(Space::Event, e));
+            to.1 = self.key(Space::Event, e);
         });
         let waits = self.tracks.iter().enumerate().filter_map(|(i, t)| match t.wait {
             Wait::Dialogue(d) => Some((i, d)),
@@ -220,9 +234,9 @@ impl Story {
         });
         fill(&mut out.waited_dialogues, waits, |to, (i, d)| {
             to.0 = i as u32;
-            set(&mut to.1, self.name(Space::Dialogue, d));
+            to.1 = self.key(Space::Dialogue, d);
         });
-        set_some(&mut out.camera, self.camera.map(|c| self.name(Space::Camera, c)));
+        out.camera = self.camera.map(|c| self.key(Space::Camera, c));
         out.faded = self.faded;
         out.locked = self.locked;
     }
@@ -280,7 +294,7 @@ impl Story {
             id
         };
         let node_of = |bad: &mut Vec<EngineError>, d: u16, node: &str| -> Option<u32> {
-            let found = p.dialogues[usize::from(d)].nodes.clone().find(|&i| p.node_names[i as usize] == node);
+            let found = p.dialogues[usize::from(d)].nodes.clone().find(|&i| *p.node_names[i as usize] == *node);
             if found.is_none() && !p.removed.iter().any(|r| r == node) {
                 miss(bad, format!("unknown node `{node}`"));
             }

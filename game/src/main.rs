@@ -1,129 +1,16 @@
-//! `test-dunyasi`: the test world in a window, or replayed from recorded input without one. The window,
-//! pause menu, replay and report are `story_engine::fps::run`.
+//! `test-dunyasi`: the test world in a window, or replayed from recorded input without one. Window, pause menu, replay
+//! and report are `story_engine::fps::run`.
 //! Run: cargo run --release -p story-engine-game
 
-mod view;
-
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use glam::Vec3;
-use story_engine::audio::Audio;
-use story_engine::core::error::Errors;
-use story_engine::core::input::{ActionMap, StepInput};
-use story_engine::core::measure::{CountingAlloc, Scopes};
-use story_engine::fps::{About, FirstPerson, MenuChoice, hud};
-use story_engine::render::{Outcome, Renderer};
-use story_engine::ui::Ui;
-use story_engine_game::{Game, SoundBank};
-use story_engine_pack::{Package, bake, cached};
-
-use view::View;
+use story_engine::core::measure::CountingAlloc;
+use story_engine::fps::About;
+use story_engine::render::RenderConfig;
+use story_engine_game::{load, root};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
-
-/// Of `assets`, the level first; in the order of `View::new`.
-const MODELS: [&str; 7] = ["test_world", "person", "hands", "car", "boat", "road", "pool"];
-
-fn repo(path: &str) -> PathBuf {
-    let built = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if built.is_dir() {
-        return built.join(path);
-    }
-    // An exe copied to another PC: the `game` folder (assets, data) next to it.
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().unwrap_or(Path::new("")).join("game").join(path)
-}
-
-/// Packs the models where the renderer can load them, those that changed; the level with baked sky light.
-fn packages() -> Result<(Package, [PathBuf; 7]), Errors> {
-    let paths = MODELS.map(|name| repo(&format!("../target/test-dunyasi/{name}.pak")));
-    let settings = bake::Settings { sky: Vec3::new(0.5, 0.58, 0.75), samples: 8, ..bake::Settings::preview() };
-    let pack = |i: usize, bake| cached(&repo(&format!("assets/{}.glb", MODELS[i])), &paths[i], bake);
-    let level = pack(0, Some(settings))?;
-    for i in 1..MODELS.len() {
-        pack(i, None)?;
-    }
-    Ok((level, paths))
-}
-
-/// The game with its sounds and its drawer.
-struct App {
-    game: Game,
-    paths: [PathBuf; 7],
-    bank: Option<SoundBank>,
-    view: Option<View>,
-}
-
-fn load() -> Result<App, Errors> {
-    let (level, paths) = packages()?;
-    let game = Game::load_level(repo("assets"), repo("data"), Some(level))?;
-    Ok(App { game, paths, bank: None, view: None })
-}
-
-impl FirstPerson for App {
-    fn action_map(&self) -> &ActionMap {
-        self.game.action_map()
-    }
-    fn step(&mut self, input: &StepInput) {
-        self.game.step(input);
-    }
-    fn text(&self, key: &str) -> &str {
-        hud::line(&self.game.world().story, key)
-    }
-    fn position(&self) -> Vec3 {
-        self.game.player_position()
-    }
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), Errors> {
-        Ok(self.game.set_save_dir(dir)?)
-    }
-    fn set_camera_effects(&mut self, on: bool) {
-        self.game.camera_dip = on;
-    }
-    fn menu_choice(&self) -> Option<MenuChoice> {
-        Some(MenuChoice {
-            label: "menu.place",
-            options: &[("place.yard", "place_yard"), ("place.road", "place_road"), ("place.lake", "place_lake")],
-            current: self.game.place() as usize,
-        })
-    }
-    fn open_audio(&mut self, audio: &Audio) {
-        self.bank = Some(SoundBank::new(audio));
-    }
-    fn sounds(&mut self, audio: &mut Audio) {
-        if let Some(bank) = &self.bank {
-            self.game.sounds(audio, bank);
-        }
-    }
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), Errors> {
-        self.view = Some(View::new(renderer, self.paths.each_ref().map(PathBuf::as_path))?);
-        Ok(())
-    }
-    fn ready(&self) -> bool {
-        self.view.as_ref().is_some_and(View::ready)
-    }
-    fn ui(&mut self) -> &mut Ui<'static> {
-        self.game.ui_mut()
-    }
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), Errors> {
-        let Some(view) = &mut self.view else { return Ok(()) };
-        Ok(view.prepare(renderer, &mut self.game, size, alpha)?)
-    }
-    fn present(
-        &mut self,
-        renderer: &mut Renderer,
-        size: (u32, u32),
-        hud_fps: Option<u32>,
-        scopes: &mut Scopes,
-    ) -> Result<Outcome, Errors> {
-        if let Some(fps) = hud_fps {
-            self.game.draw_ui(fps);
-        }
-        let Some(view) = &mut self.view else { return Ok(Outcome::Skipped) };
-        Ok(view.present(renderer, &mut self.game, size, scopes)?)
-    }
-}
 
 fn main() -> ExitCode {
     let about = About {
@@ -131,7 +18,7 @@ fn main() -> ExitCode {
         title: "Story Engine test dünyası",
         game_id: "story-engine-test-world",
         version: env!("CARGO_PKG_VERSION"),
-        render: view::config(),
+        render: RenderConfig { shadow_size: 1024, ..RenderConfig::default() },
     };
-    story_engine::fps::run(about, load)
+    story_engine::fps::run(about, || load(&root(), &root().join("../target/test-dunyasi"), true))
 }

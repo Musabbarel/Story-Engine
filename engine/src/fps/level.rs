@@ -1,6 +1,6 @@
 //! A level package made into the things a first-person level is built of.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3};
 
@@ -19,6 +19,38 @@ pub const INTACT: u32 = 1 << 31;
 /// A coded `game_load_failed` error.
 pub fn fail(subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> EngineError {
     EngineError::new(error::GAME_LOAD, subject.into(), measured.into(), limit.into())
+}
+
+/// A RON file as `T`; the error names the file.
+pub fn read_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, EngineError> {
+    let bad = |e: String, limit: &str| fail(path.display().to_string(), e, limit);
+    let text = std::fs::read_to_string(path).map_err(|e| bad(e.to_string(), "a readable file"))?;
+    crate::core::data_ron().from_str(&text).map_err(|e| bad(e.to_string(), "valid RON"))
+}
+
+/// The files of a folder with one of these endings, sorted. None without the folder.
+pub(super) fn files(dir: &Path, endings: &[&str]) -> Result<Vec<PathBuf>, EngineError> {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let bad = |e: std::io::Error| fail(dir.display().to_string(), e.to_string(), "a readable folder");
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(bad)? {
+        let path = entry.map_err(bad)?.path();
+        if path.extension().is_some_and(|x| endings.iter().any(|e| x == *e)) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Every node name of a model, sorted, each once: for [`Names::parts`](crate::core::names::Names::parts).
+pub fn node_names(package: &Package) -> Vec<&str> {
+    let mut names: Vec<&str> = package.nodes.iter().map(|n| package.name(n.name)).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// A level node the simulation moves.

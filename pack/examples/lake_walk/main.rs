@@ -1,8 +1,7 @@
 //! Walk around the winter lake: the sample scene of `winter_lake` on the first-person kit (`story_engine::fps`).
 //! Run: cargo run --release -p story-engine-pack --example lake_walk
-//! Own flags, before or after those of the kit: `--render WxH|native` (default native), `--aa`, `--no-mirror`,
-//! `--view X,Z,YAW,PITCH` (start there; metres and degrees). Resolution and edge smoothing are fixed when the
-//! renderer starts, so they are flags, not keys.
+//! Own flags, before or after those of the kit: `--no-mirror`, `--view X,Z,YAW,PITCH` (start there; metres and
+//! degrees). It draws in the size of the window unless `--render WxH` says otherwise.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -158,7 +157,6 @@ struct Lake {
     gpu_ms: f64,
     /// The runner reads the GPU times itself for its report without a window.
     headless: bool,
-    info: String,
 }
 
 fn evening() -> Environment {
@@ -200,7 +198,7 @@ fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, EngineError> {
 }
 
 impl Lake {
-    fn new(start: [f32; 4], mirror: bool, headless: bool, info: String) -> Result<Lake, Errors> {
+    fn new(start: [f32; 4], mirror: bool, headless: bool) -> Result<Lake, Errors> {
         let mut packages: [PathBuf; 4] = Default::default();
         for (path, name) in packages.iter_mut().zip(MODELS) {
             *path = packed(name)?;
@@ -232,7 +230,6 @@ impl Lake {
             camera: None,
             gpu_ms: 0.0,
             headless,
-            info,
         })
     }
 
@@ -293,7 +290,7 @@ impl Lake {
         Ok(())
     }
 
-    fn hud(&mut self, fps: u32) {
+    fn hud(&mut self, fps: u32, (w, h): (u32, u32)) {
         self.ui.clear();
         let on = if self.mirror { "M: ayna açık" } else { "M: ayna kapalı" };
         let keys = [
@@ -308,8 +305,8 @@ impl Lake {
         let mut out = &mut buffer[..];
         // Without a window the report has the GPU times.
         let _ = match self.headless {
-            true => write!(out, "{}", self.info),
-            false => write!(out, "{fps} FPS   GPU {:.1} ms   {}", self.gpu_ms, self.info),
+            true => write!(out, "{w}x{h}"),
+            false => write!(out, "{fps} FPS   GPU {:.1} ms   {w}x{h}", self.gpu_ms),
         };
         let written = 96 - out.len();
         let safe = self.ui.safe();
@@ -361,11 +358,9 @@ impl FirstPerson for Lake {
         self.player.walker.player.position
     }
 
-    fn set_save_dir(&mut self, _: &Path) -> Result<(), Errors> {
+    fn set_save_dir(&mut self, _: &Path, _: &str) -> Result<(), Errors> {
         Ok(())
     }
-
-    fn set_camera_effects(&mut self, _: bool) {}
 
     fn open_audio(&mut self, _: &story_engine::audio::Audio) {}
 
@@ -428,7 +423,7 @@ impl FirstPerson for Lake {
             self.gpu_ms += (times.total_ms - self.gpu_ms) * 0.05;
         }
         if let Some(fps) = hud_fps {
-            self.hud(fps);
+            self.hud(fps, renderer.internal_size());
         }
         let Some(camera) = &self.camera else { return Ok(Outcome::Skipped) };
         let batches = Batches { alpha: &self.flakes.0, additive: &self.flakes.1 };
@@ -441,15 +436,13 @@ impl FirstPerson for Lake {
 }
 
 struct Own {
-    render: Option<(u32, u32)>,
-    anti_alias: bool,
     mirror: bool,
     view: [f32; 4],
 }
 
 /// Takes this program's flags; the rest is for the kit.
 fn own_flags(args: impl Iterator<Item = String>) -> Result<(Own, Vec<String>), EngineError> {
-    let mut own = Own { render: None, anti_alias: false, mirror: true, view: START };
+    let mut own = Own { mirror: true, view: START };
     let mut rest = Vec::new();
     let mut args = args;
     while let Some(a) = args.next() {
@@ -457,16 +450,7 @@ fn own_flags(args: impl Iterator<Item = String>) -> Result<(Own, Vec<String>), E
             EngineError::new(story_engine::core::error::BAD_VALUE, &a, format!("`{got}`"), usage)
         };
         match a.as_str() {
-            "--aa" => own.anti_alias = true,
             "--no-mirror" => own.mirror = false,
-            "--render" => {
-                let v = args.next().unwrap_or_default();
-                let size = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                own.render = size.filter(|&(w, h)| w > 0 && h > 0);
-                if own.render.is_none() && v != "native" {
-                    return Err(bad(&v, "WxH or native"));
-                }
-            }
             "--view" => {
                 let v = args.next().unwrap_or_default();
                 let numbers: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
@@ -486,20 +470,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut render = RenderConfig {
-        native: own.render.is_none(),
-        anti_alias: own.anti_alias,
+    let render = RenderConfig {
+        native: true,
         smooth_textures: true,
         mirror_scale: 0.5,
         shadow_size: 2048,
         ..Default::default()
     };
-    render.internal_size = own.render.unwrap_or(render.internal_size);
-    let size = own.render.map_or_else(|| "native".to_owned(), |(w, h)| format!("{w}x{h}"));
-    let info = format!("{size}{}", if own.anti_alias { " + AA" } else { "" });
     let headless = rest.iter().any(|a| a == "--headless");
     let about = About { binary: "lake_walk", title: "Kış gölü", game_id: "lake-walk", version: "0.1", render };
-    run_with(about, rest.into_iter(), || Lake::new(own.view, own.mirror, headless, info))
+    run_with(about, rest.into_iter(), || Lake::new(own.view, own.mirror, headless))
 }
 
 #[cfg(test)]
@@ -539,10 +519,10 @@ mod tests {
 
     #[test]
     fn own_flags_are_taken_and_the_rest_kept() {
-        let args = ["--headless", "--render", "854x480", "--view", "1,2,3,4", "--no-mirror"];
+        let args = ["--render", "854x480", "--view", "1,2,3,4", "--no-mirror"];
         let (own, rest) = own_flags(args.into_iter().map(String::from)).unwrap();
-        assert_eq!((own.render, own.mirror, own.view), (Some((854, 480)), false, [1.0, 2.0, 3.0, 4.0]));
-        assert_eq!(rest, ["--headless"]);
-        assert!(own_flags(["--render", "big"].into_iter().map(String::from)).is_err());
+        assert_eq!((own.mirror, own.view), (false, [1.0, 2.0, 3.0, 4.0]));
+        assert_eq!(rest, ["--render", "854x480"]);
+        assert!(own_flags(["--view", "1,2"].into_iter().map(String::from)).is_err());
     }
 }

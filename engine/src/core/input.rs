@@ -152,6 +152,7 @@ pub struct ActionMap {
     axis_names: Vec<String>,
     actions: Vec<Vec<usize>>,
     axes: Vec<Vec<AxisSrc>>,
+    config: InputConfig,
 }
 
 fn bad(info: &'static error::ErrorInfo, subject: String, measured: String, limit: &str) -> EngineError {
@@ -263,6 +264,7 @@ impl ActionMap {
             axis_names: cfg.axes.keys().cloned().collect(),
             actions,
             axes,
+            config: cfg.clone(),
         })
     }
 
@@ -279,6 +281,11 @@ impl ActionMap {
             bad(error::INPUT_FILE_UNREADABLE, path.display().to_string(), e.to_string(), "readable file")
         })?;
         Self::from_ron_str(&text, &path.display().to_string())
+    }
+
+    /// What it was made from, for `SaveStore::load_settings`.
+    pub fn config(&self) -> &InputConfig {
+        &self.config
     }
 
     /// Looks up an action id. Do this once at setup, not every step.

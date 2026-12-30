@@ -3,7 +3,8 @@
 use glam::{Quat, Vec2, Vec3};
 
 use crate::core::error::EngineError;
-use crate::core::input::{ActionMap, StepInput};
+use crate::core::input::{ActionId, ActionMap, StepInput};
+use crate::core::names::closest;
 use crate::physics::{Bodies, Character, CharacterConfig, CharacterInput, StaticWorld};
 
 /// Radians per look unit (a mouse pixel).
@@ -13,7 +14,8 @@ pub const STICK: f32 = 2.8;
 /// Metres walked on the ground between two footsteps.
 const STRIDE: f32 = 0.8;
 
-/// One step's input read by action and axis name. An unknown name is never held.
+/// One step's input read by action and axis name. An unknown name is never held; a debug build panics with the
+/// closest one there is. Ask `map` first for an action the game may do without.
 ///
 /// The names [`Walker`] reads: actions `run`, `jump`, `crouch`; axes `move_x`, `move_y`, `look_x`,
 /// `look_y`, `stick_x`, `stick_y`.
@@ -24,17 +26,24 @@ pub struct Pad<'a> {
 }
 
 impl Pad<'_> {
+    fn action(&self, name: &str) -> Option<ActionId> {
+        let id = self.map.action(name);
+        debug_assert!(id.is_some(), "no action `{name}` in input.ron; {}", near(name, self.map.action_names()));
+        id
+    }
     pub fn held(&self, name: &str) -> bool {
-        self.map.action(name).is_some_and(|a| self.input.held(a))
+        self.action(name).is_some_and(|a| self.input.held(a))
     }
     pub fn pressed(&self, name: &str) -> bool {
-        self.map.action(name).is_some_and(|a| self.input.pressed(a))
+        self.action(name).is_some_and(|a| self.input.pressed(a))
     }
     pub fn released(&self, name: &str) -> bool {
-        self.map.action(name).is_some_and(|a| self.input.released(a))
+        self.action(name).is_some_and(|a| self.input.released(a))
     }
     pub fn axis(&self, name: &str) -> f32 {
-        self.map.axis(name).map_or(0.0, |a| self.input.axis(a))
+        let id = self.map.axis(name);
+        debug_assert!(id.is_some(), "no axis `{name}` in input.ron; {}", near(name, self.map.axis_names()));
+        id.map_or(0.0, |a| self.input.axis(a))
     }
     /// (turn, tip) in radians this step asks for, for what keeps a look of its own (a seat).
     pub fn look(&self) -> (f32, f32) {
@@ -42,6 +51,10 @@ impl Pad<'_> {
         let tip = -self.axis("look_y") * LOOK + self.axis("stick_y") * STICK / 60.0;
         (turn, tip)
     }
+}
+
+fn near(name: &str, known: &[String]) -> String {
+    closest(name, known.iter().map(String::as_str))
 }
 
 fn wrap(yaw: f32) -> f32 {

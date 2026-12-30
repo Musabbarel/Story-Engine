@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 
 use super::{MAX_NPCS, MAX_POINTS, MAX_STOPS};
 use crate::core::error::{self, EngineError, ErrorInfo, Errors};
-use crate::core::names::Names;
+use crate::core::names::{Names, closest};
 
 /// One animation character the game has loaded: its name and `(action, seconds)` for each action.
 /// Fill the list from `anim::Character::actions()`.
@@ -48,6 +48,13 @@ pub(super) struct AttackDef {
     pub range: f32,
     /// Seconds between two uses.
     pub every: f32,
+    /// Health taken by each use, read with `Npcs::strike`.
+    #[serde(default = "ten")]
+    pub damage: f32,
+}
+
+fn ten() -> f32 {
+    10.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,25 +223,6 @@ struct RawNpc {
     reactions: Vec<RawReaction>,
 }
 
-/// Edit distance over characters, for "did you mean".
-fn distance(a: &str, b: &str) -> usize {
-    let mut row: Vec<usize> = (0..=b.chars().count()).collect();
-    for x in a.chars() {
-        let mut prev = row[0];
-        row[0] += 1;
-        for (i, y) in b.chars().enumerate() {
-            let cost = (prev + usize::from(x != y)).min(row[i] + 1).min(row[i + 1] + 1);
-            prev = row[i + 1];
-            row[i + 1] = cost;
-        }
-    }
-    row.last().copied().unwrap_or(0)
-}
-
-pub(super) fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
-    known.min_by_key(|k| distance(name, k)).map_or_else(|| "a declared name".into(), |k| format!("did you mean `{k}`?"))
-}
-
 struct Check<'a> {
     file: &'a str,
     errors: &'a mut Vec<EngineError>,
@@ -397,6 +385,7 @@ fn convert(name: &str, raw: RawNpc, points: &[(String, Vec3)], names: &Names, c:
     let attack = raw.attack.map(|a| AttackDef {
         range: c.number("attack.range", a.range, near, 30.0),
         every: c.number("attack.every", a.every, 0.1, 60.0),
+        damage: c.number("attack.damage", a.damage, 0.0, 1e6),
     });
     for (field, cone) in [("look", raw.look), ("sight", raw.sight)] {
         if let Some(k) = cone {

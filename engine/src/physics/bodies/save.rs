@@ -1,16 +1,18 @@
 //! Between-step state. Rebuild the scratch arrays and collision acceleration data locally.
 use super::super::solver::JointKind;
 use super::*;
-use crate::core::{error::SAVED_STATE_INVALID, pool::PoolSave};
+use crate::core::error::SAVED_STATE_INVALID;
+use crate::core::pool::{PoolSave, refill};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Geometry {
     Sphere(f32),
     Capsule(f32, f32),
     Box(Vec3),
-    Hull(Vec<Vec3>),
+    Hull(Arc<[Vec3]>),
 }
 impl Geometry {
     fn capture(s: &Shape) -> Self {
@@ -49,6 +51,9 @@ pub struct BodiesSave {
     order: Vec<u32>,
     marks: Vec<Option<(Vec3, Quat)>>,
     ranges: Option<Vec<(u32, u32)>>,
+    /// The memory of `ranges` while that is `None`.
+    #[serde(skip)]
+    no_ranges: Vec<(u32, u32)>,
     contacts: Vec<Contact>,
     sleeping: Vec<Contact>,
 }
@@ -69,27 +74,42 @@ impl Bodies {
         })
     }
     pub fn save(&self) -> BodiesSave {
+        self.save_over(None)
+    }
+
+    /// `save` in the memory of an older one.
+    pub(crate) fn save_over(&self, old: Option<BodiesSave>) -> BodiesSave {
+        let (pools, lists, (parts, order, marks, contacts, sleeping)) = old
+            .map(|o| {
+                let ranges = o.ranges.unwrap_or(o.no_ranges);
+                ((o.bodies, o.joints), (o.materials, ranges), (o.parts, o.order, o.marks, o.contacts, o.sleeping))
+            })
+            .unwrap_or_default();
+        let parts_now = self.colliders.iter().zip(&self.places);
+        let ranges = refill(lists.1, self.world_contacts.len(), self.world_contacts.iter().copied());
+        let (ranges, no_ranges) = if self.ranges_hold { (Some(ranges), Vec::new()) } else { (None, ranges) };
+        let copy = |to, from: &Vec<Contact>| refill(to, self.config.contacts, from.iter().cloned());
         BodiesSave {
             config: self.config,
             gravity: self.gravity,
             world: self.world,
-            bodies: self.pool.snapshot(),
-            joints: self.joints.snapshot(),
-            materials: self.materials.clone(),
+            bodies: self.pool.snapshot(pools.0),
+            joints: self.joints.snapshot(pools.1),
+            materials: refill(lists.0, 0, self.materials.iter().cloned()),
             stats: self.stats,
             spawned: self.spawned,
             groups: self.groups,
-            parts: self
-                .colliders
-                .iter()
-                .zip(&self.places)
-                .map(|(c, p)| (Geometry::capture(c.shape()), *p, c.surface))
-                .collect(),
-            order: self.order.clone(),
-            marks: self.marks.clone(),
-            ranges: self.ranges_hold.then(|| self.world_contacts.clone()),
-            contacts: self.contacts.clone(),
-            sleeping: self.sleeping_contacts.clone(),
+            parts: refill(
+                parts,
+                self.colliders.capacity(),
+                parts_now.map(|(c, p)| (Geometry::capture(c.shape()), *p, c.surface)),
+            ),
+            order: refill(order, self.order.capacity(), self.order.iter().copied()),
+            marks: refill(marks, 0, self.marks.iter().copied()),
+            ranges,
+            no_ranges,
+            contacts: copy(contacts, &self.contacts),
+            sleeping: copy(sleeping, &self.sleeping_contacts),
         }
     }
 

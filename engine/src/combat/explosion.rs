@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{Damage, Explosive, ExplosiveSet, Flash, NOBODY, Shake};
 use crate::core::error::{EngineError, SAVED_STATE_INVALID};
 use crate::core::event::{EventQueue, PushOutcome};
-use crate::core::pool::{Handle, Pool, PoolSave, WhenFull};
+use crate::core::pool::{Handle, Pool, PoolSave, WhenFull, refill, remake};
 use crate::fracture::{DEBRIS, Fractures, Material};
 use crate::physics::{
     Aabb, Bodies, Body, BodyDesc, Collider, Filter, Impact, Layers, Motion, ObjectId, Overlap, Pose, Scene, Shape,
@@ -459,11 +459,22 @@ impl Explosives {
 
     /// Between steps. The blasts of the last step are not in it.
     pub fn save(&self) -> ExplosivesSave {
+        self.save_over(None)
+    }
+
+    /// `save` in the memory of an older one of the same kinds.
+    pub(crate) fn save_over(&self, old: Option<ExplosivesSave>) -> ExplosivesSave {
+        let (kinds, fuses, charges, waiting) =
+            old.map(|o| (o.kinds, o.fuses, o.charges, o.waiting)).unwrap_or_default();
+        let kind = |mut to: String, e: &Explosive| {
+            to.clone_from(&e.name);
+            to
+        };
         ExplosivesSave {
-            kinds: self.set.all().iter().map(|e| e.name.clone()).collect(),
-            fuses: self.set.all().iter().map(|e| e.fuse).collect(),
-            charges: self.charges.snapshot(),
-            waiting: self.waiting.iter().copied().collect(),
+            kinds: remake(kinds, self.set.all().iter(), kind),
+            fuses: refill(fuses, 0, self.set.all().iter().map(|e| e.fuse)),
+            charges: self.charges.snapshot(charges),
+            waiting: refill(waiting, self.waiting.capacity(), self.waiting.iter().copied()),
             layers: self.layers,
             stats: self.stats,
         }

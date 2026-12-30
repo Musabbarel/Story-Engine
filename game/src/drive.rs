@@ -3,27 +3,21 @@
 //! which cannot follow an origin shift.
 
 use std::fmt::Write as _;
-use std::sync::Arc;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use story_engine::core::error::{EngineError, Errors};
 use story_engine::core::event::EventQueue;
-use story_engine::core::input::StepInput;
 use story_engine::core::pool::WhenFull;
 use story_engine::fps::level::fail;
-use story_engine::fps::{Cues, Pad, Walker, camera};
+use story_engine::fps::{Cues, Pad, Stage, Walker, camera};
 use story_engine::physics::{
     Bodies, BodiesConfig, BodiesSave, CharacterSave, Collider, Impact, Pose, Shape, StaticWorld,
 };
 use story_engine::vehicle::{
     Boat, BoatSave, CameraMode, CameraView, Gauges, OriginSave, OriginShifter, Road, RoadSave, Vehicle, VehicleInput,
-    VehicleSave, Water, WaterSave, Wheeled, WheeledSave,
+    VehicleSave, VehicleSet, Water, WaterSave, Wheeled, WheeledSave,
 };
-
-use crate::content::Content;
-use crate::systems::STEP;
-use crate::world::{RUN_SPEED, WALK_SPEED};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
@@ -37,6 +31,11 @@ impl Place {
     pub const ALL: [Place; 3] = [Place::Yard, Place::Road, Place::Lake];
     /// The input action that goes there.
     pub const ACTIONS: [&str; 3] = ["place_yard", "place_road", "place_lake"];
+
+    /// Of its saves.
+    pub fn slot(self) -> &'static str {
+        if self == Place::Road { "road" } else { "lake" }
+    }
 }
 
 /// Seed of the order of the road tiles: the same road on every run.
@@ -70,9 +69,9 @@ macro_rules! ride {
 }
 
 pub struct Away {
-    content: Arc<Content>,
     pub place: Place,
-    pub input: StepInput,
+    /// Footsteps.
+    step: Option<u16>,
     pub steps: u64,
     pub statics: StaticWorld,
     pub bodies: Bodies,
@@ -132,8 +131,7 @@ fn basin() -> Result<StaticWorld, EngineError> {
 }
 
 impl Away {
-    pub(crate) fn new(content: Arc<Content>, place: Place) -> Result<Away, Errors> {
-        let set = &content.vehicles;
+    pub(crate) fn new(stage: &Stage, set: &VehicleSet, place: Place) -> Result<Away, Errors> {
         let missing = |what: &str| fail("vehicles", format!("no {what}"), "car.ron, boat.ron, water.ron, road.ron");
         let mut bodies = Bodies::new(BodiesConfig { bodies: 64, contacts: 512, ..BodiesConfig::default() });
         let (mut road, mut water, mut shifter) = (None, None, None);
@@ -150,10 +148,10 @@ impl Away {
             let car = Vehicle::spawn_car(def, Pose::at(CAR_START), &mut bodies)?;
             (StaticWorld::build(&[], &[]), Vec3::new(0.0, 0.01, 3.0), Ride::Car(car))
         };
-        let walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies)?;
+        let walker = Walker::new(feet, stage.walker.walk_speed, stage.walker.run_speed, &mut bodies)?;
         Ok(Away {
             place,
-            input: StepInput::default(),
+            step: stage.content.sounds.id("step").ok(),
             steps: 0,
             statics,
             bodies,
@@ -166,7 +164,6 @@ impl Away {
             since_door: DOOR_STEPS,
             sounds: Cues::default(),
             notice: ("", 0),
-            content,
         })
     }
 
@@ -201,10 +198,16 @@ impl Away {
         }
     }
 
-    pub(crate) fn step(&mut self, input: StepInput) {
-        self.input = input;
-        let content = self.content.clone();
-        let pad = Pad { map: &content.map, input };
+    /// (sound, volume, pitch, place) of the engine and the skid of the vehicle.
+    pub(crate) fn loops(&self) -> [(Option<u16>, f32, f32, Vec3); 2] {
+        let sounds = ride!(&self.ride, v => v.sounds());
+        let g = self.gauges(1.0);
+        let at = self.vehicle_pose(1.0).position();
+        [(sounds.engine, g.engine_volume * 0.5, g.engine_pitch), (sounds.skid, g.slip * 0.35, 1.0)]
+            .map(|(sound, volume, pitch)| (sound, volume.clamp(0.0, 1.0), pitch.clamp(0.05, 8.0), at))
+    }
+
+    pub(crate) fn step(&mut self, pad: Pad) {
         if let Some(shifter) = &mut self.shifter {
             let body = ride!(&self.ride, v => v.body());
             let moved = shifter.step(
@@ -257,7 +260,7 @@ impl Away {
         });
         self.walker.previous_feet = self.walker.player.position;
         if !seated && self.walker.walk(pad, &self.statics, &mut self.bodies) {
-            self.sound(Some(STEP), self.walker.player.position);
+            self.sound(self.step, self.walker.player.position);
         }
         if let Some(road) = &mut self.road
             && let Some(car) = self.bodies.get(ride!(&self.ride, v => v.body()))

@@ -25,8 +25,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use glam::Vec3;
 
 use crate::core::error::{self, EngineError};
+pub(crate) use decode::decode_any;
 pub use decode::{Decoded, PcmSource};
-use decode::{OggSource, decode_any, resample};
+use decode::{OggSource, resample};
 use device::{CpalDriver, MixerCell, NullDriver};
 pub use mixer::{BLOCK, BUSES, Bus, LIMITER_KNEE, Spatial, VOICES};
 use mixer::{Command, Garbage, Mixer, PlayCmd, Shared, SoundData, Src, StreamVoice, VoiceParams};

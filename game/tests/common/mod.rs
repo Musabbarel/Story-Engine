@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use glam::{Vec2, Vec3};
 use story_engine::core::input::{InputSampler, Key, MouseButton, RawEvent, StepInput};
-use story_engine_game::{Game, LOOK};
+pub use story_engine::fps::FirstPerson;
+use story_engine::fps::LOOK;
+#[allow(unused_imports)]
+pub use story_engine_game::{Game, load, snapshot};
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -19,7 +22,7 @@ pub struct Driver {
 
 impl Driver {
     pub fn new() -> Driver {
-        let game = Game::load(root().join("assets"), root().join("data"))
+        let game = load(&root(), &root().join("../target/test-dunyasi/plain"), false)
             .unwrap_or_else(|e| panic!("{}", e.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")));
         let sampler = InputSampler::new(game.action_map().clone());
         Driver { game, sampler, inputs: Vec::new() }
@@ -30,7 +33,7 @@ impl Driver {
         let mut d = Driver::new();
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        d.game.set_save_dir(dir).unwrap();
+        d.game.set_save_dir(&dir, "0.1.0").unwrap();
         d
     }
 
@@ -76,11 +79,11 @@ impl Driver {
     }
 
     pub fn feet(&self) -> Vec3 {
-        self.game.world().walker.player.position
+        self.game.stage.walker.player.position
     }
 
     fn turn_to(&mut self, yaw: f32, pitch: f32) {
-        let w = self.game.world();
+        let w = &self.game.stage;
         let turn = (w.walker.yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         // The script's mouse: relative motion, like the window's.
         self.sampler.apply(RawEvent::MouseMotion { dx: turn / LOOK, dy: (w.walker.pitch - pitch) / LOOK });
@@ -88,7 +91,7 @@ impl Driver {
 
     /// Looks at a point and takes one step.
     pub fn look_at(&mut self, at: Vec3) {
-        let d = at - self.game.world().eye();
+        let d = at - self.game.stage.eye();
         self.turn_to((-d.x).atan2(-d.z), d.y.atan2(Vec2::new(d.x, d.z).length()));
         self.step();
     }

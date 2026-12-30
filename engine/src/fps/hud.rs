@@ -46,14 +46,37 @@ pub fn timings<W>(ui: &mut Ui, fps: u32, scheduler: &Scheduler<W>) {
     ui.timings(fps, &times[..rows]);
 }
 
-/// The key list: (label, binding) line keys, at most twelve, under the line `keys.title`.
-pub fn keys(ui: &mut Ui, story: &Story, table: &[(&str, &str)]) {
-    let mut rows = [("", ""); 12];
-    let count = table.len().min(rows.len());
-    for (row, &(label, bound)) in rows.iter_mut().zip(table) {
-        *row = (line(story, label), line(story, bound));
+/// The key list under the line `keys.title`: rows of the lines `keys.<name>` and `keys.<name>.key`, at most twelve,
+/// those the language has. Nothing without a title.
+pub fn keys(ui: &mut Ui, story: &Story, names: &[&str]) {
+    let title = line(story, "keys.title");
+    if title == "?" {
+        return;
     }
-    ui.keys(line(story, "keys.title"), &rows[..count]);
+    let mut rows = [("", ""); 12];
+    let mut count = 0;
+    for name in names {
+        // On the stack: this runs every frame.
+        let mut buffer = [0u8; 48];
+        let mut out = &mut buffer[..];
+        let _ = write!(out, "keys.{name}.key");
+        let end = 48 - out.len();
+        let key = std::str::from_utf8(&buffer[..end]).unwrap_or("");
+        let (label, bound) = (line(story, key.strip_suffix(".key").unwrap_or("")), line(story, key));
+        if label != "?" && bound != "?" && count < rows.len() {
+            rows[count] = (label, bound);
+            count += 1;
+        }
+    }
+    ui.keys(title, &rows[..count]);
+}
+
+/// A bar of what is left, 0..1: bottom left, above the notice.
+pub fn health(ui: &mut Ui, share: f32) {
+    let safe = ui.safe();
+    let bar = |w: f32| Rect(safe.0, safe.1 + safe.3 - 84.0, w, 16.0);
+    ui.rect(bar(300.0), 4.0, [0, 0, 0, 128]);
+    ui.rect(bar(300.0 * share.clamp(0.0, 1.0)), 4.0, [204, 38, 30, 230]);
 }
 
 /// Ammunition, speed: large, bottom right. At most 32 bytes.

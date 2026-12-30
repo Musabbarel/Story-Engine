@@ -98,7 +98,7 @@ fn a_death_is_shown_and_the_npc_events_stay_for_the_game() {
     let actions = r#"(actions: [(name: "idle", clip: "c", loop: true), (name: "death", clip: "c")])"#;
     let character = Character::parse("person.ron", actions, &[("c", &clip)], &[]).unwrap();
     let rig = level::Rig { package: Package::default(), skeleton, character, armature: Mat4::IDENTITY };
-    let mut people = people::people(&npcs, &rig).unwrap();
+    let mut people = people::people(&npcs, std::slice::from_ref(&rig)).unwrap();
 
     let target = Bodies::object(npcs.body(0).unwrap());
     let hit =
@@ -106,7 +106,7 @@ fn a_death_is_shown_and_the_npc_events_stay_for_the_game() {
     npcs.damage(&hit, &mut bodies);
     let mut markers = EventQueue::new(4, WhenFull::Skip);
     for _ in 0..3 {
-        people::animate(&mut people, &npcs, &rig, &mut markers, None, 0, &mut Cues::default());
+        people::animate(&mut people, &npcs, std::slice::from_ref(&rig), &mut markers, None, None, &mut Cues::default());
     }
     assert!(people[0].dead);
     assert_eq!(npcs.events.drain().collect::<Vec<_>>(), [NpcEvent::Died { npc: 0 }]);

@@ -1,28 +1,19 @@
-//! Draws a `Game` with the engine's renderer: the level and the two models as loaded packages,
-//! daylight with the baked sky light of the level. The road and the lake use the same daylight without
-//! it, the vehicle and road packages, and a water surface made of triangles from the physics' `Water`.
-
-use std::path::Path;
+//! Draws the road and the lake: the vehicle and road packages, and a water surface made of triangles from the physics'
+//! `Water`.
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
-use story_engine::anim::Palette;
 use story_engine::core::error::EngineError;
-use story_engine::core::measure::Scopes;
-use story_engine::fps::LevelView;
+use story_engine::fps::View;
 use story_engine::fps::draw::daylight;
-use story_engine::particles::{Batches, CAPACITY, Instance};
+use story_engine::fps::level::fail;
+use story_engine::fps::view::FOV;
 use story_engine::render::{
-    Bloom, Camera, DrawItem, DrawList, Environment, Layers, Level, Light, MAX_LIGHTS, MaterialDesc, MaterialHandle,
-    MeshHandle, Outcome, ParticleLayer, RenderConfig, Renderer, TextureArrayDesc, TextureArrayHandle, TextureData,
-    Vertex,
+    Camera, DrawItem, DrawList, Environment, Level, MaterialDesc, MaterialHandle, MeshHandle, Renderer, Vertex,
 };
 use story_engine::vehicle::Water;
-use story_engine_game::{Away, Game, Place, Ride};
 
-pub const FOV: f32 = 1.2;
-/// The hands keep this field of view whatever the scene uses.
-const HAND_FOV: f32 = 1.2;
-const SPRITE: u32 = 32;
+use crate::drive::{Away, DOOR_STEPS, Ride};
+
 /// Water cells along one side of the basin, and its half width inside the walls. A cell of 1.5 m keeps
 /// three points on the shortest wave.
 const CELLS: usize = 36;
@@ -78,7 +69,7 @@ impl VehicleModel {
     }
 }
 
-struct Outdoors {
+struct Outside {
     car: VehicleModel,
     boat: VehicleModel,
     road: Level,
@@ -90,6 +81,12 @@ struct Outdoors {
     green: MaterialHandle,
 }
 
+pub(crate) struct Outdoors {
+    models: Outside,
+    /// Height of the water at the corners of its cells.
+    heights: Vec<f32>,
+}
+
 /// A flat quad or triangle facing up.
 fn flat(renderer: &mut Renderer, corners: &[Vec2]) -> Result<MeshHandle, EngineError> {
     let v: Vec<Vertex> =
@@ -97,136 +94,37 @@ fn flat(renderer: &mut Renderer, corners: &[Vec2]) -> Result<MeshHandle, EngineE
     renderer.create_mesh(&v, &[0, 1, 2, 0, 2, 3][..if corners.len() == 3 { 3 } else { 6 }])
 }
 
-struct Models {
-    world: LevelView,
-    person: Level,
-    hands: Level,
-}
-
-pub struct View {
-    env: Environment,
-    /// Of the last `prepare`.
-    camera: Option<Camera>,
-    sprites: TextureArrayHandle,
-    draws: DrawList,
-    models: Option<Models>,
-    outdoors: Option<Outdoors>,
-    /// Daylight without the yard's baked sky light.
-    open: Environment,
-    /// Height of the water at the corners of its cells.
-    heights: Vec<f32>,
-    flat: (MeshHandle, [MeshHandle; 2], MaterialHandle, MaterialHandle),
-    /// Levels that have arrived, in the order asked.
-    arrived: Vec<Level>,
-    particles: (Vec<Instance>, Vec<Instance>),
-    /// Height the UI font textures were uploaded for.
-    ui_size: (u32, u32),
-}
-
-pub fn config() -> RenderConfig {
-    RenderConfig { shadow_size: 1024, ..RenderConfig::default() }
-}
-
-/// Soft puff, round point, rain streak, fragment: the layers `effects/*.ron` name.
-fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, EngineError> {
-    let mut pixels = Vec::with_capacity((4 * SPRITE * SPRITE * 4) as usize);
-    for layer in 0..4 {
-        for y in 0..SPRITE {
-            for x in 0..SPRITE {
-                let p = (Vec2::new(x as f32, y as f32) + 0.5) / SPRITE as f32 * 2.0 - 1.0;
-                let round = (1.0 - p.length_squared()).max(0.0);
-                let alpha = match layer {
-                    0 => round * round,
-                    1 => round.sqrt(),
-                    2 => (1.0 - p.x.abs() * 12.0).max(0.0) * (1.0 - p.y.abs()),
-                    _ => f32::from(p.x.abs() < 0.8 && p.y.abs() < 0.55 && p.x + p.y < 0.85),
-                };
-                pixels.extend([255, 255, 255, (alpha * 255.0) as u8]);
-            }
-        }
-    }
-    renderer.create_texture_array(&TextureArrayDesc {
-        width: SPRITE,
-        height: SPRITE,
-        srgb: true,
-        data: TextureData::Rgba8 { layers: 4, pixels: &pixels, generate_mips: true },
-    })
-}
-
-impl View {
-    /// Asks for the packages; `ready` says when they are on the GPU.
-    pub fn new(renderer: &mut Renderer, paths: [&Path; 7]) -> Result<View, EngineError> {
-        let env = daylight();
-        renderer.post.bloom = Some(Bloom { threshold: 1.1, intensity: 0.3 });
-        renderer.post.exposure = 0.85;
-        let sprites = sprites(renderer)?;
+impl Outdoors {
+    /// Takes the models `car`, `boat`, `road` and `pool` of `stage.ron`.
+    pub fn new(view: &mut View, renderer: &mut Renderer) -> Result<Outdoors, EngineError> {
+        let models = view.models.iter_mut().flat_map(|m| m.more.drain(..)).collect::<Vec<_>>();
+        let count = format!("{} models", models.len());
+        let [car, boat, road, pool] =
+            models.try_into().map_err(|_| fail("stage.ron models", count, "car, boat, road, pool"))?;
         let v = |x: f32, z: f32| Vec2::new(x, z);
-        let halves = [
+        let water = [
             flat(renderer, &[v(0.0, 0.0), v(0.0, 1.0), v(1.0, 0.0)])?,
             flat(renderer, &[v(1.0, 1.0), v(1.0, 0.0), v(0.0, 1.0)])?,
         ];
         let ground = flat(renderer, &[v(-1.0, -1.0), v(-1.0, 1.0), v(1.0, 1.0), v(1.0, -1.0)])?;
         let blue = renderer.create_material(&MaterialDesc { base_color: [0.04, 0.2, 0.3], ..Default::default() })?;
         let green = renderer.create_material(&MaterialDesc { base_color: [0.12, 0.2, 0.07], ..Default::default() })?;
-        for path in paths {
-            renderer.load_level(path)?;
-        }
-        Ok(View {
-            env,
-            camera: None,
-            sprites,
-            draws: DrawList::with_capacity(1024 + 2 * CELLS * CELLS),
-            models: None,
-            outdoors: None,
-            open: env,
+        let (car, boat) = (VehicleModel::new(car), VehicleModel::new(boat));
+        Ok(Outdoors {
+            models: Outside { car, boat, road, pool, water, ground, blue, green },
             heights: vec![0.0; (CELLS + 1) * (CELLS + 1)],
-            flat: (ground, halves, blue, green),
-            arrived: Vec::with_capacity(7),
-            particles: (Vec::with_capacity(CAPACITY), Vec::with_capacity(CAPACITY)),
-            ui_size: (0, 0),
         })
     }
 
-    pub fn ready(&self) -> bool {
-        self.models.is_some()
-    }
-
-    /// Collects finished levels. Allocates once, when the last one arrives.
-    fn collect(&mut self, renderer: &mut Renderer, game: &Game) -> Result<(), EngineError> {
-        if self.models.is_some() {
-            return Ok(());
-        }
-        while let Some(level) = renderer.take_level() {
-            self.arrived.push(level?);
-        }
-        if self.arrived.len() < 7 {
-            return Ok(());
-        }
-        let mut levels = self.arrived.drain(..);
-        let (Some(world), Some(person), Some(hands)) = (levels.next(), levels.next(), levels.next()) else {
-            return Ok(());
-        };
-        let (Some(car), Some(boat), Some(road), Some(pool)) =
-            (levels.next(), levels.next(), levels.next(), levels.next())
-        else {
-            return Ok(());
-        };
-        let (ground, water, blue, green) = self.flat;
-        let (car, boat) = (VehicleModel::new(car), VehicleModel::new(boat));
-        self.outdoors = Some(Outdoors { car, boat, road, pool, water, ground, blue, green });
-        drop(levels);
-        // Particles keep their own copy of the probes; the level has one zone.
-        renderer.set_particle_probes(world.light.as_ref().map(|l| l.probes(Vec3::ZERO)));
-        let world = LevelView::new(world, |node| game.is_dynamic(node));
-        world.light(&mut self.env);
-        self.models = Some(Models { world, person, hands });
-        Ok(())
-    }
-
     /// The road or the lake with its vehicle.
-    fn fill_away(&mut self, away: &Away, alpha: f32) -> Result<(), EngineError> {
-        let Some(o) = &self.outdoors else { return Ok(()) };
-        let draws = &mut self.draws;
+    pub(crate) fn draw(&mut self, away: &Away, view: &mut View, aspect: f32, alpha: f32) -> Result<(), EngineError> {
+        let seen = away.camera_view(alpha);
+        let (forward, up) = (seen.rotation * Vec3::NEG_Z, seen.rotation * Vec3::Y);
+        let camera = Camera::perspective(seen.position, seen.position + forward, up, seen.fov_y, aspect, 0.05, 250.0);
+        view.camera = Some(camera.with_held_fov(FOV));
+        // Without the yard's baked sky light.
+        view.other_env = Some(Environment { time: view.env.time, ..daylight() });
+        let (o, draws) = (&self.models, &mut view.draws);
         let matrix = |p: story_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
         let pose = away.vehicle_pose(alpha);
         let body = matrix(pose);
@@ -243,7 +141,7 @@ impl View {
                     *part = matrix(v.model.wheel_pose(pose, i, alpha)) * model.rest[i].inverse();
                 }
                 // The driver's door swings out and back on getting in or out.
-                let t = ((away.since_door as f32 + alpha) / story_engine_game::drive::DOOR_STEPS as f32).min(1.0);
+                let t = ((away.since_door as f32 + alpha) / DOOR_STEPS as f32).min(1.0);
                 parts[4] = turned(4, Quat::from_rotation_y(-(std::f32::consts::PI * t).sin() * DOOR_SWING));
                 parts[6] = turned(6, v.steering_wheel_rotation(alpha));
                 parts[7] = turned(7, v.speed_needle_rotation(alpha, 40.0));
@@ -289,7 +187,7 @@ impl View {
     }
 
     /// Two sheared triangles a cell, with corners on the waves: one seamless surface, lit per face.
-    fn surface(heights: &mut [f32], water: &Water, o: &Outdoors, draws: &mut DrawList) -> Result<(), EngineError> {
+    fn surface(heights: &mut [f32], water: &Water, o: &Outside, draws: &mut DrawList) -> Result<(), EngineError> {
         let side = 2.0 * BASIN / CELLS as f32;
         let at = |i: usize| i as f32 * side - BASIN;
         for (n, h) in heights.iter_mut().enumerate() {
@@ -313,85 +211,5 @@ impl View {
             }
         }
         Ok(())
-    }
-
-    /// Fills the draw list from the game at `alpha` between its last two steps.
-    fn fill(&mut self, game: &Game, alpha: f32) -> Result<(), EngineError> {
-        if let Some(away) = game.away() {
-            return self.fill_away(away, alpha);
-        }
-        let Some(m) = &self.models else { return Ok(()) };
-        let draws = &mut self.draws;
-        m.world.fixed(draws)?;
-        let mut failed = None;
-        game.objects(alpha, |what, transform| {
-            failed = failed.take().or(m.world.moving(draws, what, transform).err());
-        });
-        game.characters(alpha, |_, transform, palette, _| {
-            failed = failed.take().or(m.world.person(draws, &m.person, transform, palette).err());
-        });
-        let mut palette = Palette::default();
-        let (hands, held) = game.hands(alpha, &mut palette);
-        m.world.hands(draws, &m.hands, (hands, &palette), held, game.eye(alpha).0)?;
-        failed.map_or(Ok(()), Err)
-    }
-
-    /// Fills the draw list, lights and particles of one frame of `size` pixels.
-    pub fn prepare(
-        &mut self,
-        renderer: &mut Renderer,
-        game: &mut Game,
-        size: (u32, u32),
-        alpha: f32,
-    ) -> Result<(), EngineError> {
-        self.collect(renderer, game)?;
-        if size != self.ui_size {
-            game.resize_ui(size.0, size.1)?;
-            let ui = game.ui_mut();
-            renderer.set_ui_textures(&ui.font, &[])?;
-            self.ui_size = size;
-        }
-        self.draws.clear();
-        self.env.time += 1.0 / 60.0;
-        self.open.time = self.env.time;
-        self.fill(game, alpha)?;
-        self.env.lights = [None; MAX_LIGHTS];
-        let flashes = game.flashes().filter(|_| game.place() == Place::Yard);
-        for (slot, (position, color)) in self.env.lights.iter_mut().zip(flashes) {
-            *slot = Some(Light { position: position + Vec3::Y * 0.6, range: 14.0, color, spot: None });
-        }
-        self.camera = Some(game.camera(alpha, FOV, renderer.aspect()).with_held_fov(HAND_FOV));
-        self.particles.0.clear();
-        self.particles.1.clear();
-        if game.place() == Place::Yard {
-            let batches = game.particles(alpha);
-            for (mine, theirs) in [(&mut self.particles.0, batches.alpha), (&mut self.particles.1, batches.additive)] {
-                mine.clear();
-                mine.extend_from_slice(theirs);
-            }
-            let mut palette = Palette::default();
-            if let (_, Some((_, held))) = game.hands(alpha, &mut palette) {
-                game.muzzle_flash(alpha, held, &mut self.particles.1);
-            }
-        }
-        Ok(())
-    }
-
-    /// Draws what `prepare` built under the game's UI.
-    pub fn present(
-        &mut self,
-        renderer: &mut Renderer,
-        game: &mut Game,
-        size: (u32, u32),
-        scopes: &mut Scopes,
-    ) -> Result<Outcome, EngineError> {
-        let env = if game.place() == Place::Yard { &self.env } else { &self.open };
-        let Some(camera) = &self.camera else { return Ok(Outcome::Skipped) };
-        let batches = Batches { alpha: &self.particles.0, additive: &self.particles.1 };
-        let layers = Layers {
-            ui: Some(game.ui_mut()),
-            particles: Some(ParticleLayer { batches: &batches, sprites: self.sprites }),
-        };
-        renderer.draw(size, camera, env, &self.draws, &layers, scopes)
     }
 }

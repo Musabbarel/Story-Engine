@@ -18,20 +18,21 @@ pub struct Person {
     pub dead: bool,
 }
 
-/// A `Person` per NPC, idle. The rig needs the action `idle`; `death` is played if it has one.
-pub fn people(npcs: &Npcs, rig: &Rig) -> Result<Vec<Person>, EngineError> {
-    let idle = rig
-        .character
-        .action("idle")
-        .ok_or_else(|| super::level::fail("person actions", "no idle", "an action idle"))?;
-    Ok((0..npcs.len())
-        .map(|i| Person {
-            player: Player::new(i as u32, idle),
-            action: u16::MAX,
-            previous: (npcs.position(i), npcs.anim(i).yaw),
-            dead: false,
+/// A `Person` per NPC, idle. `rigs` are in the order of `Names::characters`. Each needs the action `idle`; `death`
+/// is played if it has one.
+pub fn people(npcs: &Npcs, rigs: &[Rig]) -> Result<Vec<Person>, EngineError> {
+    (0..npcs.len())
+        .map(|i| {
+            let idle = rigs[npcs.character(i)].character.action("idle");
+            let idle = idle.ok_or_else(|| super::level::fail("person actions", "no idle", "an action idle"))?;
+            Ok(Person {
+                player: Player::new(i as u32, idle),
+                action: u16::MAX,
+                previous: (npcs.position(i), npcs.anim(i).yaw),
+                dead: false,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// Before `Npcs::step`.
@@ -41,19 +42,20 @@ pub fn remember(people: &mut [Person], npcs: &Npcs) {
     }
 }
 
-/// After the step's damage: clips, head turn and death. Footsteps go into `cues` as `step_sound`.
+/// After the step's damage: clips, head turn and death. Footsteps go into `cues` as `step_sound`, if any.
 /// `Npcs::events` stay for the game.
 pub fn animate(
     people: &mut [Person],
     npcs: &Npcs,
-    rig: &Rig,
+    rigs: &[Rig],
     events: &mut EventQueue<AnimEvent>,
     footstep_event: Option<usize>,
-    step_sound: u16,
+    step_sound: Option<u16>,
     cues: &mut Cues,
 ) {
-    let bones = (rig.skeleton.bone("neck"), rig.skeleton.bone("head"));
     for (i, actor) in people.iter_mut().enumerate() {
+        let rig = &rigs[npcs.character(i)];
+        let bones = (rig.skeleton.bone("neck"), rig.skeleton.bone("head"));
         if !actor.dead && npcs.health(i).is_some_and(|h| h.is_dead()) {
             actor.dead = true;
             if let Some(a) = rig.character.action("death") {
@@ -87,8 +89,8 @@ pub fn animate(
         let at = npcs.position(i);
         // Markers of a clip blended out after a stop are still steps; a corpse makes none.
         let feet = events.drain().filter(|e| Some(e.event) == footstep_event).count();
-        if feet > 0 && !actor.dead {
-            cues.push(step_sound, at);
+        if let Some(sound) = step_sound.filter(|_| feet > 0 && !actor.dead) {
+            cues.push(sound, at);
         }
     }
 }
@@ -97,7 +99,7 @@ pub fn animate(
 pub fn poses(
     people: &[Person],
     npcs: &Npcs,
-    armature: Mat4,
+    rigs: &[Rig],
     alpha: f32,
     mut emit: impl FnMut(usize, Mat4, &Palette, bool),
 ) {
@@ -111,6 +113,6 @@ pub fn poses(
             from.lerp(npcs.position(i), alpha),
         );
         a.player.render(alpha, &mut palette);
-        emit(i, model * armature, &palette, a.dead);
+        emit(i, model * rigs[npcs.character(i)].armature, &palette, a.dead);
     }
 }

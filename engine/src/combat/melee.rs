@@ -27,7 +27,7 @@ pub struct Melee {
     count: usize,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct MeleeSave {
     previous: Option<(Vec3, Vec3)>,
     hit: Vec<ObjectId>,
@@ -35,7 +35,13 @@ pub struct MeleeSave {
 }
 impl Melee {
     pub fn save(&self) -> MeleeSave {
-        MeleeSave { previous: self.previous, hit: self.hit[..self.count].to_vec(), layers: self.layers }
+        self.save_over(None)
+    }
+    /// `save` in the memory of an older one.
+    pub(crate) fn save_over(&self, old: Option<MeleeSave>) -> MeleeSave {
+        let hit = old.map(|o| o.hit).unwrap_or_default();
+        let hit = crate::core::pool::refill(hit, MAX_TARGETS, self.hit[..self.count].iter().copied());
+        MeleeSave { previous: self.previous, hit, layers: self.layers }
     }
     pub fn restore(&mut self, s: &MeleeSave) -> Result<(), EngineError> {
         if s.hit.len() > MAX_TARGETS || s.previous.is_some_and(|(a, b)| !a.is_finite() || !b.is_finite()) {

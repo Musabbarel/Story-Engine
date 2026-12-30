@@ -1,6 +1,6 @@
 //! Input-only regressions for the playable yard. Run slow cases individually with --release --ignored.
 mod common;
-use common::Driver;
+use common::*;
 use glam::{Vec3, vec3};
 use story_engine::core::input::{InputSampler, Key::*, MouseButton, RawEvent, Recorder};
 use story_engine::core::measure::{self, CountingAlloc};
@@ -15,7 +15,7 @@ fn take(d: &mut Driver, i: usize) {
     d.wait(2);
     d.tap(KeyE);
     d.wait(60);
-    assert_eq!(d.game.world().current, Some(i));
+    assert_eq!(d.game.stage.current, Some(i));
 }
 
 fn inside(p: Vec3) -> bool {
@@ -42,7 +42,7 @@ fn drop_at_boundary() {
     d.look_at(vec3(3., 1.65, 25.));
     d.tap(KeyG);
     d.wait(120);
-    let w = d.game.world();
+    let w = &d.game.stage;
     let p = w.bodies.get(w.items[0].body.unwrap()).unwrap().center();
     assert!(inside(p), "lost pistol at {p}");
 }
@@ -55,10 +55,10 @@ fn closing_door_leaves_an_exit() {
     d.tap(KeyE);
     d.wait(120);
     d.go(-10., -3.);
-    let w = d.game.world();
-    d.look_at(w.bodies.get(w.door.body.unwrap()).unwrap().center());
+    let w = &d.game.stage;
+    d.look_at(w.bodies.get(w.props[w.prop("door_01").unwrap()].prop.body.unwrap()).unwrap().center());
     d.tap(KeyE);
-    assert!(!d.game.world().door_open);
+    assert!(!d.game.stage.props[d.game.stage.prop("door_01").unwrap()].open);
     d.wait(120);
     assert!(d.walk(-10., -1., 100) || d.walk(-10., -5., 100), "trapped at {}", d.feet());
 }
@@ -69,21 +69,21 @@ fn empty_magazine_reload_and_swap() {
     for i in [2, 1, 0] {
         take(&mut d, i);
     }
-    assert_eq!(d.game.world().owned[..3], [true; 3]);
+    assert_eq!(d.game.stage.owned[..3], [true; 3]);
     d.look_at(vec3(2., 10., -5.));
     for _ in 0..13 {
         d.click();
         d.wait(20);
     }
-    assert_eq!(d.game.world().weapons[0].ammo(), 0);
+    assert_eq!(d.game.stage.weapons[0].ammo(), 0);
     d.tap(KeyR);
     d.wait(100);
-    assert_eq!(d.game.world().weapons[0].ammo(), 12);
+    assert_eq!(d.game.stage.weapons[0].ammo(), 12);
     for (key, i) in [(Digit2, 1), (Digit3, 2), (Digit1, 0)] {
         d.click();
         d.tap(key);
         d.wait(120);
-        assert_eq!(d.game.world().current, Some(i));
+        assert_eq!(d.game.stage.current, Some(i));
     }
 }
 
@@ -97,15 +97,15 @@ fn choice_keys_do_not_swap_weapons() {
     d.look_at(vec3(10., 1.4, 11.));
     d.tap(KeyE);
     d.wait(260);
-    assert!(d.game.world().choices > 0);
+    assert!(d.game.stage.choices > 0);
     d.go(4., 9.);
     for key in [Digit3, Digit2, Digit1] {
-        if d.game.world().choices > 0 {
+        if d.game.stage.choices > 0 {
             d.tap(key);
-            assert_eq!(d.game.world().wanted, Some(0));
+            assert_eq!(d.game.stage.wanted, Some(0));
         }
     }
-    assert_eq!(d.game.world().choices, 0);
+    assert_eq!(d.game.stage.choices, 0);
 }
 
 #[test]
@@ -116,21 +116,21 @@ fn carry_blocks_fire_and_reset_releases() {
     d.go(-7., 5.6);
     d.look_at(vec3(-7., 0.3, 4.));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     d.click();
     d.wait(30);
-    assert_eq!(d.game.world().weapons[0].ammo(), 12);
+    assert_eq!(d.game.stage.weapons[0].ammo(), 12);
     d.walk(-10., -3., 220);
     d.tap(F5);
-    assert!(d.game.world().carried.is_none());
-    assert_eq!(d.game.world().owned, [false; 4]);
+    assert!(d.game.stage.carried.is_none());
+    assert_eq!(d.game.stage.owned, [false; 4]);
 }
 
 #[test]
 #[ignore = "slow: 50 full destruction cycles"]
 fn fifty_resets() {
     let mut d = Driver::new();
-    let baseline = d.game.world().bodies.iter().count();
+    let baseline = d.game.stage.bodies.iter().count();
     for cycle in 0..50 {
         take(&mut d, 0);
         d.go(2., 0.);
@@ -149,12 +149,12 @@ fn fifty_resets() {
             }
         }
         for i in 0..3 {
-            assert!(d.game.world().fractures.detached(i) > 0, "cycle {cycle}, object {i}");
+            assert!(d.game.stage.fractures.detached(i) > 0, "cycle {cycle}, object {i}");
         }
         d.tap(F5);
-        assert_eq!(d.game.world().bodies.iter().count(), baseline);
+        assert_eq!(d.game.stage.bodies.iter().count(), baseline);
         for i in 0..3 {
-            assert_eq!(d.game.world().fractures.detached(i), 0);
+            assert_eq!(d.game.stage.fractures.detached(i), 0);
         }
         d.inputs.clear();
     }
@@ -167,7 +167,7 @@ fn random_walk() {
     for seed in 1..=5 {
         let mut d = Driver::new();
         take(&mut d, 0);
-        let max_bodies = d.game.world().bodies.iter().count() + 1 + d.game.level().pieces.len();
+        let max_bodies = d.game.stage.bodies.iter().count() + 1 + d.game.stage.content.level.pieces.len();
         let mut sampler = InputSampler::new(d.game.action_map().clone());
         let mut r = seed as u32;
         let mut next = || {
@@ -202,7 +202,7 @@ fn random_walk() {
             measure::section_begin();
             d.game.step(&input);
             allocs += measure::section_end();
-            let w = d.game.world();
+            let w = &d.game.stage;
             assert!(w.walker.player.velocity.is_finite() && w.view().is_finite() && d.feet().is_finite(), "{seed}/{n}");
             let mut count = 0;
             for (h, b) in w.bodies.iter() {
@@ -241,10 +241,10 @@ fn drop_during_reload_removes_held_model() {
     d.wait(25);
     d.tap(KeyR);
     d.wait(10);
-    assert_eq!(d.game.world().weapons[0].state(), story_engine::combat::WeaponState::Reloading);
+    assert_eq!(d.game.stage.weapons[0].state(), story_engine::combat::WeaponState::Reloading);
     d.tap(KeyG);
-    assert!(!d.game.world().owned[0]);
-    assert!(d.game.hands(1., &mut Default::default()).1.is_none(), "pistol drawn twice");
+    assert!(!d.game.stage.owned[0]);
+    assert!(d.game.stage.hands(1., &mut Default::default()).unwrap().1.is_none(), "pistol drawn twice");
 }
 
 #[test]
@@ -335,16 +335,16 @@ fn shooting() {
     d.wait(30);
     d.go(10., 9.4);
     for name in ["npc_guard", "npc_walker"] {
-        let id = d.game.world().npcs.id(name).unwrap();
+        let id = d.game.stage.npcs.id(name).unwrap();
         for _ in 0..5 {
-            d.look_at(d.game.world().npcs.position(id) + Vec3::Y);
+            d.look_at(d.game.stage.npcs.position(id) + Vec3::Y);
             d.click();
             d.wait(30);
         }
-        eprintln!("{name} dead {}", d.game.world().actors[id].dead);
+        eprintln!("{name} dead {}", d.game.stage.actors[id].dead);
     }
-    assert_eq!(d.game.world().weapons[0].ammo(), 1);
-    let w = d.game.world();
+    assert_eq!(d.game.stage.weapons[0].ammo(), 1);
+    let w = &d.game.stage;
     assert!(w.actors[w.npcs.id("npc_walker").unwrap()].dead);
 }
 
@@ -355,11 +355,12 @@ fn resize_during_play() {
     take(&mut d, 0);
     for (x, y) in [(1280, 720), (1, 1), (1, 2000), (1920, 1080), (1024, 768), (2560, 1080)] {
         d.step();
-        d.game.resize_ui(x, y).unwrap();
+        let font = story_engine::ui::Font::load(story_engine::ui::DEFAULT_FONT, y, false).unwrap();
+        *d.game.ui() = story_engine::ui::Ui::new(font, x, 4096);
         let ui = d.game.draw_ui(60);
         ui.check().unwrap();
         assert!(ui.font.missing().next().is_none());
-        assert_eq!(d.game.world().current, Some(0));
+        assert_eq!(d.game.stage.current, Some(0));
     }
 }
 
@@ -378,7 +379,7 @@ fn interrupt_walk() {
     sampler.apply(RawEvent::Key { key: F5, down: false });
     sampler.apply(RawEvent::Key { key: F9, down: true });
     let load = sampler.sample();
-    let fresh = d.game.snapshot();
+    let fresh = snapshot(&mut d.game);
     for end in 0..=inputs.len() {
         for step in &inputs[..end] {
             d.game.step(step);
@@ -386,10 +387,10 @@ fn interrupt_walk() {
         let before = d.feet();
         d.game.step(&load);
         assert_eq!(d.feet(), before, "load {end}");
-        assert_eq!(d.game.world().steps, end as u64);
-        assert_eq!(d.game.world().notice.0, "hud.load_failed");
+        assert_eq!(d.game.stage.steps, end as u64);
+        assert_eq!(d.game.stage.notice.0, "hud.load_failed");
         d.game.step(&reset);
-        assert_eq!(d.game.snapshot(), fresh, "reset {end}");
+        assert_eq!(snapshot(&mut d.game), fresh, "reset {end}");
     }
 }
 
@@ -411,9 +412,9 @@ fn dropped_sword_cannot_break_brick() {
         d.look_at(vec3(14., 1.65, 3.));
         d.tap(KeyG);
         d.look_at(vec3(14., 1., -5.));
-        assert!(!d.game.world().owned[1]);
+        assert!(!d.game.stage.owned[1]);
         d.wait(35);
-        assert_eq!(d.game.world().fractures.detached(2), 0, "swing={swing}");
+        assert_eq!(d.game.stage.fractures.detached(2), 0, "swing={swing}");
     }
 }
 
@@ -428,12 +429,12 @@ fn carry_route() {
     d.go(-9., 5.6);
     d.go(-7., 5.6);
     let crate_pos = |d: &Driver| {
-        let w = d.game.world();
-        w.bodies.get(w.crates[6].body.unwrap()).unwrap().center()
+        let w = &d.game.stage;
+        w.bodies.get(w.props[6].prop.body.unwrap()).unwrap().center()
     };
     d.look_at(crate_pos(&d));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     d.walk(-10., -1., 200);
     d.walk(-10., -5., 160);
     assert!(d.feet().z < -4. && crate_pos(&d).z < -4.);
@@ -446,7 +447,7 @@ fn carry_route() {
     d.wait(60);
     assert!(inside(crate_pos(&d)));
     d.tap(KeyE);
-    assert!(d.game.world().carried.is_none());
+    assert!(d.game.stage.carried.is_none());
     d.look_at(d.feet());
     d.wait(90);
     assert!(inside(d.feet()) && inside(crate_pos(&d)));
@@ -462,18 +463,18 @@ fn range() {
     d.look_at(vec3(6., 1., -5.));
     d.click();
     d.wait(40);
-    assert_ne!(d.game.world().fractures.detached(0), 0);
+    assert_ne!(d.game.stage.fractures.detached(0), 0);
     d.go(6., -8.);
     d.look_at(vec3(6., 1.5, -9.));
     d.click();
     d.wait(40);
-    assert!(d.game.world().targets[0].hits > 0);
+    assert!(d.game.rules.targets[0].hits > 0);
     d.go(8., -6.);
     d.go(8., 0.);
     d.look_at(vec3(10., 1.5, -12.));
     d.click();
     d.wait(40);
-    assert!(d.game.world().targets[1].hits > 0);
+    assert!(d.game.rules.targets[1].hits > 0);
 }
 
 #[test]
@@ -488,13 +489,13 @@ fn drop_and_recover() {
         d.click();
         d.tap(KeyG);
         d.wait(120);
-        let w = d.game.world();
+        let w = &d.game.stage;
         let at = w.bodies.get(w.items[i].body.unwrap()).unwrap().center();
         assert!(inside(at), "{i} at {at}");
         d.look_at(at);
         d.tap(KeyE);
         d.wait(100);
-        assert!(d.game.world().owned[i], "{i} at {at} from {}", d.feet());
+        assert!(d.game.stage.owned[i], "{i} at {at} from {}", d.feet());
     }
 }
 
@@ -505,7 +506,7 @@ fn resume_dialogue_replay() {
     d.look_at(vec3(10., 1.4, 11.));
     d.tap(KeyE);
     d.wait(45);
-    assert!(!d.game.world().story.idle());
+    assert!(!d.game.stage.story.idle());
     let before = d.feet();
     d.tap(Escape);
     d.tap(Escape);
@@ -538,21 +539,21 @@ fn supported_glass() {
     d.go(-7., 5.6);
     d.look_at(vec3(-7., 0.3, 4.));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     d.walk(-7., 0., 160);
     d.walk(6., 0., 350);
     d.walk(6., -3.8, 160);
     d.look_at(vec3(6., 0., -5.));
     d.wait(60);
-    let w = d.game.world();
-    let at = w.bodies.get(w.crates[6].body.unwrap()).unwrap().center();
+    let w = &d.game.stage;
+    let at = w.bodies.get(w.props[6].prop.body.unwrap()).unwrap().center();
     eprintln!("glass feet {} box {at} detached {}", d.feet(), w.fractures.detached(0));
     assert!(at.distance(vec3(6., 0.7, -5.)) < 1.);
     d.tap(KeyE);
     d.look_at(vec3(6., 1.6, -5.));
     d.click();
     d.walk(6., -6., 120);
-    assert_ne!(d.game.world().fractures.detached(0), 0);
+    assert_ne!(d.game.stage.fractures.detached(0), 0);
     assert!(inside(d.feet()));
 }
 
@@ -563,23 +564,23 @@ fn guard_and_crate() {
     d.go(-7., 5.6);
     d.look_at(vec3(-7., 0.3, 4.));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     d.walk(-7., 1., 140);
     d.walk(10., 2., 400);
     d.walk(10., 9.4, 180);
     d.look_at(vec3(10., 1.4, 11.));
     d.wait(60);
-    let w = d.game.world();
-    let at = w.bodies.get(w.crates[6].body.unwrap()).unwrap().center();
+    let w = &d.game.stage;
+    let at = w.bodies.get(w.props[6].prop.body.unwrap()).unwrap().center();
     eprintln!("guard feet {} box {at}", d.feet());
-    assert!(at.distance(w.npcs.position(w.guard) + Vec3::Y) < 1.5);
+    assert!(at.distance(w.npcs.position(w.npcs.id("npc_guard").unwrap()) + Vec3::Y) < 1.5);
     d.tap(KeyE);
-    assert!(d.game.world().story.idle() && d.game.world().carried.is_none());
+    assert!(d.game.stage.story.idle() && d.game.stage.carried.is_none());
     d.walk(10., 11., 65);
     d.look_at(vec3(10., 1.4, 11.));
     d.tap(KeyE);
     assert!(inside(d.feet()));
-    assert!(inside(d.game.world().npcs.position(d.game.world().guard)));
+    assert!(inside(d.game.stage.npcs.position(d.game.stage.npcs.id("npc_guard").unwrap())));
 }
 
 #[test]
@@ -592,23 +593,23 @@ fn armed_dialogue() {
     d.go(10., 9.4);
     d.look_at(vec3(10., 1.4, 11.));
     d.tap(KeyE);
-    assert!(!d.game.world().story.idle());
+    assert!(!d.game.stage.story.idle());
     d.click();
     d.wait(25);
     d.tap(KeyR);
     d.wait(10);
     d.tap(Digit2);
     d.wait(40);
-    assert_eq!(d.game.world().current, Some(1));
+    assert_eq!(d.game.stage.current, Some(1));
     d.tap(KeyG);
     d.wait(180);
-    assert!(!d.game.world().owned[1]);
+    assert!(!d.game.stage.owned[1]);
     for _ in 0..2 {
-        assert!(d.game.world().choices > 0);
+        assert!(d.game.stage.choices > 0);
         d.tap(Digit1);
         d.wait(280);
     }
-    assert!(d.game.world().story.idle());
+    assert!(d.game.stage.story.idle());
 }
 
 #[test]
@@ -620,7 +621,7 @@ fn sword_drop_at_wall() {
     d.look_at(vec3(-12., 1.65, -3.));
     d.key(KeyG, true);
     d.step();
-    let w = d.game.world();
+    let w = &d.game.stage;
     let pose = w.bodies.get(w.items[1].body.unwrap()).unwrap().pose();
     // The blade ends at local -1.2 m. The near face of the 30 cm jamb is z=-2.85.
     let tip = pose.position() + pose.rotation() * vec3(0., 0., -1.2);
@@ -634,16 +635,16 @@ fn crate_at_closed_door() {
     d.go(-7., 5.6);
     d.look_at(vec3(-7., 0.3, 4.));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     d.walk(-10., 0., 180);
     d.walk(-10., -3., 150);
     d.look_at(d.feet());
     d.tap(KeyE);
     d.wait(120);
-    let w = d.game.world();
-    let p = w.bodies.get(w.crates[6].body.unwrap()).unwrap().center();
+    let w = &d.game.stage;
+    let p = w.bodies.get(w.props[6].prop.body.unwrap()).unwrap().center();
     eprintln!("closed door feet {} crate {p}", d.feet());
-    assert!(inside(p) && inside(d.feet()) && !w.door_open && w.carried.is_none());
+    assert!(inside(p) && inside(d.feet()) && !w.props[w.prop("door_01").unwrap()].open && w.carried.is_none());
     assert!(d.walk(-10., 1., 160));
 }
 
@@ -653,11 +654,11 @@ fn carried_crate_cannot_force_the_door() {
     d.go(-7., 5.6);
     d.look_at(vec3(-7., 0.3, 4.));
     d.tap(KeyE);
-    assert_eq!(d.game.world().carried, Some(6));
+    assert_eq!(d.game.stage.carried, Some(6));
     let mut widest = 0f32;
     let mut watch = |g: &story_engine_game::Game| {
-        let w = g.world();
-        widest = widest.max(w.bodies.hinge_angle(w.hinge).unwrap().abs());
+        let w = &g.stage;
+        widest = widest.max(w.bodies.hinge_angle(w.props[w.prop("door_01").unwrap()].hinge.unwrap()).unwrap().abs());
         false
     };
     d.walk_until(-10., 0., 180, &mut watch);
@@ -678,11 +679,11 @@ fn walking_away_ends_the_dialogue() {
         d.look_at(vec3(10., 1.4, 11.));
         d.tap(KeyE);
         d.wait(260);
-        assert!(d.game.world().choices > 0);
+        assert!(d.game.stage.choices > 0);
         d.go(10., 8.);
-        assert!(d.game.world().choices > 0, "still in talking range");
+        assert!(d.game.stage.choices > 0, "still in talking range");
         d.go(10., 6.);
-        assert!(d.game.world().story.idle());
-        assert_eq!(d.game.world().choices, 0);
+        assert!(d.game.stage.story.idle());
+        assert_eq!(d.game.stage.choices, 0);
     }
 }

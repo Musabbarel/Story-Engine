@@ -10,7 +10,8 @@ use super::{MAX_NPCS, MAX_POINTS, NPC_LAYER, SOLID, nav};
 use crate::combat::{Damage, Death, Health, Outcome};
 use crate::core::error::{self, EngineError, Errors};
 use crate::core::event::EventQueue;
-use crate::core::pool::{Handle, WhenFull};
+use crate::core::names::closest;
+use crate::core::pool::{Handle, WhenFull, refill, remake};
 use crate::physics::{
     Bodies, Body, Character, CharacterConfig, CharacterInput, ObjectId, Overlap, Pose, Scene, Shape, StaticWorld,
 };
@@ -182,7 +183,7 @@ struct Binding {
     arrived: Vec<Option<u16>>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct SavedNpc {
     name: String,
     position: [f32; 3],
@@ -332,6 +333,11 @@ impl Npcs {
     }
     pub fn anim(&self, npc: usize) -> Anim {
         self.npcs[npc].anim
+    }
+    /// Whom an attack of this step is meant for and the health it takes. The caller decides whether it reaches.
+    pub fn strike(&self, npc: usize) -> Option<(Target, f32)> {
+        let State::Attack(target) = self.state(npc) else { return None };
+        self.set.defs[npc].attack.filter(|_| self.anim(npc).attack).map(|a| (target, a.damage))
     }
     /// The animation action of the character to play.
     pub fn action_name(&self, npc: usize, action: u16) -> &str {
@@ -630,24 +636,32 @@ impl Npcs {
     // ------------------------------------------------------------ saves
 
     pub fn save(&self) -> NpcsSave {
+        self.save_over(None)
+    }
+
+    /// `save` in the memory of an older one of the same data.
+    fn save_over(&self, old: Option<NpcsSave>) -> NpcsSave {
+        let (points, blocked, npcs) = old.map(|o| (o.points, o.blocked, o.npcs)).unwrap_or_default();
+        let same = |mut to: String, name: &String| {
+            to.clone_from(name);
+            to
+        };
         NpcsSave {
             step: self.step,
-            points: self.set.points.iter().map(|p| p.0.clone()).collect(),
-            blocked: self.blocked.iter().map(|&b| [b as u64, (b >> 64) as u64]).collect(),
-            npcs: self
-                .npcs
-                .iter()
-                .zip(&self.set.defs)
-                .map(|(n, d)| SavedNpc {
-                    name: d.name.clone(),
+            points: remake(points, self.set.points.iter().map(|p| &p.0), same),
+            blocked: refill(blocked, 0, self.blocked.iter().map(|&b| [b as u64, (b >> 64) as u64])),
+            npcs: remake(npcs, self.npcs.iter().zip(&self.set.defs), |old, (n, d)| {
+                let path = refill(old.mind.path, MAX_POINTS + 1, n.mind.path.iter().copied());
+                SavedNpc {
+                    name: same(old.name, &d.name),
                     position: n.body.position.to_array(),
-                    mind: n.mind.clone(),
+                    mind: Mind { path, ..n.mind },
                     health: n.health.map(|h| h.current()),
                     velocity: n.body.velocity.to_array(),
                     airborne: n.body.ground().is_none(),
                     speed: n.speed,
-                })
-                .collect(),
+                }
+            }),
             dialogue: self.dialogue,
         }
     }
@@ -726,9 +740,16 @@ impl Npcs {
     }
 
     pub fn save_with_bodies(&self) -> NpcsBodiesSave {
+        self.save_with_bodies_over(None)
+    }
+
+    /// `save_with_bodies` in the memory of an older one of the same data.
+    pub(crate) fn save_with_bodies_over(&self, old: Option<NpcsBodiesSave>) -> NpcsBodiesSave {
+        let (state, actors) = old.map(|o| (o.state, o.actors)).unzip();
+        let actor = |n: &Npc| (n.body.body(), n.body.save(), n.anim, n.lost);
         NpcsBodiesSave {
-            state: self.save(),
-            actors: self.npcs.iter().map(|n| (n.body.body(), n.body.save(), n.anim, n.lost)).collect(),
+            state: self.save_over(state),
+            actors: refill(actors.unwrap_or_default(), 0, self.npcs.iter().map(actor)),
             arrived: self.arrived,
         }
     }

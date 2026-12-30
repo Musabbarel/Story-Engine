@@ -1,0 +1,2 @@
+// Every field has a default; see docs/ai/fps.md. Crates and doors are props by default.
+(level: "test_world")

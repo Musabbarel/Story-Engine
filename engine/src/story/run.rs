@@ -196,6 +196,8 @@ pub struct Story {
     on_event: Vec<Vec<u16>>,
     focus: Option<(u16, Option<u16>)>,
     hold: u32,
+    /// `Hold` interactions are held; false: one press does it. A setting of the player, not saved.
+    pub hold_to_press: bool,
     /// The button must be released before it can do anything again.
     pub(crate) latch: bool,
     was_held: bool,
@@ -283,6 +285,7 @@ impl Story {
             on_event,
             focus: None,
             hold: 0,
+            hold_to_press: true,
             latch: false,
             was_held: false,
             inspecting: false,
@@ -301,8 +304,13 @@ impl Story {
         self.p.find(space, name)
     }
 
+    /// All names of a space; the index is the id.
+    pub fn names(&self, space: Space) -> &[Arc<str>] {
+        &self.p.names[space as usize]
+    }
+
     pub fn name(&self, space: Space, id: u16) -> &str {
-        self.p.names[space as usize].get(usize::from(id)).map_or("?", String::as_str)
+        self.p.names[space as usize].get(usize::from(id)).map_or("?", |n| n)
     }
 
     /// Text of a line in the active language, else in the fallback. Placeholders not expanded.
@@ -1177,6 +1185,7 @@ impl Story {
         let kind = p.interactables[usize::from(id)].kind;
         let fire = match kind {
             UseKind::Press | UseKind::Inspect(_) => edge,
+            UseKind::Hold(_) if !self.hold_to_press => edge,
             UseKind::Hold(n) => {
                 if edge || self.hold > 0 {
                     self.hold += 1;

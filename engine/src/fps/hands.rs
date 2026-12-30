@@ -11,9 +11,12 @@ use crate::core::event::EventQueue;
 use crate::core::pool::Handle;
 use crate::physics::{Bodies, Body, BodyDesc, Filter, Layers, ObjectId, Pose, Scene, Shape, StaticWorld, SurfaceId};
 
-/// The slot whose key (by action name, in slot order) was pressed.
+/// The input action of each slot, as far as there are keys for them.
+pub const SLOTS: [&str; 9] = ["slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9"];
+
+/// The slot whose key (by action name, in slot order) was pressed. There need not be a key for each.
 pub fn slot_key(pad: Pad, keys: &[&str]) -> Option<usize> {
-    keys.iter().position(|n| pad.pressed(n))
+    keys.iter().position(|n| pad.map.action(n).is_some_and(|a| pad.input.pressed(a)))
 }
 
 /// Wheel notches of this step, from the actions `next_item` and `previous_item`.
@@ -131,7 +134,7 @@ pub enum Toss {
 
 /// Hold `fire` to draw back, let go to throw. The hands need the clips named here, the throw one with a
 /// `release` event.
-pub struct Throw {
+pub struct Throw<'a> {
     /// Explosive kind.
     pub kind: u16,
     /// Metres per second along the view, and the lift on top.
@@ -141,9 +144,9 @@ pub struct Throw {
     pub recover: u8,
     /// What it is made of, for its bounce.
     pub surface: SurfaceId,
-    pub hold_clip: &'static str,
-    pub throw_clip: &'static str,
-    pub idle_clip: &'static str,
+    pub hold_clip: &'a str,
+    pub throw_clip: &'a str,
+    pub idle_clip: &'a str,
 }
 
 /// What a throw acts on.
@@ -186,7 +189,7 @@ pub struct ThrowKeys {
     pub release: bool,
 }
 
-impl Throw {
+impl Throw<'_> {
     /// One step. `stock` falls by one with each throw. The caller takes the empty slot away.
     pub fn step(&self, state: Toss, keys: ThrowKeys, stock: &mut u8, p: ThrowParts) -> Toss {
         let next = match state {

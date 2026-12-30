@@ -2,7 +2,7 @@
 use crate::combat::{BLAST_SPEED, Damage};
 use crate::core::error::{EngineError, Errors, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
-use crate::core::pool::{Handle, WhenFull};
+use crate::core::pool::{Handle, WhenFull, refill, remake};
 use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Motion, Pose, Shape};
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -133,13 +133,13 @@ enum State {
     Gone,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     mesh: u32,
     origin: Transform,
     pieces: Vec<(State, Transform)>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Transform([f32; 3], [f32; 4]);
 impl From<Pose> for Transform {
     fn from(p: Pose) -> Self {
@@ -643,30 +643,27 @@ impl Fractures {
     }
     /// Save between steps. An empty piece list means the parent is intact.
     pub fn save(&self, b: &Bodies) -> Vec<Saved> {
-        self.objects
-            .iter()
-            .map(|o| {
-                if let Some(h) = o.intact {
-                    return Saved { mesh: o.mesh, origin: b.get(h).unwrap().pose().into(), pieces: vec![] };
+        self.save_over(b, Vec::new())
+    }
+    /// `save` in the memory of an older one.
+    fn save_over(&self, b: &Bodies, old: Vec<Saved>) -> Vec<Saved> {
+        remake(old, self.objects.iter(), |old, o| {
+            let room = o.pieces.len();
+            if let Some(h) = o.intact {
+                let pieces = refill(old.pieces, room, []);
+                return Saved { mesh: o.mesh, origin: b.get(h).unwrap().pose().into(), pieces };
+            }
+            let piece = |p: &Piece| {
+                if let Some(body) = p.body.and_then(|h| b.get(h))
+                    && matches!(p.state, State::Moving { .. })
+                {
+                    let moving = State::Moving { velocity: body.velocity().into(), spin: body.spin().into() };
+                    return (moving, body.pose().into());
                 }
-                let pieces = o
-                    .pieces
-                    .iter()
-                    .map(|p| {
-                        if let Some(body) = p.body.and_then(|h| b.get(h))
-                            && matches!(p.state, State::Moving { .. })
-                        {
-                            return (
-                                State::Moving { velocity: body.velocity().into(), spin: body.spin().into() },
-                                body.pose().into(),
-                            );
-                        }
-                        (p.state, p.fixed.pose.into())
-                    })
-                    .collect();
-                Saved { mesh: o.mesh, origin: o.pose.into(), pieces }
-            })
-            .collect()
+                (p.state, p.fixed.pose.into())
+            };
+            Saved { mesh: o.mesh, origin: o.pose.into(), pieces: refill(old.pieces, room, o.pieces.iter().map(piece)) }
+        })
     }
     /// Restore into a freshly registered scene. No mutation on invalid input.
     pub fn restore(&mut self, saved: &[Saved], b: &mut Bodies) -> Result<(), Errors> {
@@ -676,14 +673,20 @@ impl Fractures {
     }
 
     pub fn save_with_bodies(&self, b: &Bodies) -> FracturesSave {
+        self.save_with_bodies_over(b, None)
+    }
+
+    /// `save_with_bodies` in the memory of an older one.
+    pub(crate) fn save_with_bodies_over(&self, b: &Bodies, old: Option<FracturesSave>) -> FracturesSave {
+        let (objects, handles, pool) = old.map(|o| (o.objects, o.handles, o.pool)).unwrap_or_default();
         FracturesSave {
-            objects: self.save(b),
-            handles: self
-                .objects
-                .iter()
-                .map(|o| if o.intact.is_some() { vec![o.intact] } else { o.pieces.iter().map(|p| p.body).collect() })
-                .collect(),
-            pool: self.pool.iter().copied().collect(),
+            objects: self.save_over(b, objects),
+            handles: remake(handles, self.objects.iter(), |old, o| {
+                let pieces = if o.intact.is_some() { &[][..] } else { &o.pieces[..] };
+                let bodies = pieces.iter().map(|p| p.body);
+                refill(old, o.pieces.len().max(1), o.intact.map(Some).into_iter().chain(bodies))
+            }),
+            pool: refill(pool, CAPACITY, self.pool.iter().copied()),
         }
     }
 

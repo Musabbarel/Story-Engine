@@ -10,11 +10,13 @@ pub enum Size {
     Small,
     Body,
     Subtitle,
+    /// Subtitles for who needs them larger.
+    SubtitleLarge,
     Large,
 }
 impl Size {
     pub fn px(self) -> f32 {
-        [24., 32., 46., 92.][self as usize]
+        [24., 32., 46., 60., 92.][self as usize]
     }
     pub fn line_height(self) -> f32 {
         (self.px() * 1.25).ceil()
@@ -29,8 +31,8 @@ pub(super) struct Glyph {
 }
 pub struct Font<'a> {
     face: FontRef<'a>,
-    glyphs: HashMap<char, [Glyph; 4]>,
-    fallback: [Glyph; 4],
+    glyphs: HashMap<char, [Glyph; 5]>,
+    fallback: [Glyph; 5],
     pixels: Vec<u8>,
     pub(super) scale: f32,
     seen: Vec<u64>,
@@ -61,10 +63,10 @@ impl<'a> Font<'a> {
                 }
             }
         }
-        let mut fallback = [Glyph::default(); 4];
+        let mut fallback = [Glyph::default(); 5];
         let mut glyphs = HashMap::new();
         let (mut x, mut y, mut row) = (1usize, 27usize, 0usize);
-        for size in [Size::Small, Size::Body, Size::Subtitle, Size::Large] {
+        for size in [Size::Small, Size::Body, Size::Subtitle, Size::SubtitleLarge, Size::Large] {
             let i = size as usize;
             let px = size.px();
             fallback[i] = Glyph { uv: Rect(2., 1., 16., 24.), offset: [0., px * 0.15], advance: px * 0.55, id: 0 };
@@ -103,7 +105,7 @@ impl<'a> Font<'a> {
                     g.offset = [b.min.x / scale, (font.ascent() + b.min.y) / scale];
                     x += w + 2;
                 }
-                glyphs.entry(c).or_insert([Glyph::default(); 4])[i] = g;
+                glyphs.entry(c).or_insert([Glyph::default(); 5])[i] = g;
             }
         }
         if glyphs.is_empty() {

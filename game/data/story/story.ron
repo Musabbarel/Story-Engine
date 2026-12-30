@@ -1,5 +1,7 @@
 (
     config: (fallback: "tr"),
+    // What the breakable things of the level wait for.
+    events: ["glass_broken", "wood_broken", "brick_broken"],
     actors: [(id: "npc_guard", name: "name.guard"), (id: "npc_walker", name: "name.walker")],
     interactables: [
         (id: "door", prompt: "prompt.door", distance: 2.5, kind: Press),

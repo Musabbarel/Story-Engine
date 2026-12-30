@@ -32,7 +32,8 @@ impl Radians {
 pub struct SurfaceId(pub u16);
 
 /// 32 collision layers as bits. An object is seen by a query when they share at least one bit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+/// The default is `NONE`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Layers(pub u32);
 
 impl Layers {
@@ -224,7 +225,7 @@ pub(super) struct UnitMass {
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Hull {
-    pub(super) points: Vec<Vec3>,
+    pub(super) points: Arc<[Vec3]>,
     /// Outward normal and range in `corners`.
     faces: Vec<(Vec3, u16, u16)>,
     corners: Vec<u8>,
@@ -284,7 +285,7 @@ impl Hull {
         let center = center + p[0];
         let inner = planes.iter().map(|(n, d)| d - n.dot(center)).fold(f64::INFINITY, f64::min);
         let mass = UnitMass { volume: volume as f32, center: center.as_vec3(), inertia: inertia.as_mat3() };
-        Self { points: points.to_vec(), faces, corners, mass, inner_radius: inner as f32 }
+        Self { points: points.into(), faces, corners, mass, inner_radius: inner as f32 }
     }
 }
 

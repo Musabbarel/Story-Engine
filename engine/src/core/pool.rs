@@ -296,15 +296,51 @@ pub(crate) struct PoolSave<T> {
     items: Vec<T>,
 }
 
+impl<T> Default for PoolSave<T> {
+    fn default() -> Self {
+        let [generations, dense, age, free] = [(); 4].map(|()| Vec::new());
+        PoolSave { generations, dense, age, free, items: Vec::new() }
+    }
+}
+
+/// `items` in the memory of `old`, with room for `room` from the first time on: a save that is made over an older
+/// one allocates nothing.
+pub(crate) fn refill<T>(mut old: Vec<T>, room: usize, items: impl IntoIterator<Item = T>) -> Vec<T> {
+    old.clear();
+    old.reserve(room);
+    old.extend(items);
+    old
+}
+
+/// [`refill`] for items with memory of their own: `make` gets the one that stood in the same place.
+pub(crate) fn remake<T: Default, I>(
+    mut old: Vec<T>,
+    items: impl Iterator<Item = I>,
+    make: impl Fn(T, I) -> T,
+) -> Vec<T> {
+    let mut n = 0;
+    for item in items {
+        if n == old.len() {
+            old.push(T::default());
+        }
+        old[n] = make(std::mem::take(&mut old[n]), item);
+        n += 1;
+    }
+    old.truncate(n);
+    old
+}
+
 impl<T: Clone> Pool<T> {
     /// Every removal advances the generation or retires its slot.
     pub(crate) fn spawn_count(&self) -> u64 {
         self.slots.iter().map(|s| u64::from(s.generation)).sum::<u64>() + self.len() as u64 + self.stats.retired as u64
     }
 
-    pub(crate) fn snapshot(&self) -> PoolSave<T> {
-        let chain = |mut slot| {
-            let mut list = Vec::new();
+    /// `old` is an earlier snapshot, for its memory.
+    pub(crate) fn snapshot(&self, old: PoolSave<T>) -> PoolSave<T> {
+        let room = self.slots.len();
+        let chain = |list: Vec<u32>, mut slot| {
+            let mut list = refill(list, room, []);
             while slot != NIL {
                 list.push(slot);
                 slot = self.slots[slot as usize].next;
@@ -312,11 +348,11 @@ impl<T: Clone> Pool<T> {
             list
         };
         PoolSave {
-            generations: self.slots.iter().map(|s| s.generation).collect(),
-            dense: self.dense_to_slot.clone(),
-            age: chain(self.oldest),
-            free: chain(self.free_head),
-            items: self.items.clone(),
+            generations: refill(old.generations, room, self.slots.iter().map(|s| s.generation)),
+            dense: refill(old.dense, room, self.dense_to_slot.iter().copied()),
+            age: chain(old.age, self.oldest),
+            free: chain(old.free, self.free_head),
+            items: refill(old.items, room, self.items.iter().cloned()),
         }
     }
 

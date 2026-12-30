@@ -11,6 +11,7 @@ use story_engine::core::error::{self, EngineError, Errors};
 use story_engine::core::input::ActionMap;
 use story_engine::core::names::Names;
 use story_engine::core::system::Scheduler;
+use story_engine::fps::{SoundSet, StageDef};
 use story_engine::npc::{CharacterNames, NpcSet};
 use story_engine::particles::Effect;
 use story_engine::story::{Story, play};
@@ -135,6 +136,8 @@ enum Kind {
     Input,
     Budgets,
     AssetProfile,
+    Stage,
+    Sounds,
     Table,
 }
 
@@ -152,6 +155,8 @@ impl Kind {
             Kind::Input => "input",
             Kind::Budgets => "budgets",
             Kind::AssetProfile => "asset profiles",
+            Kind::Stage => "stages",
+            Kind::Sounds => "sounds",
             Kind::Table => "tables",
         }
     }
@@ -180,6 +185,12 @@ fn classify(path: &Path) -> Option<(Kind, PathBuf)> {
     }
     if name == "budgets.ron" {
         return file(Kind::Budgets);
+    }
+    if name == "stage.ron" {
+        return file(Kind::Stage);
+    }
+    if name == "sounds.ron" {
+        return whole(Kind::Sounds, dir);
     }
     if matches!(name, "input.ron" | "bindings.ron" | "menu.ron") || name.ends_with(".input.ron") {
         return file(Kind::Input);
@@ -624,6 +635,14 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     }
     for path in run.of(Kind::Input) {
         run.errors.extend(ActionMap::load(&path).err());
+    }
+    for path in run.of(Kind::Stage) {
+        run.not_checked.insert("stage.ron names of models, items, spawns and materials (the game loads them)".into());
+        run.errors.extend(StageDef::load(&path).err().into_iter().flatten());
+    }
+    // With the recordings in `sounds/` beside it.
+    for path in run.of(Kind::Sounds) {
+        run.errors.extend(SoundSet::load(&path).err().into_iter().flatten());
     }
     budgets(&mut run);
     for (kind, path) in run.units.keys() {

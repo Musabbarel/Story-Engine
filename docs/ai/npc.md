@@ -35,7 +35,7 @@ Every other `*.ron` is one NPC; the file name is its name (and the story actor i
     look: (distance: 6.0, angle: 1.6),    // angle is half the cone
     sight: (distance: 14.0, angle: 0.8),
     health: 100.0,
-    attack: (range: 1.5, every: 1.2),
+    attack: (range: 1.5, every: 1.2, damage: 10.0),
     reactions: [(on: Noise("shot"), do: Attack), (on: Hurt, do: React("flinch"))],
 )
 ```
@@ -52,8 +52,8 @@ Every other `*.ron` is one NPC; the file name is its name (and the story actor i
 
 Ranges: `walk_speed` 0.1..=10, `run_speed` walk speed..=12, clip speeds 0.1..=12, `radius` 0.1..=1,
 `height` max(2 `radius`, 0.8)..=3, `face` -7..=7, stop `wait` 0..=3600 s, `health` 1..=1e6,
-`attack.range` and `follow_distance` ..=30, `attack.every` 0.1..=60, cone `distance` 0.1..=200, `angle`
-0.05..=3.14159. NPC names are unique. A route may have one stop: the NPC walks there and then, with
+`attack.range` and `follow_distance` ..=30, `attack.every` 0.1..=60, `attack.damage` 0..=1e6 (10 when absent), cone
+`distance` 0.1..=200, `angle` 0.05..=3.14159. NPC names are unique. A route may have one stop: the NPC walks there and then, with
 `Once`, goes `Idle` with `RouteDone`; with `Loop` or `PingPong` it arrives again after each `wait`.
 
 ## Signatures
@@ -90,7 +90,8 @@ for i in 0..npcs.len() { let a = npcs.anim(i); /* position(i), a.yaw, action_nam
 
 `Anim`: `action` (play it when it changes), `rate` (`player.set_speed(rate)`, matches feet to ground),
 `yaw`, `look` (direction for `anim::LookAt`, `None` looks ahead), `attack` (true for one step: pass to
-`WeaponInput::use_pressed`).
+`WeaponInput::use_pressed`, or take `strike(i)`: the target and the damage of its file in that step, else `None`).
+`fps::Stage` turns a strike at the player into damage unless something stands between them.
 
 Commands: `go_to(i, npcs.point("booth"))`, `follow_route`, `idle`, `talk(i, Target::Player)`,
 `end_talk`, `react(i, "action")`, `follow`, `flee`, `attack`, `disable`, `block_link(a, b, true)`,

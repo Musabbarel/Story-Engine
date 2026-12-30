@@ -42,3 +42,22 @@ impl Names<'_> {
         noises: &[],
     };
 }
+
+/// Edit distance over characters, for "did you mean".
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.chars().count()).collect();
+    for x in a.chars() {
+        let mut prev = row[0];
+        row[0] += 1;
+        for (i, y) in b.chars().enumerate() {
+            let cost = (prev + usize::from(x != y)).min(row[i] + 1).min(row[i + 1] + 1);
+            prev = row[i + 1];
+            row[i + 1] = cost;
+        }
+    }
+    row.last().copied().unwrap_or(0)
+}
+
+pub(crate) fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
+    known.min_by_key(|k| distance(name, k)).map_or_else(|| "a declared name".into(), |k| format!("did you mean `{k}`?"))
+}

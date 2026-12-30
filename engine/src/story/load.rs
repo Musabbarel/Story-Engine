@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use super::data::*;
 use crate::core::error::{self, EngineError, ErrorInfo, Errors};
@@ -107,7 +108,7 @@ pub(crate) struct Sequence {
 #[derive(Default)]
 pub(crate) struct Program {
     pub config: StoryConfig,
-    pub names: [Vec<String>; SPACES],
+    pub names: [Vec<Arc<str>>; SPACES],
     /// (is_int, default)
     pub flags: Vec<(bool, i32)>,
     pub items: Vec<(u16, bool)>,
@@ -116,7 +117,7 @@ pub(crate) struct Program {
     pub actions: Vec<Action>,
     pub dialogues: Vec<Dialogue>,
     pub nodes: Vec<Node>,
-    pub node_names: Vec<String>,
+    pub node_names: Vec<Arc<str>>,
     pub choices: Vec<Choice>,
     pub triggers: Vec<Trigger>,
     pub interactables: Vec<Interactable>,
@@ -130,7 +131,7 @@ pub(crate) struct Program {
 
 impl Program {
     pub fn find(&self, s: Space, name: &str) -> Option<u16> {
-        self.names[s as usize].iter().position(|n| n == name).map(|i| i as u16)
+        self.names[s as usize].iter().position(|n| **n == *name).map(|i| i as u16)
     }
 }
 
@@ -181,7 +182,7 @@ impl Loader {
             self.err(error::STORY_DUPLICATE_ID, format!("{s:?} `{name}` again"), "each id once");
         }
         let list = &mut self.p.names[s as usize];
-        list.push(name.to_owned());
+        list.push(name.into());
         (list.len() - 1) as u16
     }
 
@@ -192,7 +193,7 @@ impl Loader {
         if s == Space::Line {
             self.line_use.push(self.at.clone());
         }
-        self.p.names[s as usize].push(name.to_owned());
+        self.p.names[s as usize].push(name.into());
         (self.p.names[s as usize].len() - 1) as u16
     }
 
@@ -200,7 +201,7 @@ impl Loader {
         if let Some(i) = self.p.find(s, name.0) {
             return i;
         }
-        let hint = suggest(name.0, self.p.names[s as usize].iter().map(String::as_str));
+        let hint = suggest(name.0, self.p.names[s as usize].iter().map(|n| &**n));
         let code = if s == Space::Flag { error::STORY_UNKNOWN_FLAG } else { error::STORY_UNKNOWN_NAME };
         self.err(code, format!("unknown {s:?} `{}`", name.0), hint);
         0
@@ -267,7 +268,7 @@ impl Loader {
             return self.p.names[Space::Trigger as usize].len() as u16 + i;
         }
         let all = self.p.names[Space::Trigger as usize].iter().chain(&self.p.names[Space::Interactable as usize]);
-        let hint = suggest(n.0, all.map(String::as_str));
+        let hint = suggest(n.0, all.map(|n| &**n));
         self.err(error::STORY_UNKNOWN_NAME, format!("unknown trigger or interactable `{}`", n.0), hint);
         0
     }
@@ -400,7 +401,7 @@ impl Loader {
                 timeout,
             };
             self.p.nodes.push(node);
-            self.p.node_names.push(n.id.0.to_owned());
+            self.p.node_names.push(n.id.0.into());
         }
         self.graph(&dlg, &ids, &succ);
         self.p.dialogues.push(Dialogue {

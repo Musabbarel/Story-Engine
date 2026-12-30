@@ -48,6 +48,8 @@ Every file goes through the engine's own reader and all errors are printed at on
 | `*.glb`, `*.gltf` | model, same checks as pack |
 | `asset-profile.ron` | asset profile |
 | `budgets.ron` | budgets |
+| `stage.ron` | stage of `fps.md`: fields and numbers |
+| `sounds.ron` | generated sounds, and the files in `sounds/` beside it |
 | `input.ron`, `bindings.ron`, `menu.ron`, `*.input.ron` | input bindings |
 | file in `lang/` or `play/`, a folder with `lang/`, or `story.ron` | story folder; `play/*.ron` scripts are played |
 | file in `items/`, `explosives/`, `vehicles/`, `npcs/`, or next to `points.ron` | items / explosives / vehicles / npcs folder |

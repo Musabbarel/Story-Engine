@@ -1,386 +1,238 @@
-//! The first playable test world, without drawing: a window loop samples input, calls
-//! `Game::step` at 60 Hz, `Game::sounds`, and reads what to draw.
+//! The test world: the first-person kit with everything in it, and what only this game has: targets that fall over,
+//! and a road and a lake with a vehicle each.
 
-pub mod content;
 pub mod drive;
-mod save;
-pub mod sound;
-mod systems;
-pub mod world;
+pub mod view;
 
-use std::fmt::Write as _;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
-use glam::{Mat4, Quat, Vec3};
-use story_engine::anim::Palette;
+use glam::{Quat, Vec3};
 use story_engine::audio::{Audio, VoiceHandle};
+use story_engine::combat::Damage;
 use story_engine::core::error::{EngineError, Errors};
-use story_engine::core::input::{ActionMap, StepInput};
-use story_engine::core::system::Scheduler;
-use story_engine::fps::draw::fractured;
-use story_engine::fps::level::node_pose;
-use story_engine::fps::{camera, hands, hud, people, sound::keep_loop, sound::listen};
-use story_engine::particles::{Batches, Instance};
-use story_engine::render::Camera;
-use story_engine::ui::{DEFAULT_FONT, Font, Ui};
-use story_engine_pack::Package;
+use story_engine::core::names::Names;
+use story_engine::fps::level::{node_bounds, node_pose};
+use story_engine::fps::sound::{SoundBank, keep_loop, listen};
+use story_engine::fps::{self, MenuChoice, Pad, Rules, Saved, Stage, View, hud};
+use story_engine::physics::Pose;
+use story_engine::render::Renderer;
+use story_engine::save::SaveStore;
+use story_engine::ui::Ui;
+use story_engine::vehicle::VehicleSet;
+use story_engine_pack::bake;
 
-pub use content::{Content, ITEMS, SOUNDS};
 pub use drive::{Away, Place, Ride};
-pub use sound::SoundBank;
-pub use story_engine::fps::{Draw, LOOK};
-pub use world::World;
 
-pub struct Game {
-    content: Arc<Content>,
-    world: World,
-    /// The road or the lake while the player is there; the yard waits as it was.
-    away: Option<Box<Away>>,
-    /// The engine and skid loops of the vehicle.
-    loops: [Option<VoiceHandle>; 2],
-    scheduler: Scheduler<World>,
-    saves: save::Saves,
-    ui: Ui<'static>,
-    /// The camera sinks a little on landing. Drawing only: the simulation is the same either way.
-    pub camera_dip: bool,
+pub type Game = fps::Game<TestWorld>;
+
+/// Steps a target takes to fall back and stand up again.
+pub const TARGET_STEPS: u32 = 90;
+/// Moving parts the vehicle files may name.
+const PARTS: [&str; 4] = ["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"];
+
+pub struct Target {
+    /// Index into `Stage::props`.
+    pub prop: usize,
+    base: Pose,
+    /// The bottom of the mesh.
+    pivot: Vec3,
+    pub left: u32,
+    pub hits: u32,
 }
 
-impl Game {
-    /// `assets` holds `test_world.glb`, `person.glb` and `hands.glb`; `data` is `game/data`.
-    pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Errors> {
-        Self::load_level(assets, data, None)
-    }
+/// The rules of the test world.
+#[derive(Default)]
+pub struct TestWorld {
+    pub targets: Vec<Target>,
+    vehicles: Option<VehicleSet>,
+    /// The road or the lake while the player is there; the yard waits as it was.
+    pub away: Option<Box<Away>>,
+    saves: Option<SaveStore<drive::AwaySave>>,
+    /// The engine and skid loops of the vehicle.
+    loops: [Option<VoiceHandle>; 2],
+    outdoors: Option<view::Outdoors>,
+}
 
-    /// `load` with a level package the caller built from the same `test_world.glb`.
-    pub fn load_level(
-        assets: impl AsRef<Path>,
-        data: impl AsRef<Path>,
-        level: Option<Package>,
-    ) -> Result<Game, Errors> {
-        let content = Arc::new(Content::load(assets.as_ref(), data.as_ref(), level)?);
-        let font = Font::load(DEFAULT_FONT, 1080, false)?;
-        let mut ui = Ui::new(font, 1920, 4096);
-        ui.clear();
-        Ok(Game {
-            world: World::new(content.clone())?,
-            content,
-            away: None,
-            loops: [None; 2],
-            scheduler: systems::scheduler(),
-            saves: save::Saves::new(),
-            ui,
-            camera_dip: true,
-        })
-    }
+/// The game from the packages in `paks`, which are packed first where a model of `game/assets` is newer; the level
+/// with baked sky light when `lit`.
+pub fn load(root: &Path, paks: &Path, lit: bool) -> Result<Game, Errors> {
+    let sky = bake::Settings { sky: Vec3::new(0.5, 0.58, 0.75), samples: 8, ..bake::Settings::preview() };
+    story_engine_pack::cached_dir(&root.join("assets"), paks, lit.then_some(("test_world", sky)))?;
+    Game::new(Stage::load(&root.join("data"), paks)?, TestWorld::default())
+}
 
-    /// The bindings the drawer's `InputSampler` must use.
-    pub fn action_map(&self) -> &ActionMap {
-        &self.content.map
+/// The folder with `assets` and `data`.
+pub fn root() -> PathBuf {
+    let built = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if built.is_dir() {
+        return built.to_path_buf();
     }
+    // An exe copied to another PC: the `game` folder next to it.
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.parent().unwrap_or(Path::new("")).join("game")
+}
 
-    /// One 60 Hz step. The `load` and `reset` actions act at once and allocate.
-    pub fn step(&mut self, input: &StepInput) {
-        let pressed = |n: &str| self.content.map.action(n).is_some_and(|a| input.pressed(a));
-        if let Some(i) = Place::ACTIONS.iter().position(|a| pressed(a)) {
-            self.travel(Place::ALL[i]);
-            return;
-        }
-        if pressed("reset") {
-            return self.reset();
-        }
-        if pressed("load") {
-            self.load_checkpoint();
-            return;
-        }
-        if let Some(away) = &mut self.away {
-            let was = away.seated();
-            let save = pressed("save");
-            away.step(*input);
-            // Saved on F6 and on getting out. Allocates, like the yard's checkpoints.
-            if save || (was && !away.seated()) {
-                let saved = self.saves.checkpoint_away(away, &self.world.story);
-                away.notice = (if saved { "hud.saved" } else { "hud.save_failed" }, 180);
-            }
-            if self.saves.failed() {
-                away.notice = ("hud.save_failed", 180);
-            }
-            return;
-        }
-        self.simulate(*input);
-        if std::mem::take(&mut self.world.checkpoint) {
-            self.world.checkpoints += 1;
-            let saved = self.saves.checkpoint(&self.world);
-            self.world.notice = (if saved { "hud.saved" } else { "hud.save_failed" }, 180);
-        }
-        if self.saves.failed() {
-            self.world.notice = ("hud.save_failed", 180);
-        }
+/// All state as text, of the place the player is in. Allocates; for tests.
+pub fn snapshot(game: &mut Game) -> String {
+    match &game.rules.away {
+        Some(away) => away.snapshot(),
+        None => game.snapshot(),
     }
+}
 
-    fn simulate(&mut self, input: StepInput) {
-        self.world.input = input;
-        self.scheduler.step(&mut self.world);
-        self.world.steps += 1;
-    }
-
+impl TestWorld {
     pub fn place(&self) -> Place {
         self.away.as_ref().map_or(Place::Yard, |a| a.place)
     }
 
-    /// The road or the lake, when the player is there.
-    pub fn away(&self) -> Option<&Away> {
-        self.away.as_deref()
-    }
-
-    /// Builds only the place gone to. The yard stays as it was, unstepped. Allocates.
-    pub fn travel(&mut self, place: Place) {
+    /// Builds only the place gone to. Allocates.
+    pub fn travel(&mut self, stage: &Stage, place: Place) {
         if place == self.place() {
             return;
         }
-        if place == Place::Yard {
-            self.away = None;
-        } else if let Ok(away) = Away::new(self.content.clone(), place) {
-            // The content was checked at load, so a failure here leaves the player where they are.
-            self.away = Some(Box::new(away));
+        self.away = None;
+        if place != Place::Yard {
+            // The files were checked at the start, so a failure here leaves the player in the yard.
+            self.away = self.build(stage, place).map_err(|e| eprintln!("{e}")).ok();
         }
     }
 
-    /// Feet of the player, wherever they are.
-    pub fn player_position(&self) -> Vec3 {
-        self.away.as_ref().map_or(self.world.walker.player.position, |a| a.walker.player.position)
+    fn build(&self, stage: &Stage, place: Place) -> Result<Box<Away>, Errors> {
+        let set = self.vehicles.as_ref().expect("loaded in `start`");
+        Ok(Box::new(Away::new(stage, set, place)?))
     }
 
-    /// The place as it started.
-    pub fn reset(&mut self) {
-        if let Some(away) = &mut self.away {
-            if let Ok(fresh) = Away::new(self.content.clone(), away.place) {
-                **away = fresh;
-            }
-            return;
+    /// The place as it was when saved. Changes nothing when that cannot be read.
+    fn load_away(&mut self, stage: &Stage) -> Result<(), Errors> {
+        let store = self.saves.as_ref().ok_or_else(|| fps::level::fail("saves", "no folder yet", "set_save_dir"))?;
+        let place = self.place();
+        let save = store.load_bounded(place.slot(), 1024 * 1024)?;
+        let mut away = self.build(stage, place)?;
+        let bad = || fps::level::fail(place.slot(), "not of this place", "a save of these vehicle files");
+        away.adopt(&save.game).ok_or_else(bad)?;
+        self.away = Some(away);
+        Ok(())
+    }
+}
+
+impl Rules for TestWorld {
+    fn start(&mut self, stage: &mut Stage) -> Result<(), Errors> {
+        self.targets.clear();
+        for (prop, p) in stage.props.iter().enumerate().filter(|(_, p)| p.name.starts_with("target_")) {
+            let level = &stage.content.level;
+            let (min, _) = node_bounds(level, p.prop.node)?;
+            let base = node_pose(level, p.prop.node).0;
+            let pivot = base.position() + base.rotation() * Vec3::new(0.0, min.y, 0.0);
+            self.targets.push(Target { prop, base, pivot, left: 0, hits: 0 });
         }
-        // The content built a world once already, so building it again cannot fail unless the
-        // data files changed under the running game; then the old world stays.
-        if let Ok(world) = World::new(self.content.clone()) {
-            self.world = world;
-            self.scheduler = systems::scheduler();
-        }
-    }
-
-    /// Plays what happened since the last call.
-    pub fn sounds(&mut self, audio: &mut Audio, bank: &SoundBank) {
-        self.vehicle_loops(audio, bank);
-        if let Some(away) = &mut self.away {
-            let view = away.camera_view(1.0);
-            listen(audio, view.position, view.rotation);
-            for (sound, at) in away.sounds.drain() {
-                bank.0.play_at(audio, sound, at, 0.6);
-            }
-            audio.update();
-            return;
-        }
-        listen(audio, self.world.eye(), self.world.view());
-        let player = &self.world.walker.player;
-        for (sound, at) in self.world.sounds.drain() {
-            // The player's own steps are soft while crouched.
-            let soft = sound == systems::STEP && at == player.position && player.is_crouching();
-            bank.0.play_at(audio, sound, at, if soft { 0.2 } else { 0.6 });
-        }
-        audio.update();
-    }
-
-    /// Keeps the engine and skid loops at the gauges of the vehicle; stops them without one running.
-    fn vehicle_loops(&mut self, audio: &mut Audio, bank: &SoundBank) {
-        let wanted = self.away.as_ref().filter(|a| a.seated()).map(|a| {
-            let sounds = match &a.ride {
-                Ride::Car(v) => v.sounds(),
-                Ride::Boat(v) => v.sounds(),
-            };
-            let g = a.gauges(1.0);
-            let at = a.vehicle_pose(1.0).position();
-            [(sounds.engine, g.engine_volume * 0.5, g.engine_pitch), (sounds.skid, g.slip * 0.35, 1.0)]
-                .map(|(sound, volume, pitch)| (sound, volume.clamp(0.0, 1.0), pitch.clamp(0.05, 8.0), at))
-        });
-        for (i, handle) in self.loops.iter_mut().enumerate() {
-            let want = wanted
-                .map(|w| w[i])
-                .map(|(sound, volume, pitch, at)| (sound.and_then(|s| bank.get(s)), volume, pitch, at));
-            keep_loop(audio, handle, want);
-        }
-    }
-
-    // ------------------------------------------------------------ what to draw
-
-    pub fn level(&self) -> &Package {
-        &self.content.level
-    }
-    /// The model and skeleton of every person.
-    pub fn person(&self) -> &content::Rig {
-        &self.content.person
-    }
-    pub fn hands_model(&self) -> &content::Rig {
-        &self.content.hands
-    }
-    /// Everything else, read-only.
-    pub fn world(&self) -> &World {
-        &self.world
-    }
-    pub fn scheduler(&self) -> &Scheduler<World> {
-        &self.scheduler
-    }
-
-    /// Eye, yaw and pitch between the last two steps.
-    pub fn eye(&self, alpha: f32) -> (Vec3, f32, f32) {
-        let w = &self.world;
-        let eye = camera::eye(&w.walker, alpha, self.camera_dip.then_some((&w.booms, w.steps)));
-        (eye, w.walker.yaw, w.walker.pitch)
-    }
-
-    /// (position, colour) of the light of each blast still burning.
-    pub fn flashes(&self) -> impl Iterator<Item = (Vec3, Vec3)> {
-        self.world.booms.flashes(self.world.steps)
-    }
-
-    /// `fov_y` is that of the player on foot; a vehicle's cameras have their own.
-    pub fn camera(&self, alpha: f32, fov_y: f32, aspect: f32) -> Camera {
-        if let Some(away) = &self.away {
-            let v = away.camera_view(alpha);
-            let fov_y = if away.seated() { v.fov_y } else { fov_y };
-            let (forward, up) = (v.rotation * Vec3::NEG_Z, v.rotation * Vec3::Y);
-            return Camera::perspective(v.position, v.position + forward, up, fov_y, aspect, 0.05, 250.0);
-        }
-        camera::camera(self.eye(alpha).0, self.world.view(), fov_y, aspect, 200.0)
-    }
-
-    /// True for a level node the game places itself: skip its instances in the static pass.
-    pub fn is_dynamic(&self, node: u32) -> bool {
-        let w = &self.world;
-        let props = w.crates.iter().chain([&w.ball, &w.door]).chain(&w.items).chain(w.targets.iter().map(|t| &t.prop));
-        props.map(|p| p.node).chain(w.breakables.iter().copied()).any(|n| n == node)
-    }
-
-    /// Every moving or breakable thing of the level, interpolated.
-    pub fn objects(&self, alpha: f32, mut emit: impl FnMut(Draw, Mat4)) {
-        let w = &self.world;
-        let props = w.crates.iter().chain([&w.ball, &w.door]).chain(&w.items).chain(w.targets.iter().map(|t| &t.prop));
-        let matrix = |p: story_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
-        for p in props {
-            if let Some(body) = p.body.and_then(|h| w.bodies.get(h)) {
-                let scale = node_pose(&self.content.level, p.node).1;
-                emit(Draw::Node(p.node), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
-            }
-        }
-        // Grenades in flight.
-        let grenade = w.items[content::GRENADE].node;
-        for (_, charge) in w.explosives.iter() {
-            let thrown = charge.kind != self.barrel_kind();
-            if let Some(body) = charge.body.filter(|_| thrown).and_then(|h| w.bodies.get(h)) {
-                let scale = node_pose(&self.content.level, grenade).1;
-                emit(Draw::Node(grenade), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
-            }
-        }
-        w.fractures.draw(&w.bodies, alpha, |mesh, pose| {
-            let (what, whole) = fractured(&w.breakables, mesh);
-            let scale = match what {
-                Draw::Node(node) if whole => node_pose(&self.content.level, node).1,
-                _ => Vec3::ONE,
-            };
-            emit(what, if whole { matrix(pose) * Mat4::from_scale(scale) } else { matrix(pose) });
-        });
-    }
-
-    fn barrel_kind(&self) -> u16 {
-        self.content.barrel
-    }
-
-    /// (NPC index as in `world().npcs`, model matrix, bone palette, dead) of every person.
-    pub fn characters(&self, alpha: f32, emit: impl FnMut(usize, Mat4, &Palette, bool)) {
-        let w = &self.world;
-        people::poses(&w.actors, &w.npcs, self.content.person.armature, alpha, emit);
-    }
-
-    /// The hands' model matrix (their palette goes into `palette`), and the level node of the held item
-    /// with its model matrix.
-    pub fn hands(&self, alpha: f32, palette: &mut Palette) -> (Mat4, Option<(u32, Mat4)>) {
-        let (eye, _, _) = self.eye(alpha);
-        let model = self.world.hands_matrix(eye);
-        self.world.hands.render(alpha, palette);
-        // Between the release and the next one, the hand is empty.
-        let thrown = matches!(self.world.toss, world::Toss::Recover(_));
-        let held = self
-            .world
-            .current
-            .filter(|&i| !(i == content::GRENADE && thrown))
-            .map(|i| (self.world.items[i].node, hands::socket(&self.content.hands.skeleton, palette, model)));
-        (model, held)
-    }
-
-    /// Adds the muzzle flash, at the barrel of the gun held by the hand socket `held` (from `hands`).
-    pub fn muzzle_flash(&mut self, alpha: f32, held: Mat4, out: &mut Vec<Instance>) {
-        let camera = systems::camera(Vec3::ZERO, Quat::IDENTITY);
-        for &i in self.world.flash.pack(&camera, alpha).additive {
-            let position = held.transform_point3(i.position.into()).into();
-            out.push(Instance { position, ..i });
-        }
-    }
-
-    pub fn particles(&mut self, alpha: f32) -> Batches<'_> {
-        let camera = systems::camera(self.world.eye(), self.world.view());
-        self.world.particles.pack(&camera, alpha)
-    }
-
-    /// Rebuilds the font for a new window size. Allocates.
-    pub fn resize_ui(&mut self, width: u32, height: u32) -> Result<(), EngineError> {
-        if width > 0 && height > 0 {
-            self.ui = Ui::new(Font::load(DEFAULT_FONT, height, false)?, width, 4096);
+        if self.vehicles.is_none() {
+            let dir = stage.content.data.join("vehicles");
+            let load =
+                |names: &Names| VehicleSet::load_dir(dir, &Names { models: &["car", "boat"], parts: &PARTS, ..*names });
+            self.vehicles = Some(stage.content.with_names(load)?);
         }
         Ok(())
     }
 
-    /// The draw list of the HUD, for a screen of the drawer's own (the pause menu).
-    pub fn ui_mut(&mut self) -> &mut Ui<'static> {
-        &mut self.ui
-    }
-
-    /// The HUD of this frame. `fps` is the drawer's own measurement.
-    pub fn draw_ui(&mut self, fps: u32) -> &Ui<'static> {
-        if self.away.is_some() {
-            return self.draw_away_ui(fps);
+    fn away(&mut self, stage: &mut Stage, pad: Pad) -> Option<Vec3> {
+        if let Some(i) = Place::ACTIONS.iter().position(|a| pad.pressed(a)) {
+            self.travel(stage, Place::ALL[i]);
+            return Some(self.away.as_ref().map_or(stage.walker.player.position, |a| a.walker.player.position));
         }
-        let (w, ui) = (&self.world, &mut self.ui);
-        ui.clear();
-        ui.crosshair();
-        // Not over a running dialogue, which the prompt would overlap.
-        if let Some((prompt, _)) = w.prompt.filter(|_| w.story.idle()) {
-            ui.prompt(w.story.text(prompt), w.story.hold_progress());
-        }
-        let choices = hud::dialogue(ui, &w.story, w.choice_focus);
-        hud::timings(ui, fps, &self.scheduler);
-        // The dialogue's choices stand where the key list does.
-        if choices == 0 {
-            hud::keys(ui, &w.story, &KEYS);
-        }
-        // A blade has nothing to count.
-        let counted =
-            |i: usize| i == content::GRENADE || w.weapons[i].ammo() > 0 || w.weapons[i].reserve() > 0 || i != 1;
-        if let Some(i) = w.current.filter(|&i| counted(i)) {
-            let weapon = &w.weapons[i];
-            if i == content::GRENADE {
-                hud::counter(ui, format_args!("{}", w.grenades));
-            } else {
-                hud::counter(ui, format_args!("{} / {}", weapon.ammo(), weapon.reserve()));
+        let place = self.away.as_ref()?.place;
+        if pad.pressed("reset") {
+            self.away = self.build(stage, place).ok().or(self.away.take());
+        } else if pad.pressed("load") {
+            let loaded = self.load_away(stage);
+            if let Err(e) = &loaded {
+                eprintln!("{e}");
+            }
+            self.away.as_mut()?.notice = (if loaded.is_ok() { "hud.loaded" } else { "hud.load_failed" }, 180);
+        } else {
+            let away = self.away.as_mut()?;
+            let was = away.seated();
+            away.step(pad);
+            // Saved on F6 and on getting out. Allocates, like every save of a place.
+            if pad.pressed("save") || (was && !away.seated()) {
+                let queued = self.saves.as_ref().is_some_and(|s| {
+                    s.checkpoint(place.slot(), place.slot(), away.steps / 60, &stage.story, away.save()).is_ok()
+                });
+                away.notice = (if queued { "hud.saved" } else { "hud.save_failed" }, 180);
+            }
+            if self.saves.as_ref().and_then(SaveStore::poll).is_some_and(|r| r.result.is_err()) {
+                away.notice = ("hud.save_failed", 180);
             }
         }
-        if w.notice.1 > 0 {
-            hud::notice(ui, hud::line(&w.story, w.notice.0));
-        }
-        ui
+        self.away.as_ref().map(|a| a.walker.player.position)
     }
 
-    fn draw_away_ui(&mut self, fps: u32) -> &Ui<'static> {
-        let (story, ui) = (&self.world.story, &mut self.ui);
-        ui.clear();
-        let Some(a) = &self.away else { return ui };
+    fn step(&mut self, stage: &mut Stage, _: Pad) {
+        for t in &mut self.targets {
+            let mut pose = t.base;
+            if t.left > 0 {
+                t.left -= 1;
+                // Falls back quickly, stands up slowly.
+                let done = (TARGET_STEPS - t.left) as f32;
+                let tilt = if done < 10.0 { done / 10.0 } else { t.left as f32 / (TARGET_STEPS - 10) as f32 };
+                let turn = Quat::from_axis_angle(t.base.rotation() * Vec3::X, -1.2 * tilt);
+                pose = Pose::new(t.pivot + turn * (t.base.position() - t.pivot), turn * t.base.rotation());
+            }
+            if let Some(h) = stage.props[t.prop].prop.body {
+                stage.bodies.move_kinematic(h, pose);
+            }
+        }
+    }
+
+    fn hit(&mut self, _: &mut Stage, prop: usize, _: &Damage) {
+        if let Some(t) = self.targets.iter_mut().find(|t| t.prop == prop && t.left == 0) {
+            t.left = TARGET_STEPS;
+            t.hits += 1;
+        }
+    }
+
+    fn save(&self, out: &mut Saved) {
+        out.set_each(self.targets.iter().map(|t| (t.left, t.hits)));
+    }
+
+    fn load(&mut self, _: &mut Stage, saved: &Saved) -> Result<(), Errors> {
+        let saved: Vec<(u32, u32)> = saved.get()?;
+        if saved.len() != self.targets.len() || saved.iter().any(|t| t.0 > TARGET_STEPS || t.1 >= i32::MAX as u32) {
+            return Err(fps::level::fail("targets", format!("{saved:?}"), "steps left and hits of each").into());
+        }
+        for (t, saved) in self.targets.iter_mut().zip(saved) {
+            (t.left, t.hits) = saved;
+        }
+        Ok(())
+    }
+
+    fn open_saves(&mut self, dir: &Path, version: &str) -> Result<(), Errors> {
+        self.saves = Some(SaveStore::open_in(dir, version)?);
+        Ok(())
+    }
+
+    fn menu(&self) -> Option<MenuChoice> {
+        Some(MenuChoice {
+            label: "menu.place",
+            options: &[("place.yard", "place_yard"), ("place.road", "place_road"), ("place.lake", "place_lake")],
+            current: self.place() as usize,
+        })
+    }
+
+    fn loaded(&mut self, _: &Stage, view: &mut View, renderer: &mut Renderer) -> Result<(), Errors> {
+        self.outdoors = Some(view::Outdoors::new(view, renderer)?);
+        Ok(())
+    }
+
+    fn draw(&mut self, _: &Stage, view: &mut View, aspect: f32, alpha: f32) -> Result<bool, EngineError> {
+        if let (Some(away), Some(outdoors)) = (&self.away, &mut self.outdoors) {
+            outdoors.draw(away, view, aspect, alpha)?;
+        }
+        Ok(self.away.is_some())
+    }
+
+    fn hud(&mut self, stage: &Stage, ui: &mut Ui, fps: u32) -> bool {
+        let Some(a) = &self.away else { return false };
+        let story = &stage.story;
         let seated = a.seated();
         if !seated {
             ui.crosshair();
@@ -397,83 +249,28 @@ impl Game {
         if a.notice.1 > 0 {
             hud::notice(ui, hud::line(story, a.notice.0));
         }
-        ui
+        true
     }
 
-    /// All simulation state as text; floats print exactly. Allocates; for tests.
-    pub fn snapshot(&mut self) -> String {
-        if let Some(away) = &self.away {
-            return away.snapshot();
+    fn sounds(&mut self, _: &mut Stage, audio: &mut Audio, bank: &SoundBank) -> bool {
+        // The loops follow the gauges of the vehicle and stop without one running.
+        let wanted = self.away.as_ref().filter(|a| a.seated()).map(|a| a.loops());
+        for (i, handle) in self.loops.iter_mut().enumerate() {
+            let want = wanted
+                .map(|w| w[i])
+                .map(|(sound, volume, pitch, at)| (sound.and_then(|s| bank.get(s)), volume, pitch, at));
+            keep_loop(audio, handle, want);
         }
-        let mut out = String::new();
-        let w = &self.world;
-        let _ = writeln!(out, "step {} yaw {:?} pitch {:?}", w.steps, w.walker.yaw, w.walker.pitch);
-        let _ = writeln!(out, "player {:?} {:?}", w.walker.player.position, w.walker.player.velocity);
-        for (h, b) in w.bodies.iter() {
-            let _ = writeln!(out, "body {h:?} {:?} {:?} {:?} {}", b.pose(), b.velocity(), b.spin(), b.is_asleep());
+        let Some(away) = &mut self.away else { return false };
+        let view = away.camera_view(1.0);
+        listen(audio, view.position, view.rotation);
+        for (sound, at) in away.sounds.drain() {
+            bank.play_at(audio, sound, at, 0.6);
         }
-        let _ = writeln!(out, "npcs {}", serde_json::to_string(&w.npcs.save()).unwrap_or_default());
-        let _ = writeln!(out, "story {}", serde_json::to_string(&w.story.save()).unwrap_or_default());
-        let _ = writeln!(out, "broken {}", serde_json::to_string(&w.fractures.save(&w.bodies)).unwrap_or_default());
-        for weapon in &w.weapons {
-            let _ = writeln!(out, "weapon {:?} {} {}", weapon.state(), weapon.ammo(), weapon.reserve());
-        }
-        let _ = writeln!(out, "held {:?} {:?} {:?} {:?}", w.owned, w.current, w.carried, w.door_open);
-        let _ = writeln!(out, "grenades {} {:?}", w.grenades, w.toss);
-        let _ = writeln!(out, "explosives {}", serde_json::to_string(&w.explosives.save()).unwrap_or_default());
-        for t in &w.targets {
-            let _ = writeln!(out, "target {} {}", t.left, t.hits);
-        }
-        let mut palette = Palette::default();
-        w.hands.render(1.0, &mut palette);
-        let _ = writeln!(out, "hands {:?}", palette.rows());
-        for a in &w.actors {
-            a.player.render(1.0, &mut palette);
-            let _ = writeln!(out, "person {:?}", palette.rows());
-        }
-        let batches = self.particles(1.0);
-        for i in batches.alpha.iter().chain(batches.additive) {
-            let _ = writeln!(out, "particle {:?} {:?} {:?}", i.position, i.size, i.colour);
-        }
-        out
+        true
     }
 }
 
-/// (label, binding) in the language table.
-const KEYS: [(&str, &str); 12] = [
-    ("keys.move", "keys.move.key"),
-    ("keys.run", "keys.run.key"),
-    ("keys.jump", "keys.jump.key"),
-    ("keys.crouch", "keys.crouch.key"),
-    ("keys.use", "keys.use.key"),
-    ("keys.fire", "keys.fire.key"),
-    ("keys.reload", "keys.reload.key"),
-    ("keys.drop", "keys.drop.key"),
-    ("keys.slot", "keys.slot.key"),
-    ("keys.wheel", "keys.wheel.key"),
-    ("keys.load", "keys.load.key"),
-    ("keys.reset", "keys.reset.key"),
-];
-
-const FOOT_KEYS: [(&str, &str); 9] = [
-    ("keys.move", "keys.move.key"),
-    ("keys.run", "keys.run.key"),
-    ("keys.jump", "keys.jump.key"),
-    ("keys.crouch", "keys.crouch.key"),
-    ("keys.use", "keys.use.key"),
-    ("keys.save", "keys.save.key"),
-    ("keys.load", "keys.load.key"),
-    ("keys.reset", "keys.reset.key"),
-    ("keys.place", "keys.place.key"),
-];
-const DRIVE_KEYS: [(&str, &str); 9] = [
-    ("keys.gas", "keys.gas.key"),
-    ("keys.steer", "keys.steer.key"),
-    ("keys.handbrake", "keys.handbrake.key"),
-    ("keys.camera", "keys.camera.key"),
-    ("keys.leave", "keys.leave.key"),
-    ("keys.save", "keys.save.key"),
-    ("keys.load", "keys.load.key"),
-    ("keys.reset", "keys.reset.key"),
-    ("keys.place", "keys.place.key"),
-];
+/// Lines `keys.<name>` of the language file.
+const FOOT_KEYS: [&str; 9] = ["move", "run", "jump", "crouch", "use", "save", "load", "reset", "place"];
+const DRIVE_KEYS: [&str; 9] = ["gas", "steer", "handbrake", "camera", "leave", "save", "load", "reset", "place"];

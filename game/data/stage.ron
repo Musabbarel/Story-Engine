@@ -1,0 +1,15 @@
+// The yard. Every field has a default; see docs/ai/fps.md.
+(
+    level: "test_world",
+    models: ["car", "boat", "road", "pool"],
+    slots: ["pistol", "sword", "cup", "grenade"],
+    props: [
+        (name: "crate", as: Carry),
+        // About 45 kg in the box around the mesh.
+        (name: "barrel", as: Carry, density: 150.0),
+        (name: "ball", as: Ball, density: 120.0),
+        (name: "door", as: Door(100.0)),
+        (name: "target", as: Still),
+    ],
+    timings: true,
+)

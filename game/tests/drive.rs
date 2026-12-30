@@ -2,26 +2,34 @@
 
 mod common;
 
-use common::Driver;
+use common::*;
 use glam::{Vec2, Vec3};
 use story_engine::core::input::{Key, RawEvent, Recorder, StepInput};
 use story_engine::core::measure::{self, CountingAlloc};
-use story_engine_game::{Game, LOOK, Place};
+use story_engine::fps::LOOK;
+use story_engine_game::Place;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
 
 fn go_to(d: &mut Driver, key: Key, place: Place) {
     d.tap(key);
-    assert_eq!(d.game.place(), place);
+    assert_eq!(d.game.rules.place(), place);
+}
+
+/// The save of the place the player is in, by its key, as in play.
+fn load_place(game: &mut Game) -> bool {
+    let load = 1 << game.action_map().action_names().iter().position(|a| a == "load").unwrap();
+    game.step(&StepInput { held: load, pressed: load, ..StepInput::default() });
+    game.rules.away.as_ref().unwrap().notice.0 == "hud.loaded"
 }
 
 fn seated(d: &Driver) -> bool {
-    d.game.away().is_some_and(|a| a.seated())
+    d.game.rules.away.as_ref().is_some_and(|a| a.seated())
 }
 
 fn vehicle(d: &Driver) -> (Vec3, Vec3, Vec3) {
-    let pose = d.game.away().unwrap().vehicle_pose(1.0);
+    let pose = d.game.rules.away.as_ref().unwrap().vehicle_pose(1.0);
     (pose.position(), pose.rotation() * Vec3::NEG_Z, pose.rotation() * Vec3::Y)
 }
 
@@ -48,17 +56,17 @@ trait Out {
 
 impl Out for Driver {
     fn feet_away(&self) -> Vec3 {
-        self.game.player_position()
+        self.game.position()
     }
     /// `Driver::go` for a place away from the yard; the player starts facing -Z.
     fn walk_away(&mut self, x: f32, z: f32) {
         for _ in 0..600 {
-            let at = self.game.player_position();
+            let at = self.game.position();
             let d = Vec2::new(x - at.x, z - at.z);
             if d.length() < 0.25 {
                 break;
             }
-            let yaw = self.game.away().unwrap().walker.yaw;
+            let yaw = self.game.rules.away.as_ref().unwrap().walker.yaw;
             let (sin, cos) = yaw.sin_cos();
             let side = d.dot(Vec2::new(cos, -sin));
             let ahead = d.dot(Vec2::new(-sin, -cos));
@@ -80,7 +88,7 @@ fn steer(d: &mut Driver, heading: f32, speed: f32) {
     let error = (heading - now + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     d.key(Key::KeyA, error > 0.012);
     d.key(Key::KeyD, error < -0.012);
-    d.key(Key::KeyW, d.game.away().unwrap().gauges(1.0).speed_mps < speed);
+    d.key(Key::KeyW, d.game.rules.away.as_ref().unwrap().gauges(1.0).speed_mps < speed);
     d.step();
 }
 
@@ -98,16 +106,16 @@ fn resumes(d: &mut Driver, mut play: impl FnMut(&mut Driver)) {
     d.key(Key::F6, true);
     d.step();
     d.key(Key::F6, false);
-    let saved = d.game.snapshot();
+    let saved = snapshot(&mut d.game);
     let from = d.inputs.len();
     play(d);
     let inputs: Vec<StepInput> = d.inputs[from..].to_vec();
-    let expected = d.game.snapshot();
+    let expected = snapshot(&mut d.game);
     assert!(saved != expected, "nothing moved");
-    assert!(d.game.load_checkpoint(), "no load");
-    assert!(d.game.snapshot() == saved, "load is not the saved state");
+    assert!(load_place(&mut d.game), "no load");
+    assert!(snapshot(&mut d.game) == saved, "load is not the saved state");
     inputs.iter().for_each(|i| d.game.step(i));
-    assert!(d.game.snapshot() == expected, "differs after loading");
+    assert!(snapshot(&mut d.game) == expected, "differs after loading");
 }
 
 #[test]
@@ -115,7 +123,7 @@ fn drives_the_road_saves_in_motion_and_gets_out() {
     let mut d = Driver::with_saves("drive-road");
     into_car(&mut d);
     follow_road(&mut d, 900, 25.0);
-    let shifts = d.game.away().unwrap().shifter.as_ref().unwrap().shifts();
+    let shifts = d.game.rules.away.as_ref().unwrap().shifter.as_ref().unwrap().shifts();
     assert!(shifts > 0, "no origin shift");
     resumes(&mut d, |d| follow_road(d, 300, 25.0));
     // No getting out at speed.
@@ -127,7 +135,7 @@ fn drives_the_road_saves_in_motion_and_gets_out() {
     // Brake, then the handbrake holds it.
     d.key(Key::KeyS, true);
     for _ in 0..600 {
-        if d.game.away().unwrap().gauges(1.0).speed_mps < 0.5 {
+        if d.game.rules.away.as_ref().unwrap().gauges(1.0).speed_mps < 0.5 {
             break;
         }
         d.step();
@@ -137,13 +145,18 @@ fn drives_the_road_saves_in_motion_and_gets_out() {
     d.wait(60);
     d.key(Key::Space, false);
     d.tap(Key::KeyE);
-    assert!(!seated(&d), "stuck in the car: {:?} {:?}", d.game.away().unwrap().gauges(1.0).speed_mps, vehicle(&d));
+    assert!(
+        !seated(&d),
+        "stuck in the car: {:?} {:?}",
+        d.game.rules.away.as_ref().unwrap().gauges(1.0).speed_mps,
+        vehicle(&d)
+    );
     let feet = d.feet_away();
     assert!(feet.y > -0.1 && feet.distance(vehicle(&d).0) < 3.5, "{feet}");
     d.wait(60);
     assert!(d.feet_away().y > -0.1, "fell through the road");
     d.tap(Key::F5);
-    assert_eq!(d.game.place(), Place::Road);
+    assert_eq!(d.game.rules.place(), Place::Road);
     assert!(!seated(&d) && vehicle(&d).0.distance(Vec3::new(2.0, 0.7, 0.0)) < 0.3, "not reset");
 }
 
@@ -153,15 +166,15 @@ fn a_fresh_game_loads_the_drive() {
     into_car(&mut d);
     follow_road(&mut d, 400, 20.0);
     d.tap(Key::F6);
-    d.game.snapshot();
+    snapshot(&mut d.game);
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("drive-fresh-{}", std::process::id()));
-    assert!(d.game.load_checkpoint());
-    let saved = d.game.snapshot();
-    let mut other = Game::load(common::root().join("assets"), common::root().join("data")).unwrap();
-    other.set_save_dir(dir).unwrap();
-    other.travel(Place::Road);
-    assert!(other.load_checkpoint());
-    assert!(other.snapshot() == saved);
+    assert!(load_place(&mut d.game));
+    let saved = snapshot(&mut d.game);
+    let mut other = common::Driver::new().game;
+    other.set_save_dir(&dir, "0.1.0").unwrap();
+    other.rules.travel(&other.stage, Place::Road);
+    assert!(load_place(&mut other));
+    assert!(snapshot(&mut other) == saved);
 }
 
 #[test]
@@ -258,9 +271,9 @@ fn steady_frames_of_both_places_allocate_nothing() {
     d.key(Key::KeyW, true);
     d.wait(1);
     // Far enough for shifts and new tiles.
-    let before = d.game.away().unwrap().shifter.as_ref().unwrap().shifts();
+    let before = d.game.rules.away.as_ref().unwrap().shifter.as_ref().unwrap().shifts();
     assert_eq!(quiet(&mut d, 600), 0, "road");
-    assert!(d.game.away().unwrap().shifter.as_ref().unwrap().shifts() > before);
+    assert!(d.game.rules.away.as_ref().unwrap().shifter.as_ref().unwrap().shifts() > before);
     d.key(Key::KeyW, false);
     into_boat(&mut d);
     d.key(Key::KeyW, true);
@@ -275,7 +288,7 @@ fn two_minutes_of_road() {
     into_car(&mut d);
     follow_road(&mut d, 3600, 30.0);
     resumes(&mut d, |d| follow_road(d, 3600, 30.0));
-    let a = d.game.away().unwrap();
+    let a = d.game.rules.away.as_ref().unwrap();
     let shifter = a.shifter.as_ref().unwrap();
     let far = -shifter.true_position(vehicle(&d).0).z;
     println!("{far:.0} m, {} origin shifts", shifter.shifts());
@@ -306,7 +319,7 @@ fn write_drive_recordings() {
     d.walk_away(-2.0, -5.0);
     let at = vehicle(&d).0;
     let to = at - d.feet_away() - Vec3::Y * 1.6;
-    let yaw = (-to.x).atan2(-to.z) - d.game.away().unwrap().walker.yaw;
+    let yaw = (-to.x).atan2(-to.z) - d.game.rules.away.as_ref().unwrap().walker.yaw;
     look(&mut d, yaw, to.y.atan2(Vec2::new(to.x, to.z).length()));
     d.wait(5);
     record(&d, "car_outside");

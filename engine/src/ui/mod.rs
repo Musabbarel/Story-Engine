@@ -45,6 +45,10 @@ pub struct Batch {
 
 pub struct Ui<'a> {
     pub font: Font<'a>,
+    /// How [`Ui::subtitle`] draws, from the player's settings.
+    pub subtitle_size: Size,
+    /// Without it the text has a shadow instead.
+    pub subtitle_background: bool,
     extent: [u32; 2],
     clip: Rect,
     vertices: Vec<Vertex>,
@@ -58,6 +62,8 @@ impl<'a> Ui<'a> {
         let clip = Rect(0., 0., width as f32 / font.scale, 1080.);
         Self {
             font,
+            subtitle_size: Size::Subtitle,
+            subtitle_background: true,
             extent: [width, height],
             clip,
             vertices: Vec::with_capacity(4 * quads),

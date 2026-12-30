@@ -10,6 +10,7 @@
 //! - [`people`]: the bodies of NPCs: clips, head turn, footsteps, death.
 //! - [`sound`]: generated sounds, the queue of a step's sounds, looped voices.
 //! - [`draw`]: level, props, people and hands into a `DrawList`.
+//! - [`view`]: loads the models and draws a frame: draw list, light, particles, camera, UI.
 //! - [`hud`]: dialogue, counter, notice, key list, timings.
 //! - [`run`]: window loop, pause and settings menu, frame limit, record and replay, headless report.
 //!
@@ -18,21 +19,27 @@
 
 pub mod camera;
 pub mod draw;
+pub mod game;
 pub mod hands;
 pub mod hud;
 pub mod level;
 pub mod people;
 pub mod run;
 pub mod sound;
+pub mod stage;
+pub mod view;
 pub mod walk;
 
 pub use camera::{Boom, Booms};
 pub use draw::{Draw, LevelView};
+pub use game::{Game, Rules};
 pub use hands::{Throw, Toss};
 pub use level::{Prop, Rig};
 pub use people::Person;
 pub use run::{About, FirstPerson, MenuChoice, run, run_with};
-pub use sound::{Cues, SoundBank};
+pub use sound::{Cues, SoundBank, SoundSet};
+pub use stage::{Content, Happened, Saved, Stage, StageDef, Thing};
+pub use view::{ModelPaths, Models, View};
 pub use walk::{LOOK, Pad, STICK, Walker};
 
 #[cfg(test)]

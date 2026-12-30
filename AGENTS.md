@@ -40,10 +40,12 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     test-dunyasi [--record FILE]
     test-dunyasi --headless --frames N [--input FILE] [--size WxH] [--screenshot PNG [--at FRAME]] [--record FILE] [--bench]
 
-    cargo run --release -p story-engine-pack --example lake_walk -- [--render WxH|native] [--aa] [--no-mirror] [--view X,Z,YAW,PITCH]
+    cargo run --release -p story-engine-pack --example crates                 # a small whole game
+    cargo run --release -p story-engine-pack --example lake_walk -- [--no-mirror] [--view X,Z,YAW,PITCH]
 
-- `lake_walk` is the winter lake sample on foot, the small example of a game on the kit (`docs/ai/fps.md`); it also
-  takes the headless flags of `test-dunyasi` (`--headless --frames N ...`, `--bench`).
+- `crates` is the small example of a game on the kit (`docs/ai/fps.md`); `lake_walk` is the winter lake sample on foot,
+  a program that draws for itself. Both also take the flags of `test-dunyasi` (`--headless --frames N ...`, `--bench`)
+  and `--render WxH|native`, `--aa`, `--smooth`.
 - `test-dunyasi` runs from any directory inside the repo. Keys are on screen; Escape pauses, a click or
   "Devam" goes on. It packs `game/assets` into `target/test-dunyasi/` and bakes the sky light on first start.
 - `--headless` replays recorded input, one 60 Hz step per frame, and prints a JSON report (same input, same
@@ -91,7 +93,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
-    engine/src/fps/             first-person kit: walk, hands, HUD, menu, runner  docs/ai/fps.md
+    engine/src/fps/             first-person kit: `Stage`, `Game` with your `Rules`, runner  docs/ai/fps.md
     engine/src/app.rs           what `bench` and `run` do, winit loop, `run_program` for a game's own loop
     cli/src/main.rs             `story-engine` binary, argument parsing
     pack/                       glTF -> package library             docs/ai/assets.md
@@ -103,10 +105,10 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
 
 ## Error format
 
-    E0142 texture_too_large  assets/car.png
-      ölçülen: 2048x2048   sınır: 256x256
-      düzelt: ...
-      bilgi: story-engine explain E0142
+    E1201 check_path_unreadable  game/data/nope.ron
+      ölçülen: No such file or directory (os error 2)   sınır: an existing, readable path
+      düzelt: Check the path and permissions.
+      bilgi: story-engine explain E1201
 
 The four labels (`ölçülen`, `sınır`, `düzelt`, `bilgi`) are fixed, Turkish on purpose. Run
 `story-engine explain <code>` for the cause. Add new errors to the catalog in `engine/src/core/error.rs`
@@ -153,7 +155,8 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
-- `docs/ai/fps.md`: first-person kit (`story_engine::fps`): what a new game gets and writes; example `--example fps`.
+- `docs/ai/fps.md`: read this first to write a game (`story_engine::fps`): data files, `Rules`, a whole small game;
+  example `cargo run --release -p story-engine-pack --example crates`.
 - `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. Run `--example bodies_save` for checkpoints.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.

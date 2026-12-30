@@ -52,8 +52,10 @@ A write goes: temporary file, `fsync`, old save renamed to `.bak`, temporary ren
 `save` moves the data to the writer thread: 0 allocations, median 2 us, max 163 us over 300 requests
 (release, `cargo test --release -p story-engine --test save a_save_request -- --nocapture`).
 `checkpoint` snapshots the story with `Story::save_into` into a buffer the writer hands back: 0 allocations for
-a repeated checkpoint (`repeated_checkpoint_allocates_nothing` in `engine/tests/save.rs`). The first one, and
-entries that are new or longer since the buffer was last used, allocate. `Story::save()` allocates a fresh
+a repeated checkpoint (`repeated_checkpoint_allocates_nothing` in `engine/tests/save.rs`). The first one allocates, and
+so does a story text that is longer than before. `prime` makes the buffers at load, so that the first one does not
+either, and `checkpoint_with` also hands back a written game value for its memory. A game on `fps::Game` has both: no
+checkpoint of it allocates (`a_checkpoint_allocates_nothing` in `game/tests/world.rs`). `Story::save()` allocates a fresh
 snapshot every time (median 5 us, max 57 us, 27 allocations for the passport story): use it off the frame path.
 
 ## Settings
@@ -62,10 +64,11 @@ Fields of `Settings`: `volumes` (master, music, voice, effects, ambience: 0..=4)
 (0.05..=10), `invert_x`, `invert_y`, `language`, `subtitle_size` (Small, Medium, Large),
 `subtitle_background`, `hold_to_press`, `dither`, `window_size`, `fullscreen`, `frame_cap` (0 = uncapped,
 or 30..=1000), `crouch_toggle` (false), `camera_dip` (true), `bindings` (`InputConfig`, the format in `input.md`). The store only
-keeps them. `fps::run` applies `volumes.master`, `mouse_sensitivity`, `invert_x`, `invert_y`, `dither`, `fullscreen`,
-`frame_cap` (30 or else 60) and `crouch_toggle`, and passes `camera_dip` to the game. The others have no effect there
-yet, and the game cannot read them. A window program of your own applies them itself and hands `frame_cap` to
-`app::Program::frame_limit`; on a 60 Hz monitor only 60 and 30 look even.
+keeps them. `fps::run` applies `volumes`, `mouse_sensitivity`, `invert_x`, `invert_y`, `dither`, `window_size`,
+`fullscreen`, `frame_cap` (30 or else 60), `crouch_toggle` and `bindings`, and gives all of them to the game in `FirstPerson::settings`.
+`fps::Game` applies `language`, `subtitle_size`, `subtitle_background`, `hold_to_press` (false: one press does what
+otherwise wants the key held) and `camera_dip`. A window program of your own applies them itself and hands `frame_cap`
+to `app::Program::frame_limit`; on a 60 Hz monitor only 60 and 30 look even.
 
 `settings.ron` is a map, one key per value: `{ "volume_music": 0.5, "invert_y": true, }`.
 

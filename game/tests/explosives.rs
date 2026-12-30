@@ -2,12 +2,12 @@
 
 mod common;
 
-use common::Driver;
+use common::*;
 use glam::{Vec3, vec3};
 use story_engine::combat::Charge;
 use story_engine::core::input::{Key, MouseButton, RawEvent, Recorder};
 use story_engine::core::measure::{self, CountingAlloc};
-use story_engine_game::world::{CRATES, Toss};
+use story_engine::fps::Toss;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -24,8 +24,8 @@ fn take(d: &mut Driver, stand: (f32, f32), at: Vec3) {
 
 fn grenades(d: &mut Driver) {
     take(d, (2.95, -1.7), vec3(2.95, 0.95, -3.0));
-    let w = d.game.world();
-    assert_eq!((w.current, w.grenades), (Some(GRENADE), 5), "no grenades in hand");
+    let w = &d.game.stage;
+    assert_eq!((w.current, w.stock[0]), (Some(GRENADE), 5), "no grenades in hand");
 }
 
 fn fire(d: &mut Driver, down: bool) {
@@ -34,22 +34,22 @@ fn fire(d: &mut Driver, down: bool) {
 
 /// Draws back, lets go and waits until the grenade has left the hand.
 fn throw(d: &mut Driver) {
-    let before = d.game.world().grenades;
+    let before = d.game.stage.stock[0];
     fire(d, true);
     d.wait(20);
     fire(d, false);
     for _ in 0..30 {
-        if d.game.world().grenades < before {
+        if d.game.stage.stock[0] < before {
             return;
         }
         d.step();
     }
-    panic!("never left the hand: {:?}", d.game.world().toss);
+    panic!("never left the hand: {:?}", d.game.stage.toss);
 }
 
 /// The thrown grenade: position and velocity.
 fn flying(d: &Driver) -> Option<(Vec3, Vec3)> {
-    let w = d.game.world();
+    let w = &d.game.stage;
     let grenade = w.explosives.set().id("grenade").unwrap();
     let thrown = |(_, c): (_, &Charge)| c.body.filter(|_| c.kind == grenade);
     let body = w.bodies.get(w.explosives.iter().find_map(thrown)?)?;
@@ -57,8 +57,12 @@ fn flying(d: &Driver) -> Option<(Vec3, Vec3)> {
 }
 
 fn barrels(d: &Driver) -> Vec<bool> {
-    let w = d.game.world();
-    w.crates[CRATES..].iter().map(|p| p.body.is_some_and(|h| w.bodies.get(h).is_some())).collect()
+    let w = &d.game.stage;
+    w.props
+        .iter()
+        .filter(|p| p.name.starts_with("barrel_"))
+        .map(|p| p.prop.body.is_some_and(|h| w.bodies.get(h).is_some()))
+        .collect()
 }
 
 /// Takes the pistol and shoots barrel_01 from the open side of the row.
@@ -78,11 +82,11 @@ fn a_grenade_waits_for_the_throw_bounces_and_goes_off() {
     // Drawn back far longer than the fuse: nothing happens in the hand.
     fire(&mut d, true);
     d.wait(300);
-    let w = d.game.world();
-    assert!(matches!(w.toss, Toss::Drawn(_)) && w.booms.is_empty() && w.grenades == 5, "{:?}", w.toss);
+    let w = &d.game.stage;
+    assert!(matches!(w.toss, Toss::Drawn(_)) && w.booms.is_empty() && w.stock[0] == 5, "{:?}", w.toss);
     fire(&mut d, false);
     d.wait(20);
-    assert_eq!(d.game.world().grenades, 4);
+    assert_eq!(d.game.stage.stock[0], 4);
     let (mut bounced, mut falling, mut flight) = (false, false, 0);
     while let Some((at, velocity)) = flying(&d) {
         assert!(at.y > -0.05 && at.x.abs() < 20.0 && at.z.abs() < 20.0, "left the yard: {at}");
@@ -95,8 +99,8 @@ fn a_grenade_waits_for_the_throw_bounces_and_goes_off() {
     assert!(bounced, "no bounce");
     // 2.5 s from the release.
     assert!((135..=150).contains(&flight), "{flight}");
-    assert_eq!(d.game.world().booms.len(), 1);
-    assert!(d.game.flashes().next().is_some());
+    assert_eq!(d.game.stage.booms.len(), 1);
+    assert!(d.game.stage.booms.flashes(d.game.stage.steps).next().is_some());
 }
 
 #[test]
@@ -123,7 +127,7 @@ fn a_shot_barrel_sets_off_the_row_and_the_screen_saves_the_fourth() {
     shoot_the_row(&mut d);
     d.wait(30);
     assert_eq!(barrels(&d), [false, false, false, true]);
-    let w = d.game.world();
+    let w = &d.game.stage;
     assert_eq!(w.explosives.stats(), Default::default());
     let broken: Vec<u32> = (0..3).map(|i| w.fractures.detached(i)).collect();
     assert!(broken[0] != 0 && broken[1] != 0, "glass and box: {broken:?}");
@@ -141,11 +145,11 @@ fn lob(d: &mut Driver, x: f32, z: f32) -> (f32, Vec3) {
     let mut speed: f32 = 0.0;
     for _ in 0..240 {
         d.step();
-        speed = speed.max(d.game.world().walker.player.velocity.length());
-        if let Some(b) = d.game.world().booms.last() {
+        speed = speed.max(d.game.stage.walker.player.velocity.length());
+        if let Some(b) = d.game.stage.booms.last() {
             let at = b.position;
             d.step();
-            return (speed.max(d.game.world().walker.player.velocity.length()), at);
+            return (speed.max(d.game.stage.walker.player.velocity.length()), at);
         }
     }
     panic!("no blast");
@@ -175,17 +179,17 @@ fn the_stack_empties_and_reset_restores_it() {
     d.look_at(vec3(0.0, 4.0, 18.0));
     for left in (0..5).rev() {
         throw(&mut d);
-        assert_eq!(d.game.world().grenades, left);
+        assert_eq!(d.game.stage.stock[0], left);
         d.wait(30);
     }
     d.wait(200);
-    let w = d.game.world();
+    let w = &d.game.stage;
     assert_eq!((w.current, w.owned[GRENADE], w.explosives.iter().count()), (None, false, 4));
     d.tap(Key::Digit4);
-    assert_eq!(d.game.world().wanted, None);
+    assert_eq!(d.game.stage.wanted, None);
     d.tap(Key::F5);
-    let w = d.game.world();
-    assert!(w.grenades == 5 && w.items[GRENADE].body.is_some() && !w.owned[GRENADE]);
+    let w = &d.game.stage;
+    assert!(w.stock[0] == 5 && w.items[GRENADE].body.is_some() && !w.owned[GRENADE]);
 }
 
 #[test]
@@ -197,8 +201,8 @@ fn switching_away_keeps_the_grenade_and_dropping_keeps_the_count() {
     d.tap(Key::KeyG);
     fire(&mut d, false);
     d.wait(30);
-    let w = d.game.world();
-    assert_eq!((w.grenades, w.toss, w.explosives.iter().count()), (5, Toss::Ready, 4));
+    let w = &d.game.stage;
+    assert_eq!((w.stock[0], w.toss, w.explosives.iter().count()), (5, Toss::Ready, 4));
     assert!(w.items[GRENADE].body.is_some() && !w.owned[GRENADE]);
 }
 
@@ -215,7 +219,7 @@ fn equal_input_gives_equal_blasts_without_allocating() {
             most = most.max(measure::section_end());
         }
         assert_eq!(most, 0);
-        d.game.snapshot()
+        snapshot(&mut d.game)
     };
     assert!(run() == run());
 }

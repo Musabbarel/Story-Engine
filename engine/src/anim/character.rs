@@ -49,6 +49,9 @@ impl Action {
     pub fn name(&self) -> &str {
         &self.name
     }
+    pub(super) fn shared_name(&self) -> Arc<str> {
+        self.name.clone()
+    }
     /// Playing time of one pass at the action's speed, in seconds. Infinite when the speed is 0.
     pub fn seconds(&self) -> f32 {
         (self.clip.duration as f64 / HZ as f64 / self.speed.abs()) as f32
