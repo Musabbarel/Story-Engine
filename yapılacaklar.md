@@ -370,8 +370,8 @@ F1'den itibaren her fazın ortak teslimi:
 - Oyunda motorun yapımcısı yazılır, açılışta motorun adı gösterilir.
 - Motoru değiştiren veya geliştiren, bununla oyun dağıtırsa motor kısmını aynı lisansla açık yayınlar. Örnek: ışın izleme ekleyen motor kodunu açar, oyununu açmaz.
 - [x] Mevcut lisans metinlerini doğrula. (Haiku)
-- [ ] Lisans taslağı; kullanıcı onayı ve hukukçu kontrolü olmadan depo herkese açılmaz. (Ana ajan)
-- [ ] Hazır açılış ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
+- [x] Lisans metni: kullanıcı yazdı (Story Engine License 1.0, `LICENSE` + `LISANS-OZETI.md`), 2026-12-30'da eklendi, depo aynı gün herkese açıldı. Hukukçu kontrolü yapılmadı. Açık öneri (kullanıcı kararı bekliyor): depodaki test dünyası, şablon ve modeller bugün "Engine" tanımına giriyor; `game/` değiştirilip oyun yapılırsa madde 1(a) yüzünden paylaşmak gerekir ve modeller tek başına satılamaz. Örnek içerik ve asset paketi için ayrı izin maddesi gerekli.
+- [ ] Lisans madde 4: "Made with Story Engine" yazısı oyun sonunda ve yapımcılar bölümünde gösterilir (açılış şartı kalktı). Hazır bitiş ekranı ve "Yapımcılar" satırı motorla gelir; `angine check` eksikse uyarır. (Sonnet)
 - [ ] Bağımlılık lisans listesi oyun paketine otomatik eklenir. (Sonnet)
 
 - Erteleme (kullanıcı): yapımcı adı, logo ve yeni motor adı motor bitince belirlenecek. "angine" geçici addır; adlar tek yerde toplanıp F10'da değiştirilecek.
@@ -433,6 +433,11 @@ G5 Motorla gelen başlangıç oyunu (Sonnet; F3b ve F10 ile):
 
 - [ ] Hareket, çömelme, kamera, el ve eşya yuvaları, taşıma, kapı, HUD, menü, patlayıcı bugün `game/` içinde yapıştırıcı kodla bağlı. Yeniden kullanılacak kısmı motora al, kalanını `angine new game <ad>` şablonu yap: komut çalışan bir birinci şahıs oyunu üretir.
 - [ ] Kabul: boş klasörde `angine new game deneme` + derleme, elle değişiklik olmadan yürüme, zıplama, çömelme, tekerlek, silah, kırma, patlama ve kayıtla açılır. Başlangıç varlıkları kendi ürettiğimiz dosyalardır.
+
+G7 İkinci deneme (kullanıcı, 2026-12-30 09:41, 14 dakika, kayıt `target/oynanis/kullanici-1230-0941.rec`):
+
+- [ ] Kırılan cam havada asılı görünüyor. Sebep (kayıt 4600-5600. kareler): büyük parça, ucu yere değen ince tek bir parçanın üstünde duruyor; destek kuralı yalnızca bağlılığa bakıyor, taşıma gücüne bakmıyor (`engine/src/fracture/mod.rs` `unsupported`). Alt parça açık zeminde görünmüyor. Yap: ağırlık merkezi ayağın üstünde değilse grup düşsün; cam kenarı daha okunur. (Sonnet)
+- [ ] Namlu ateşi tabancanın `muzzle` soketinden çıksın. (Sonnet)
 
 G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne çizilmez (`engine/src/render/submit.rs`, küre testi; ekransız bir test karesinde 309 nesnenin 301'i elendi). Görüş alanında olup duvar arkasında kalan nesne çizilir (R6 yapılmadı).
 

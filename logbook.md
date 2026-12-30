@@ -592,3 +592,28 @@
 - Ajan: Elde taşınan modeller (Codex GPT-6.3 Astra)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: target/ajan/items.wYzuyU kopyasında tabanca 326, kılıç 240, kupa 228 üçgen. Bomba 244 kaldı. Kupa kullanımında sağ el kulpta. Çarpışma sınırları aynı, sürgü sabit. İki üretim birebir. Check ve pack 0 hata/uyarı, oyun release testi (LTO kapalı) 42 geçti, 19 atlandı, Clippy ve fmt geçti. 13 kare 1280×720, 60°, target/shots/items.png. Canlı game ve pack değişmedi.
+
+## 2026-12-30 09:56
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı ("sil": eski derlemeler)
+- Yapılan iş: 41 cargo klasöründen 38'inin debug/release çıktısı `cargo clean` ile silindi. Disk boş alanı 75 GB'tan 179 GB'a çıktı. Derleme dışı 12.288 dosyanın hiçbiri kaybolmadı, git durumu aynı. CACHEDIR.TAG olmayan 3 klasör ile çalışan ajanların klasörleri bırakıldı.
+
+## 2026-12-30 09:56
+- Ajan: G5 aşama 1 alt ajanı (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Birinci şahıs ortak kodu game/ içinden engine/src/fps/ modülüne taşındı (docs/ai/fps.md, --example fps). game/src 3854 satırdan 2708 satıra indi. Referans: 88 kayıt, 137815 adım, durum + çizim girdisi + ses özeti taşıma öncesi ve sonrası birebir aynı; 900 karelik headless rapor aynı. Adım süresi ortalaması (3 koşu, ms) önce 0,175/0,162/0,197, sonra 0,145/0,152/0,189 (yük 8-25). cargo test 605 geçti, 0 hata, 37 atlandı; game --ignored 19 geçti; clippy ve fmt temiz. Pencere modu elle denenmedi. angine new game (aşama 2) yapılmadı.
+
+## 2026-12-30 09:59
+- Ajan: angine preview alt ajanı (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: `angine preview` komutu eklendi (cli/src/preview.rs, cli/tests/preview.rs): modeli 4 yönden veya klibi N karede tek PNG yapar, sayıları ve adları JSON basar. Yeni: hata kodu E0011, angine_pack::build_separate, Skeleton::sockets. Belgeler: assets.md, animation.md, errors.md, AGENTS.md. Temiz kopyada (7ecb86e) 581 test geçti, 0 kaldı, 33 atlandı; clippy ve fmt temiz. Önizleme başına 0,47-0,58 sn (release, yük 13-14). Bulunan model kusurları, düzeltilmedi: person death ayakları 0,2 m zemine girer; hands sword_swing sağ bilek ezilir; boat kıç aynası V gövdenin altına taşar; car ön kapıları gövdeden açık renkli. Resimler target/preview/.
+
+## 2026-12-30 10:18
+- Ajan: Haiku (GitHub sayfası)
+- Çalıştıran: kullanıcı ("bir haiku da github sayfasını düzenlesin")
+- Yapılan iş: README.md yeniden yazıldı, docs/images/ içine 5 resim konuldu. Overseer lisans bölümünü, komut yolunu ve eski "game loop" cümlesini düzeltti.
+
+## 2026-12-30 10:18
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (depoyu herkese aç, adını değiştir, lisansı ekle)
+- Yapılan iş: Yayındaki iki dal tarandı (43 commit, 913 dosya sürümü; anahtar, şifre, e-posta yok). Depo Musabbarel/Story-Engine adıyla herkese açıldı. LICENSE ve LISANS-OZETI.md değiştirilmeden eklendi (53a3453).
