@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#db2777"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">AA</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><rect width="128" height="128" rx="28" fill="#1a1c2e"/><polygon points="64,14 94,58 64,92" fill="#e4572e"/><polygon points="64,14 34,58 64,92" fill="#f4743b"/><polygon points="94,58 88,82 64,92" fill="#c23b1a"/><polygon points="34,58 40,82 64,92" fill="#e4572e"/><polygon points="64,46 80,72 64,92" fill="#ffb347"/><polygon points="64,46 48,72 64,92" fill="#ffd98a"/><polygon points="24,92 32,84 104,104 98,113" fill="#8a5a3b"/><polygon points="104,92 96,84 24,104 30,113" fill="#a8714c"/></svg>
