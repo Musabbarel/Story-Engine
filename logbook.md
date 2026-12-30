@@ -572,3 +572,13 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: F7 oyun tarafı temiz kopyada GEÇTİ (556 test, uzun oyun testleri 18, angine check 35 dosya 0 hata) ve commit edildi. F8b bağımsız testinin 3 kusuru engine/src/fracture/mod.rs içinde düzeltildi, doğrulaması sürüyor. /tmp (RAM) derlemelerle dolmuştu; eski klasörler target/tmp_tasinan içine taşındı.
+
+## 2026-12-30 08:10
+- Ajan: F2b devralan ve denetleyen alt ajan (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: CPU parçacıkları hızlandırıldı: 4096 kar, adım + paketleme, iş parçacığı CPU süresi 1100 us'den 270 us'ye indi (yük 26); 0,3 ms hedefi AVX2'li işlemcide tuttu, AVX2'siz yaklaşık 840 us. Carbon'un sürümü eski kodla aynı sonucu vermiyordu (38,3 milyon örnekten 22,3 milyonu farklı) ve karışık efektlerde eskisinden yavaştı (1900 us, eski 1216 us); alan başına dizi fikri kaldı, elle yazılmış AVX2 kodu ve data.rs değişikliği atıldı. Yeni kod eski kodla bayt bayt aynı (0 fark), 10 resim aynı, adım başına 0 tahsis. Parçacık testleri 8 geçti; engine paketi 480 geçti (fracture_stress ilk koşuda 3 hata verdi, düzeltmesi başkasından gelince geçti). Açık: çok anahtarlı duman 320 us, 7 efekt karışık 575 us.
+
+## 2026-12-30 08:14
+- Ajan: bağımsız F7 test ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: 1d15ac1 temiz kopyasında genel API ile engine/tests/vehicle_stress.rs eklendi. Dev 17 geçti (3,51 sn, yük 23,53), 4 uzun test geçti, 11 kusur ayrı doğrulandı. Kayıt sayaçlarında iki taşma, eksik yol gövdesi, yabancı gövde, kayıp sürücü, bozuk gösterge, silinen araca biniş ve çıkamama, başkasını indirme, farklı karo boylarında boş başlangıç, kapasite hatasında sahipsiz gövdeler. 5 tohum × 3600 adım × 2 aynı sonuç. 2 saat simülasyon (555,49 sn, başlangıç yükü 19,75), 240942,01 m, 1203 kayma, 21 gövde, adım başına 0 tahsis. El freni 25 → 10,0496 m/s, hesap 10,04965. Araç birim testleri 19 geçti, 3 atlandı. fmt ve hedefli Clippy temiz. Motor değişmedi.

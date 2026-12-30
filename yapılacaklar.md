@@ -558,7 +558,7 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - [x] `pack` içinde Voronoi kesme, iç yüzey dokusu, hull, komşuluk maskesi. (Carbon)
 - [x] Çalışırken değiştirme, kopma, bağlılık taraması, parça havuzu. (Carbon)
 - [ ] 4 malzeme deseni, toz ve ses olayı. (Sonnet)
-- [ ] Aynı karede 8 nesne kırma testi. (Neon)
+- [x] Aynı karede 8 nesne kırma testi. (Astra) 12 test geçti, 3 kusur bulundu ve düzeltildi: kayıtta değişmiş gövde kimliği ve hız artık E0802 verir; çok uzaktan gelen darbe en yakın parçayı koparır.
 - Kabul: test sahnesinde kare ≤ 16,67 ms, ayırma 0, kapalı mesh hacmi ile parça hacmi farkı ≤ %1.
 - F8a (2026-12-29): GEÇTİ. Hacim farkı en fazla %0,00000013. Kesme 6-55 ms, yalnızca paketlemede.
 - F8b (2026-12-29): işlemci tarafı GEÇTİ. 8 nesne x 24 parça aynı adımda: ortalama 0,32 ms, %1 1,56 ms, en kötü adım 3,3 ms, ayırma 0 (yük 13). Adım başına en fazla 64 parça doğar, nesne ikiye bölünmeden doğar. Kalan: malzeme başına toz ve ses, paketten bağlama, bağımsız test (Neon).

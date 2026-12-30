@@ -3,7 +3,7 @@ use crate::combat::{BLAST_SPEED, Damage};
 use crate::core::error::{AngineError, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
-use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Pose, Shape};
+use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Motion, Pose, Shape};
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -380,8 +380,11 @@ impl Fractures {
             if hit || o.material == Material::Ceramic {
                 direct |= 1 << i;
             }
-            if distance < nearest.0 {
-                nearest = (distance, 1 << i);
+            // Same order as the distance, without |point|^2, which overflows for a far point.
+            let arm = o.pose.rotation() * p.center;
+            let rank = arm.dot(arm - 2.0 * (point - o.pose.position()));
+            if rank < nearest.0 {
+                nearest = (rank, 1 << i);
             }
         }
         if direct == 0 {
@@ -606,11 +609,11 @@ impl Fractures {
                 return Err(bad());
             }
             for (i, &h) in handles.iter().enumerate() {
-                let t = if o.pieces.is_empty() {
+                let (state, t) = if o.pieces.is_empty() {
                     if h.is_none() {
                         return Err(bad());
                     }
-                    o.origin
+                    (None, o.origin)
                 } else {
                     let (state, t) = o.pieces[i];
                     if matches!(state, State::Gone | State::Rest) && h.is_some() {
@@ -619,10 +622,22 @@ impl Fractures {
                     if state == State::Rest || (matches!(state, State::Moving { .. }) && h.is_some()) {
                         queued.insert((id, i));
                     }
-                    t
+                    (Some(state), t)
+                };
+                let fits = |body: &Body| {
+                    Transform::from(body.pose()) == t
+                        && match state {
+                            Some(State::Attached) => body.motion() != Motion::Dynamic,
+                            Some(State::Moving { velocity, spin }) => {
+                                body.motion() == Motion::Dynamic
+                                    && body.velocity() == Vec3::from(velocity)
+                                    && body.spin() == Vec3::from(spin)
+                            }
+                            _ => true,
+                        }
                 };
                 if let Some(h) = h
-                    && (!seen.insert(h) || b.get(h).is_none_or(|body| Transform::from(body.pose()) != t))
+                    && (!seen.insert(h) || !b.get(h).is_some_and(fits))
                 {
                     return Err(bad());
                 }
