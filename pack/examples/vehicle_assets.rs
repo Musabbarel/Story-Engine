@@ -284,7 +284,7 @@ fn car() {
                 .map(Vec3::from),
         );
         let mut door = Geo::default();
-        door.block(9, [0., 0., 0.562], [0.103, 0.55, 1.12]);
+        door.block(8, [0., 0., 0.562], [0.103, 0.55, 1.12]);
         door.block(1, [-s * 0.061, 0., 0.562], [0.028, 0.51, 1.095]);
         door.block(12, [-s * 0.10, 0.02, 0.59], [0.08, 0.065, 0.56]);
         door.block(3, [s * 0.054, 0.195, 0.562], [0.012, 0.023, 1.12]);
@@ -322,17 +322,13 @@ fn boat() {
     let mut a = Geo::default();
     // Keel, chine, rubbing strip and gunwale along successive hull stations.
     let stations = [(-2.25, 0.045), (-1.75, 0.85), (-0.8, 0.95), (1.8, 0.95)];
+    let outer =
+        [(-0.35, -0.08, 0., 0.93, 8), (-0.08, 0.14, 0.93, 1., 23), (0.14, 0.22, 1., 1., 7), (0.22, 0.35, 1., 1., 23)];
+    let (stern, width) = stations[stations.len() - 1];
     for s in [-1., 1.] {
         for w in stations.windows(2) {
             let pt = |(z, x): (f32, f32), y: f32, r: f32| vec3(s * x * r, y, z);
-            for (y, h, r, t, c) in [
-                (-0.35, -0.08, 0., 0.93, 8),
-                (-0.08, 0.14, 0.93, 1., 23),
-                (0.14, 0.22, 1., 1., 7),
-                (0.22, 0.35, 1., 1., 23),
-                (0.35, 0.35, 1., 0.88, 11),
-                (0.35, 0.04, 0.88, 0.87, 4),
-            ] {
+            for (y, h, r, t, c) in outer.into_iter().chain([(0.35, 0.35, 1., 0.88, 11), (0.35, 0.04, 0.88, 0.87, 4)]) {
                 let mut v = [pt(w[0], y, r), pt(w[0], h, t), pt(w[1], h, t), pt(w[1], y, r)];
                 if s < 0. {
                     v.reverse()
@@ -352,7 +348,17 @@ fn boat() {
         a.bar(3, [s * 0.74, 0.94, -0.57], [s * 0.88, 0.36, 0.19], 0.035);
         a.block(1, [s * 0.56, 0.36, -1.88], [0.15, 0.08, 0.12]);
     }
-    a.block(4, [0., 0.03, 1.75], [1.89, 0.64, 0.10]);
+    // Split the V at the centreline so both triangles have area.
+    let pt = |x: f32, y| vec3(x * width, y, stern);
+    for (y, h, r, t, c) in outer {
+        let v = if r == 0. {
+            [pt(0., y), pt(t, h), pt(0., h), pt(-t, h)]
+        } else {
+            [pt(-r, y), pt(r, y), pt(t, h), pt(-t, h)]
+        };
+        a.face(c, v);
+    }
+    a.block(4, [0., 0.195, stern - 0.055], [width * 1.76, 0.31, 0.10]);
     a.block(4, [0., 0.01, -2.245], [0.09, 0.68, 0.012]);
     for i in -6..=6 {
         a.block(11, [i as f32 * 0.127, 0.03, 0.44], [0.124, 0.04, 2.52]);

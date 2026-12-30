@@ -589,7 +589,9 @@ fn world() -> Glb {
     fixed(w, "stand", [4., 0.1, -2.], [0.7, 0.2, 0.6], WOOD);
     let mat = item_palette(w);
     let gun = pistol(w, mat);
-    spawn(w, "item_pistol", [1.55, 0.97, -3.], gun);
+    let pistol = spawn(w, "item_pistol", [1.55, 0.97, -3.], gun);
+    w.nodes[pistol]["children"] = json!([w.nodes.len()]);
+    w.nodes.push(json!({"name":"muzzle","translation":[0.,0.05,-0.185]}));
     let blade = sword(w, mat);
     let sword = spawn(w, "item_sword", [4., 0.36, -2.], blade);
     // Combat sweeps down local -Z. Only the stand holds it upright.
@@ -926,7 +928,8 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
         let relaxed = if clip == "pistol_reload" { 1. - pulse } else { 1. };
         Quat::from_rotation_z(s * 0.12 * relaxed) * Quat::from_rotation_x(-0.24 * relaxed)
     } else if sword {
-        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+        // Roll around the hilt so the cuff follows the forearm through the swing.
+        Quat::from_rotation_z(1.35) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
     } else {
         Quat::IDENTITY
     };
@@ -939,7 +942,14 @@ fn arm_motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     let lift = if sword { 0.04 } else { 0. };
     let bend = elbow + (target - rest - wrist) * 0.46 + Vec3::Y * (lift + 0.004 * phase.sin());
     let upper = Quat::from_rotation_arc((elbow - shoulder).normalize(), (bend - shoulder).normalize());
-    let lower = Quat::from_rotation_arc((rest + wrist - elbow).normalize(), (target - bend).normalize());
+    let axis = (rest + wrist - elbow).normalize();
+    let direction = (target - bend).normalize();
+    let mut lower = Quat::from_rotation_arc(axis, direction);
+    if sword {
+        // Share the twist with the forearm so blended cuff rings keep their thickness.
+        let hand = rotation * palm;
+        lower = lower.slerp(Quat::from_rotation_arc(hand * axis, direction) * hand, 0.7);
+    }
     let open = match clip {
         "grenade_throw" if right => ((t - 0.3) * 10.).clamp(0., 1.),
         "grenade_hold" | "grenade_idle" if right => 0.16,
@@ -1078,7 +1088,12 @@ fn motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
         "death" => {
             if j == 0 {
                 r.x = std::f32::consts::FRAC_PI_2 * t * t;
-                delta.y = -0.824 * t * t
+                // Pivot on the heel until the back takes the weight.
+                let (sin, cos) = r.x.sin_cos();
+                let hip = BODY[0].2[1];
+                let heel = 0.088;
+                delta.y = (hip * cos + heel * sin).max(0.125) - hip + 0.001 * t;
+                delta.z = hip * sin + heel * (1. - cos);
             }
         }
         _ => {
