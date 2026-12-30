@@ -594,6 +594,20 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 - F10 parçaları (2026-12-30): `angine explain --markdown`, `angine new system`, `costs` örneği commit edildi, 497 test GEÇTİ. `new scene` ve `new prop` yok (sahne biçimi yok).
 - Sakin makine ölçümü (2026-12-30 03:58, yük 1): gece sahnesi hepsi açık 1080p kare %1 16,67 ms, en kötü 16,84; GPU %1 4,5-5,1 ms, ortalama 2,0-2,8. Kullanıcı kaydı 720p: kare %1 17,7 ms, en kötü 28 ms; en kötü adım 21 ms. Gece sahnesi 60 FPS TUTUYOR, oyunda tek tük uzun simülasyon adımı var (G2).
 
+### F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30)
+
+Oyun yapmak isteyen kişi ajana yalnızca bu zip'i ve hikayesini verir; ajan aradığı her şeyi içinde bulur. Sıra: G5 (`angine new game`), F10 örnek oyun, sonra bu paket.
+
+- [ ] İçerik: motor (Linux + Windows), temel asset paketi, ajan bilgi dosyaları, küçük çalışan örnek oyun. Tek komutla üretilir, sürüm numarası taşır.
+- [ ] En baştaki README kurulması gerekenleri yazar (Rust, `glslc`/shaderc, Vulkan 1.3 sürücüsü; Windows ve Linux için ayrı ayrı, kopyalanacak komutlarla). Temiz makinede denenir. (Sonnet)
+- [ ] Ajan bilgisi: kısa giriş dosyası + konu başına sayfa. Tek dev dosya yok; giriş dosyası konu listesinden doğru sayfaya gönderir. (Sonnet)
+- [ ] Temel assetler: yalnızca en temel eşya, ekipman, duvar, zemin, kapı, pencere, mobilya, insan, eller. Amaç örnek olmak ve hızlıca oynanabilir demo kurmak; hikayeye özel modeli ajan kendisi yapar. (Astra)
+- [ ] Katalog: her asset için ad, resim, ölçü, üçgen sayısı, yuva/düğüm adları, etiket; metin olarak aranabilir. Resimler `angine preview` ile üretilir. (Sonnet)
+- [ ] Yeni asset yapma rehberi: aynı tarz, ölçü ve bütçe, üretici örneği, `angine check` + `angine preview` ile denetim. (Astra)
+- [ ] Assetler motor lisansından ayrı, tamamen serbest bir lisansla dağıtılır (kullanma, değiştirme, satma). Öneri CC0 1.0; kullanıcı onayı bekliyor. LICENSE'taki "Engine" tanımı örnek içeriği dışarıda bırakmalı.
+- [ ] Kabul: motoru tanımayan temiz bağlamlı ajan, yalnızca zip ve kısa bir hikayeyle oynanabilir demo yapar; takıldığı her yer paket hatası sayılır.
+- Sonrası (kullanıcı düşünüyor): zip ve assetleri dağıtan web sitesi. Paket bittikten sonra planlanır.
+
 ### F11 Devir teslim
 
 - [ ] `yapılacakskill.md` bölüm 9 denetim listesini tamamla. (Ana ajan)
