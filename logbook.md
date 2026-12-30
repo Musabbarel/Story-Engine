@@ -662,3 +662,8 @@
 - Ajan: alt ajan (Claude Sonnet 5.6)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: Kış gölü pencerede yürünebilir örnek: `pack/examples/lake_walk` (temiz kopyada: target/ajan/lake-play). Ayna buz, kar, Türkçe tuş listesi, M/F5/Esc; çözünürlük ve kenar yumuşatma komut satırı bayrağı. Motorda küçük ek: `fps::run_with`, bench raporunda `gpu_pass_ms.mirror`. cargo test 636 geçti, 0 hata; clippy ve fmt temiz; doğrulama 0 mesaj; kare başı ayırma 0.
+
+## 2026-12-30 20:12
+- Ajan: alt ajan (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: API incelemesinin küçük onarımları, temiz kopyada (target/ajan/onarim): A1 (`story_engine_pack::cached` ve belge), A2, A3, A5 (paket sürümü 4), A6 (geçici çözüm: modeldeki `trigger` E0708), A8, A12, A17, A18, A20 ve D bölümü belge hataları. Tam koşu 641 geçti, 1 hata (render_layers içinde sabit 16 poz sayısı), 37 atlandı; test sınır sabitine bağlandı, render_layers yeniden 9/9 geçti, tam koşu tekrarlanmadı. Clippy ve fmt temiz. sample/stress/night resimleri bayt özdeş, test-dunyasi 14 kayıtta süre paneli dışında özdeş.

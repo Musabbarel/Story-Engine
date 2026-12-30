@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 17:48. **Mola bitti**, kullanıcı döndü ve F13'ü istedi (keskin görüntü + ayna yansıması, ajan seçer). Çalışanlar: Göl penceresi kullanıcıda açık (19:52). Opus-1'in F13 render teslimi yayında (0c46fc6). Opus-2 (motor onarımları, kopya `target/ajan/onarim`). G7 cam ve model kusurları bitti. Opus-1 bitince: göl sahnesini yansımayla ve native çiz, boş makinede ölç (önceki ölçümde kare p99 18,99 ms, yük 7,47: sınırın üstünde, yeniden ölçülecek), pencerede kullanıcıya göster; sonra Opus-2 motor onarımları.
+Son güncelleme: 2026-12-30 17:48. **Mola bitti**, kullanıcı döndü ve F13'ü istedi (keskin görüntü + ayna yansıması, ajan seçer). Çalışanlar: Göl sahnesi gösterildi, kullanıcı beğendi; Windows + GitHub Actions (Sonnet-2). Opus-1'in F13 render teslimi yayında (0c46fc6). Motor onarımları yayında. Sırada: API dondurma (Opus-1), sonra fps::View, Stage, Game ve `story-engine new game`. G7 cam ve model kusurları bitti. Opus-1 bitince: göl sahnesini yansımayla ve native çiz, boş makinede ölç (önceki ölçümde kare p99 18,99 ms, yük 7,47: sınırın üstünde, yeniden ölçülecek), pencerede kullanıcıya göster; sonra Opus-2 motor onarımları.
 
 - Ad değişti: komut, crate'ler ve belgeler artık `story-engine` / Story Engine. Yerel klasör `ai-angine` ve T3 projesi aynı kaldı. Kayıt ve oyun kaydı (rec) biçiminin adı da değişti: kullanıcının üç kaydı yeni klasöre kopyalandı ve açıldığı denendi (`~/.local/share/story-engine-test-world`), eskiler yerinde. Eski `.rec` dosyaları yeni oyunda açılmaz; eski derleme `target/oynanis/yeni/test-dunyasi` açar.
 - Depo herkese açık: `Musabbarel/Story-Engine`. Her push görünür, kişisel bilgi yazma. README'ye oyun resmi koyma; amaç optimizasyon ve ajan kullanımı. İkon: kamp ateşi (`assets/icon.svg`, geçici). Lisans kullanıcının kendi metni + CC0 cümlesi (`licenses/CC0-1.0.txt`).
@@ -35,8 +35,8 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta. F13 render yayında |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (19:26): motor onarımları, kopya `target/ajan/onarim` |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (20:35): API dondurma (inceleme B1-B8, C), kopya `target/ajan/api` (HEAD 825a2b3) |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. Motor onarımları yayında |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR: Windows derlemesi + GitHub Actions, kopya `target/ajan/windows` (HEAD + lake_walk). `lake_walk` yayında |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri commit edildi |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. Model kusurları, bütçe profili ve göl yayında |
