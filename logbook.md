@@ -647,3 +647,8 @@
 - Ajan: Astra-1 (GPT-6.3 Astra)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: F13 ayrı f13-asset kopyasında retro/detailed profilleri, E0721, pack/check/preview/bake, belgeler, testler ve CC0 kış gölü üreticisi. Retro 12/12 paket bayt özdeş. 94.014 görünür üçgen, 29 çizim, 0 ret. target/shots/winter-lake.png. Test 616 geçti, 0 hata, 37 atlandı. Clippy ve fmt temiz.
+
+## 2026-12-30 18:56
+- Ajan: Codex (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: target/ajan/models kopyasında test_assets ve vehicle_assets jeneratörleriyle düşüşte topuk teması, kılıçta bilek, tekne kıçı, kapı boyası ve tabanca muzzle düğümü düzeltildi. 5 GLB yeniden üretildi. 17 klip ve dört yön incelendi. Topuk −198,6 mm → 0 mm. check 5/5, 619 test geçti, 37 atlandı, hata yok. Clippy ve fmt temiz. Görseller target/shots/model-*.png.
