@@ -3,7 +3,8 @@
 mod common;
 
 use common::Driver;
-use glam::{Vec3, vec3};
+use glam::{Quat, Vec3, vec3};
+use story_engine::anim::Palette;
 use story_engine::combat::WeaponState;
 use story_engine::core::input::Key;
 use story_engine::core::measure::{self, CountingAlloc};
@@ -104,6 +105,67 @@ fn takes_the_pistol_breaks_the_glass_and_hits_a_target() {
     d.tap(Key::KeyE);
     d.wait(30);
     assert!(d.game.world().owned[0], "not picked up again");
+}
+
+#[test]
+fn the_muzzle_flash_stays_on_the_barrel_while_walking() {
+    let mut d = Driver::new();
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    d.key(Key::KeyS, true);
+    d.click();
+    let mut palette = Palette::default();
+    let mut flash = Vec::new();
+    for _ in 0..3 {
+        let held = d.game.hands(1.0, &mut palette).1.expect("the pistol is held").1;
+        flash.clear();
+        d.game.muzzle_flash(1.0, held, &mut flash);
+        assert!(!flash.is_empty(), "no flash");
+        let muzzle = held.transform_point3(vec3(0.0, 0.05, -0.185));
+        for i in &flash {
+            // Sparks fly at most 2 m/s for 0.15 s.
+            assert!(Vec3::from(i.position).distance(muzzle) < 0.35, "{:?} far from {muzzle}", i.position);
+        }
+        d.wait(1);
+    }
+}
+
+#[test]
+fn nothing_hangs_in_the_air_after_several_shots_at_the_glass() {
+    let mut d = Driver::new();
+    d.go(1.55, -1.7);
+    d.look_at(vec3(1.55, 0.97, -3.0));
+    d.wait(2);
+    d.tap(Key::KeyE);
+    d.wait(30);
+    d.go(2.0, 0.0);
+    d.go(6.0, -1.0);
+    for (x, y) in [(6.1, 1.6), (5.87, 0.35), (5.77, 1.45), (5.85, 1.2), (6.0, 1.0), (6.25, 1.1), (6.0, 0.7)] {
+        d.look_at(vec3(x, y, -5.0));
+        d.click();
+        d.wait(40);
+    }
+    d.wait(240);
+    let (level, world) = (d.game.level(), d.game.world());
+    let glass = level.breakables.iter().position(|b| b.material == 1 && world.fractures.detached(0) != 0).unwrap();
+    assert_eq!(glass, 0, "the pane is the first breakable");
+    let pieces = &level.pieces[level.breakables[0].first_piece as usize..][..level.breakables[0].pieces as usize];
+    let saved = serde_json::to_value(world.fractures.save(&world.bodies)).unwrap();
+    let mut loose = 0;
+    for (i, (piece, now)) in pieces.iter().zip(saved[0]["pieces"].as_array().unwrap()).enumerate() {
+        if now[0] == "Attached" || now[0] == "Gone" {
+            continue;
+        }
+        let at: [f32; 3] = serde_json::from_value(now[1][0].clone()).unwrap();
+        let turn: [f32; 4] = serde_json::from_value(now[1][1].clone()).unwrap();
+        let center = Vec3::from(at) + Quat::from_array(turn) * Vec3::from(piece.center);
+        assert!(center.y < 0.4, "piece {i} hangs at {center}: {}", now[0]);
+        loose += 1;
+    }
+    assert!(loose > 5, "only {loose} pieces came loose");
 }
 
 #[test]

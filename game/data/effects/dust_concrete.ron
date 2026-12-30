@@ -1,0 +1,2 @@
+(emission: Burst(90), shape: Sphere(0.5), life: (0.6,1.8), speed: (0.2,1.5), gravity: -1.5, drag: 1.5,
+ size: [(0.,0.15),(1.,0.6)], colour: [(0.,(0.55,0.55,0.53,0.5)),(1.,(0.65,0.65,0.63,0.))], priority: 2)

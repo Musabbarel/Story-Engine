@@ -26,6 +26,7 @@ const SHAPES: [(f32, f32, f32, f32); SOUNDS.len()] = [
     (0.20, 24.0, 90.0, 0.45),  // car_door_close
     (0.30, 14.0, 110.0, 0.6),  // boat_board
     (0.20, 20.0, 80.0, 0.6),   // boat_step
+    (0.45, 9.0, 110.0, 0.9),   // concrete
 ];
 
 /// The sounds of this game, in the order of `SOUNDS`.

@@ -109,6 +109,13 @@ An optional argument after `--` sets the spawn limit for comparison.
    A positive impulse above the threshold detaches centres in range, or the
    nearest remaining centre if the radius misses. Flood fill from surviving
    anchors drops every unsupported piece. Ceramic releases all pieces.
+   An object whose anchors all touch its floor must also stand: a connected group falls
+   when its centre of mass is outside its footing, or when its floor contact (sum of the
+   longest horizontal side of each foot) is under `Material::footing()` times the group's
+   longest side (glass 0.15, concrete, brick and ceramic 0.1, wood 0.05). Contact areas
+   between pieces are not checked. Objects with a side or top anchor skip this rule.
+   Glass shards do not collide with the pieces still standing, and every break wakes
+   the sleeping loose pieces so none stays in the air.
    Call `break_event` on a story flag's rising edge to release all matching intact
    objects without a kick. Unanchored objects fall apart completely.
 3. Call `Fractures::step` once per tick. Up to 64 replacement bodies spawn per
@@ -120,7 +127,8 @@ An optional argument after `--` sets the spawn limit for comparison.
    and ignore each other. Sleep removes the collider but keeps the visual.
    The 513th loose piece evicts the oldest sleeping visual or the oldest moving
    piece. An undersized physics pool can evict live debris sooner or defer a spawn.
-4. Drain `events` for sound and dust. Each break carries material, world position,
+4. Drain `events` for sound and dust. For a hit that does not break, ask `part(body)`
+   before `damage` and use its material. Each break carries material, world position,
    impulse and object index. Pieces below 3 cm emit a separate `Effect::Particle`
    instead of spawning. The queue recycles oldest on overflow.
    Call `draw(&bodies, alpha, |mesh, pose| ...)` to submit intact or piece groups

@@ -370,6 +370,10 @@ impl View {
                 mine.clear();
                 mine.extend_from_slice(theirs);
             }
+            let mut palette = Palette::default();
+            if let (_, Some((_, held))) = game.hands(alpha, &mut palette) {
+                game.muzzle_flash(alpha, held, &mut self.particles.1);
+            }
         }
         Ok(())
     }

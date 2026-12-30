@@ -3,6 +3,6 @@
     glass: (effect: "dust_glass", sound: "glass"),
     wood: (effect: "dust_wood", sound: "wood"),
     brick: (effect: "dust_brick", sound: "brick"),
-    concrete: (effect: "dust_brick", sound: "brick"),
+    concrete: (effect: "dust_concrete", sound: "concrete"),
     ceramic: (effect: "dust_ceramic", sound: "ceramic"),
 )

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use story_engine::anim::Palette;
 use story_engine::audio::{Audio, VoiceHandle};
 use story_engine::core::error::EngineError;
@@ -21,7 +21,7 @@ use story_engine::core::system::Scheduler;
 use story_engine::fps::draw::fractured;
 use story_engine::fps::level::node_pose;
 use story_engine::fps::{camera, hands, hud, people, sound::keep_loop, sound::listen};
-use story_engine::particles::Batches;
+use story_engine::particles::{Batches, Instance};
 use story_engine::render::Camera;
 use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 use story_engine_pack::Package;
@@ -313,6 +313,15 @@ impl Game {
             .filter(|&i| !(i == content::GRENADE && thrown))
             .map(|i| (self.world.items[i].node, hands::socket(&self.content.hands.skeleton, palette, model)));
         (model, held)
+    }
+
+    /// Adds the muzzle flash, at the barrel of the gun held by the hand socket `held` (from `hands`).
+    pub fn muzzle_flash(&mut self, alpha: f32, held: Mat4, out: &mut Vec<Instance>) {
+        let camera = systems::camera(Vec3::ZERO, Quat::IDENTITY);
+        for &i in self.world.flash.pack(&camera, alpha).additive {
+            let position = held.transform_point3(i.position.into()).into();
+            out.push(Instance { position, ..i });
+        }
     }
 
     pub fn particles(&mut self, alpha: f32) -> Batches<'_> {

@@ -22,7 +22,7 @@ pub const KINDS: [&str; 3] = ["bullet", "blade", "blast"];
 /// `KINDS` index of blast damage.
 pub const BLAST: u16 = 2;
 /// Sound names items and materials may use; `SoundBank` generates them.
-pub const SOUNDS: [&str; 18] = [
+pub const SOUNDS: [&str; 19] = [
     "shot",
     "step",
     "hit",
@@ -41,14 +41,25 @@ pub const SOUNDS: [&str; 18] = [
     "car_door_close",
     "boat_board",
     "boat_step",
+    "concrete",
 ];
 /// Vehicle models and the moving parts their files may name.
 const VEHICLES: [&str; 2] = ["car", "boat"];
 const PARTS: [&str; 4] = ["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"];
 /// Animation marker names in `characters/*.ron`: the combat markers, footsteps, and the frame a throw lets go.
 pub const EVENTS: [&str; 6] = ["hit_start", "hit_end", "eject", "reload_done", "foot", "release"];
-pub const EFFECTS: [&str; 9] =
-    ["muzzle", "spark", "dust_glass", "dust_wood", "dust_brick", "dust_ceramic", "explosion", "smoke", "blast_dust"];
+pub const EFFECTS: [&str; 10] = [
+    "muzzle",
+    "spark",
+    "dust_glass",
+    "dust_wood",
+    "dust_brick",
+    "dust_ceramic",
+    "explosion",
+    "smoke",
+    "blast_dust",
+    "dust_concrete",
+];
 
 #[derive(Deserialize)]
 struct MaterialFx {

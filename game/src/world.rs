@@ -116,6 +116,8 @@ pub struct World {
     /// The choice the wheel stands on; `use` takes it.
     pub choice_focus: usize,
     pub particles: Particles<'static>,
+    /// Muzzle flash, simulated in the space of the hand socket so it stays on the gun while hands and player move.
+    pub flash: Particles<'static>,
     /// (sound, position) of this and earlier steps not yet played.
     pub sounds: Cues,
     pub checkpoint: bool,
@@ -263,6 +265,7 @@ impl World {
             choices: 0,
             choice_focus: 0,
             particles: Particles::default(),
+            flash: Particles::default(),
             sounds: Cues::default(),
             checkpoint: false,
             checkpoints: 0,

@@ -30,6 +30,10 @@ fn pad<'a>(content: &'a Content, w: &World) -> Pad<'a> {
     Pad { map: &content.map, input: w.input }
 }
 
+/// The end of the pistol's barrel in the space of the hand socket. The model has no muzzle node: these are
+/// its bore height and front face.
+const MUZZLE: Vec3 = Vec3::new(0.0, 0.05, -0.185);
+
 /// The camera particles are culled, sorted and faded by. A fixed 16:9, so the simulation does not depend on
 /// the window.
 pub fn camera(eye: Vec3, view: Quat) -> Camera {
@@ -140,9 +144,7 @@ impl CombatSystem {
                 let me = Bodies::object(w.walker.player.body());
                 w.ballistics.fire(scene, item, eye, aim * Vec3::NEG_Z, me, &mut w.damage);
                 w.npcs.noise(0, eye, 20.0);
-                // The end of the barrel, in the space of the hand socket.
-                let muzzle = hand(w, eye).transform_point3(Vec3::new(0.0, 0.05, -0.17));
-                let _ = w.particles.start(content.effects[0].clone(), muzzle, w.steps);
+                let _ = w.flash.start(content.effects[0].clone(), MUZZLE, w.steps);
             }
             if i == 1 {
                 let blade = w.melee.blade(hand(w, eye));
@@ -160,9 +162,12 @@ impl CombatSystem {
         blasts(w);
         while let Some(d) = w.damage.drain().next() {
             // A blast has its own sound and dust, and sets off other charges itself.
+            let part = w.bodies.handle(d.target).and_then(|h| w.fractures.part(h));
             if d.kind != BLAST {
-                w.sound(HIT, d.point);
-                let _ = w.particles.start(w.content.effects[1].clone(), d.point, w.steps ^ 1);
+                if part.is_none() {
+                    w.sound(HIT, d.point);
+                    let _ = w.particles.start(w.content.effects[1].clone(), d.point, w.steps ^ 1);
+                }
                 w.explosives.damage(&w.bodies, &d);
             }
             if w.npcs.npc_of(d.target).is_some() {
@@ -178,6 +183,14 @@ impl CombatSystem {
             }
             if w.fractures.damage(&mut w.bodies, &d, 0.35) {
                 continue;
+            }
+            // Hit but not broken: it sounds and dusts like what it is made of.
+            if d.kind != BLAST
+                && let Some((material, _)) = part
+            {
+                let (effect, sound) = w.content.materials[material as usize];
+                w.sound(sound, d.point);
+                let _ = w.particles.start(w.content.effects[effect].clone(), d.point, w.steps ^ 1);
             }
             if let Some(h) = w.bodies.handle(d.target) {
                 w.bodies.apply_impulse(h, d.direction * d.impulse, d.point);
@@ -437,6 +450,7 @@ impl System<World> for EffectsSystem {
         // With the camera, not the eye alone: dust out of view is dropped.
         let camera = camera(w.eye(), w.view());
         w.particles.step(&camera);
+        w.flash.step(Vec3::ZERO);
     }
 }
 

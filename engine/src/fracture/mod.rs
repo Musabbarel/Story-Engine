@@ -4,13 +4,17 @@ use crate::core::error::{EngineError, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
 use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Motion, Pose, Shape};
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 pub const CAPACITY: usize = 512;
 pub const SPAWNS: usize = 64;
 pub const DEBRIS: Layers = Layers(1 << 31);
+/// Hull points this close to an object's lowest one stand on its floor.
+const FLOOR: f32 = 0.01;
+/// How far outside its footing a group's centre of mass may lie, metres.
+const MARGIN: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Material {
@@ -32,6 +36,14 @@ impl Material {
             5 => Self::Ceramic,
             _ => return None,
         })
+    }
+    /// Floor contact a standing fragment needs, per metre of its longest side.
+    pub const fn footing(self) -> f32 {
+        match self {
+            Self::Glass => 0.15,
+            Self::Brick | Self::Concrete | Self::Ceramic => 0.1,
+            Self::Wood => 0.05,
+        }
     }
     pub fn defaults(self) -> (usize, f32) {
         match self {
@@ -91,6 +103,10 @@ struct Piece {
     center: Vec3,
     mass: f32,
     neighbours: u32,
+    /// Horizontal extent of the hull points on the object's floor.
+    foot: Option<(Vec2, Vec2)>,
+    /// Bounds of the hull points.
+    bounds: (Vec3, Vec3),
     fixed: BodyDesc,
     dynamic: Option<BodyDesc>,
     body: Option<Id>,
@@ -101,6 +117,8 @@ struct Object {
     material: Material,
     threshold: f32,
     anchors: u32,
+    /// Every anchor is on the floor, so no group is held by a side or the top.
+    footed: bool,
     event: Option<String>,
     intact: Option<Id>,
     pose: Pose,
@@ -145,7 +163,49 @@ fn mask(n: usize) -> u32 {
 }
 
 impl Object {
+    /// Bits that must fall: cut off from every anchor, or unable to stand on what is left of its foot.
     fn unsupported(&self, removed: u32) -> u32 {
+        let mut fall = self.unreachable(removed);
+        if !self.footed {
+            return fall;
+        }
+        // shortcut: a thin neck higher up still holds (contact areas are not in the package) and a
+        // tilted object is judged in its own frame; needs areas in the format if it shows.
+        let mut todo = mask(self.pieces.len()) & !removed & !fall;
+        while todo != 0 {
+            let mut frontier = todo.isolate_lowest_one();
+            let mut group = frontier;
+            let (mut mass, mut moment) = (0.0, Vec2::ZERO);
+            let (mut lo, mut hi) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+            let (mut low, mut high, mut contact) = (Vec3::INFINITY, Vec3::NEG_INFINITY, 0.0);
+            while frontier != 0 {
+                let i = frontier.trailing_zeros() as usize;
+                frontier &= frontier - 1;
+                let p = &self.pieces[i];
+                mass += p.mass;
+                moment += Vec2::new(p.center.x, p.center.z) * p.mass;
+                (low, high) = (low.min(p.bounds.0), high.max(p.bounds.1));
+                if self.anchors & (1 << i) != 0
+                    && let Some((a, b)) = p.foot
+                {
+                    (lo, hi) = (lo.min(a), hi.max(b));
+                    contact += (b - a).max_element();
+                }
+                let next = p.neighbours & todo & !group;
+                group |= next;
+                frontier |= next;
+            }
+            let com = moment / mass;
+            let thin = contact < self.material.footing() * (high - low).max_element();
+            if thin || com.cmplt(lo - MARGIN).any() || com.cmpgt(hi + MARGIN).any() {
+                fall |= group;
+            }
+            todo &= !group;
+        }
+        fall
+    }
+    /// Bits still present that no chain of neighbours ties to an anchor. What a save must satisfy.
+    fn unreachable(&self, removed: u32) -> u32 {
         let left = mask(self.pieces.len()) & !removed;
         let mut frontier = left & self.anchors;
         let mut seen = frontier;
@@ -216,6 +276,7 @@ impl Fractures {
         let mut probe = Bodies::new(BodiesConfig { bodies: 1, contacts: 1, joints: 1, ..Default::default() });
         let mut pieces = Vec::with_capacity(n.min(32));
         let origin = Pose::at(Vec3::ZERO);
+        let floor = d.pieces.iter().flat_map(|p| p.hull).map(|v| v.y).fold(f32::INFINITY, f32::min);
         for (i, p) in d.pieces.iter().take(32).enumerate() {
             if p.neighbours & (!bits | (1 << i)) != 0
                 || d.pieces.iter().take(32).enumerate().any(|(j, q)| (p.neighbours >> j) & 1 != (q.neighbours >> i) & 1)
@@ -238,7 +299,15 @@ impl Fractures {
                     continue;
                 }
             };
-            let fixed = BodyDesc::fixed(shape.clone(), origin);
+            let mut fixed = BodyDesc::fixed(shape.clone(), origin);
+            if d.material == Material::Glass {
+                // Shards share faces with the pane: colliding, they wedge in place and hang there.
+                fixed.collides_with = Layers(!DEBRIS.0);
+            }
+            let foot = p.hull.iter().filter(|v| v.y <= floor + FLOOR).fold(None, |f, v| {
+                let v = Vec2::new(v.x, v.z);
+                Some(f.map_or((v, v), |(lo, hi): (Vec2, Vec2)| (lo.min(v), hi.max(v))))
+            });
             let dynamic = if p.radius < 0.03 {
                 None
             } else {
@@ -262,6 +331,8 @@ impl Fractures {
                 center: p.center,
                 mass: p.mass,
                 neighbours: p.neighbours,
+                foot,
+                bounds: p.hull.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), &v| (l.min(v), h.max(v))),
                 fixed,
                 dynamic,
                 body: None,
@@ -272,11 +343,13 @@ impl Fractures {
             return Err(errors);
         }
         let id = self.objects.len();
+        let footed = pieces.iter().enumerate().all(|(i, p)| d.anchors & (1 << i) == 0 || p.foot.is_some());
         self.objects.push(Object {
             mesh: d.mesh,
             material: d.material,
             threshold,
             anchors: d.anchors,
+            footed,
             event: d.break_event.map(str::to_owned),
             intact: Some(body),
             pose: parent.unwrap().pose(),
@@ -425,6 +498,24 @@ impl Fractures {
                 p.state = State::Moving { velocity: velocity.into(), spin: spin.into() };
             }
         }
+        // A piece sleeping on what just left would stay in the air: wake every loose sleeper.
+        let mut woken = 0;
+        for (i, p) in o.pieces.iter_mut().enumerate() {
+            let asleep = match p.state {
+                State::Rest => true,
+                State::Moving { .. } => p.body.and_then(|h| b.get(h)).is_some_and(Body::is_asleep),
+                _ => false,
+            };
+            if asleep && removed & (1 << i) == 0 {
+                if let Some(h) = p.body.take() {
+                    p.fixed.pose = b.get(h).unwrap().pose();
+                    b.despawn(h);
+                }
+                p.state = State::Moving { velocity: [0.0; 3], spin: [0.0; 3] };
+                woken |= 1 << i;
+            }
+        }
+        self.pool.retain(|&(a, k)| a != id || woken & (1 << k) == 0);
         if let Some(h) = o.intact.take() {
             b.despawn(h);
         }
@@ -697,7 +788,7 @@ impl Fractures {
                     errors.push(bad(format!("saved object {id} piece"), i, "valid motion and pose"));
                 }
             }
-            if !s.pieces.is_empty() && (removed == 0 || o.unsupported(removed) != 0) {
+            if !s.pieces.is_empty() && (removed == 0 || o.unreachable(removed) != 0) {
                 errors.push(bad("saved connectivity", id, "only supported pieces attached"));
             }
         }

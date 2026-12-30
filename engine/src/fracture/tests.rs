@@ -258,3 +258,91 @@ fn restore_in_flight_preserves_handles_and_pending_spawns() {
     assert_eq!(f.save(&b), pieces.save(&other));
     assert_eq!(serde_json::to_string(&b.save()).unwrap(), serde_json::to_string(&other.save()).unwrap());
 }
+
+/// Boxes in the x/y plane: (centre, half size, neighbours).
+fn build(boxes: &[(Vec3, Vec3, u32)], anchors: u32) -> (Bodies, Fractures, Id) {
+    let mut b = Bodies::new(BodiesConfig::default());
+    let h = b.spawn(&BodyDesc::fixed(Shape::cuboid(Vec3::splat(2.0)).unwrap(), Pose::at(Vec3::ZERO))).unwrap();
+    let hulls: Vec<[Vec3; 8]> = boxes.iter().map(|&(c, half, _)| cube(Vec3::ZERO, 2.0).map(|v| c + v * half)).collect();
+    let pieces: Vec<Record> = boxes
+        .iter()
+        .zip(&hulls)
+        .enumerate()
+        .map(|(i, (&(center, half, neighbours), hull))| Record {
+            mesh: i as u32,
+            hull,
+            center,
+            mass: half.x * half.y * half.z * 1000.0,
+            radius: half.length(),
+            neighbours,
+        })
+        .collect();
+    let mut f = Fractures::new(64);
+    let d =
+        Definition { mesh: 9, material: Material::Glass, threshold: None, anchors, break_event: None, pieces: &pieces };
+    f.add(&b, h, d).unwrap();
+    (b, f, h)
+}
+fn strike(b: &mut Bodies, f: &mut Fractures, h: Id, at: Vec3) {
+    let mut d = shot(h, 0.0);
+    d.point = at;
+    assert!(f.damage(b, &d, 0.01));
+}
+/// A foot, a spare bit to shoot, and a plate above the foot reaching `reach` to the side.
+fn plate(foot: f32, reach: f32, anchors: u32) -> (Bodies, Fractures, Id) {
+    let v = Vec3::new;
+    build(
+        &[
+            (v(0.0, 0.25, 0.0), v(foot, 0.25, 0.02), 4),
+            (v(-1.0, 0.25, 0.0), v(0.1, 0.25, 0.02), 4),
+            (v(reach, 0.75, 0.0), v(0.5, 0.25, 0.02), 3),
+        ],
+        anchors,
+    )
+}
+#[test]
+fn a_plate_on_a_thin_foot_falls_with_it() {
+    let (mut b, mut f, h) = plate(0.03, 0.4, 3);
+    strike(&mut b, &mut f, h, Vec3::new(-1.0, 0.25, 0.0));
+    assert_eq!(f.detached(0), 7);
+}
+#[test]
+fn a_centred_plate_on_a_thin_foot_falls_too() {
+    // Centre of mass right above the foot: only the contact length says no.
+    let (mut b, mut f, h) = plate(0.03, 0.0, 3);
+    strike(&mut b, &mut f, h, Vec3::new(-1.0, 0.25, 0.0));
+    assert_eq!(f.detached(0), 7);
+}
+#[test]
+fn a_wide_foot_and_a_side_anchor_keep_the_plate() {
+    let (mut b, mut f, h) = plate(0.45, 0.4, 3);
+    strike(&mut b, &mut f, h, Vec3::new(-1.0, 0.25, 0.0));
+    assert_eq!(f.detached(0), 2);
+    // The plate itself is anchored above the floor: its foot does not matter.
+    let (mut b, mut f, h) = plate(0.03, 0.4, 7);
+    strike(&mut b, &mut f, h, Vec3::new(-1.0, 0.25, 0.0));
+    assert_eq!(f.detached(0), 2);
+}
+#[test]
+fn a_piece_asleep_on_a_standing_one_wakes_when_that_one_breaks() {
+    let (mut b, mut f, h) = plate(0.45, 0.0, 3);
+    strike(&mut b, &mut f, h, Vec3::new(0.0, 0.75, 0.0));
+    f.step(&mut b);
+    // Put it to sleep where it is, as if wedged.
+    let body = f.objects[0].pieces[2].body.take().unwrap();
+    b.despawn(body);
+    f.objects[0].pieces[2].state = State::Rest;
+    let foot = f.objects[0].pieces[0].body.unwrap();
+    strike(&mut b, &mut f, foot, Vec3::new(0.0, 0.25, 0.0));
+    assert!(matches!(f.objects[0].pieces[2].state, State::Moving { .. }));
+    f.step(&mut b);
+    assert_eq!(f.pool.iter().filter(|&&(_, i)| i == 2).count(), 1);
+    let world = StaticWorld::build(&[], &[]);
+    let mut events = EventQueue::new(16, WhenFull::RecycleOldest);
+    let piece = f.objects[0].pieces[2].body.unwrap();
+    let before = b.get(piece).unwrap().center().y;
+    for _ in 0..30 {
+        b.step(&world, &mut events);
+    }
+    assert!(b.get(piece).unwrap().center().y < before - 0.5);
+}

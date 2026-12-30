@@ -270,7 +270,10 @@ fn bake(model: &Model, b: &mut BreakRec, out: &mut Package, report: &mut Report)
         ..Default::default()
     };
     out.materials.push(glass.map_or(solid, |m| MaterialRec {
-        base_color: m.base_color,
+        // A little brighter and denser than the pane, so standing edges read against a pale floor.
+        base_color: std::array::from_fn(|k| {
+            (m.base_color[k] * if k < 3 { 1.1 } else { 2.0 }).min(if k < 3 { 1.0 } else { 0.7 })
+        }),
         metallic: m.metallic,
         roughness: m.roughness,
         flags: 8,

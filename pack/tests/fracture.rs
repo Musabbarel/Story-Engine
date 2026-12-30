@@ -258,7 +258,9 @@ fn see_through_objects_break_into_see_through_pieces() {
     let pkg = run(&g).unwrap();
     for m in &pkg.meshes {
         let material = pkg.materials[m.material as usize];
-        assert_eq!((material.flags & 8, material.base_color[3], material.alpha_cutoff), (8, 0.25, 0.));
+        // Cut faces are twice as dense, so standing edges read.
+        let alpha = if material.name == pkg.materials.last().unwrap().name { 0.5 } else { 0.25 };
+        assert_eq!((material.flags & 8, material.base_color[3], material.alpha_cutoff), (8, alpha, 0.));
     }
     assert_eq!(pkg.materials.len(), g.materials.len() + 1, "one for the cuts");
 }
