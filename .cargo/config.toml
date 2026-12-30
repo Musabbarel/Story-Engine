@@ -1,0 +1,4 @@
+# Windows gives the main thread 1 MiB of stack, Linux 8 MiB. Reading the game data needs more than
+# 1 MiB in a debug build, so the programs get the Linux size.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/STACK:8388608"]

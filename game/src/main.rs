@@ -24,7 +24,13 @@ use view::View;
 static ALLOC: CountingAlloc = CountingAlloc;
 
 fn repo(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+    let built = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if built.is_dir() {
+        return built.join(path);
+    }
+    // An exe copied to another PC: the `game` folder (assets, data) next to it.
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.parent().unwrap_or(Path::new("")).join("game").join(path)
 }
 
 /// Packs the three models where the renderer can load them; the level with baked sky light. The

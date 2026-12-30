@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -207,7 +207,7 @@ fn a_save_that_cannot_be_read_back_is_refused() {
 #[cfg(target_os = "linux")]
 #[test]
 fn full_disk_keeps_the_previous_save() {
-    if !Path::new("/dev/full").exists() {
+    if !std::path::Path::new("/dev/full").exists() {
         eprintln!("SKIP full_disk: no /dev/full to simulate a full disk");
         return;
     }

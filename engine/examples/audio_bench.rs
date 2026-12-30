@@ -51,6 +51,7 @@ fn run(label: &str, pitch: f32, occlusion: f32) {
 }
 
 /// Reads this thread's scheduler run time (Linux), which is not affected by being preempted.
+#[cfg_attr(not(unix), allow(dead_code))]
 struct CpuClock(Option<std::fs::File>);
 
 impl CpuClock {
@@ -58,6 +59,12 @@ impl CpuClock {
         Self(std::fs::File::open("/proc/thread-self/schedstat").ok())
     }
 
+    #[cfg(not(unix))]
+    fn ns(&self) -> Option<u64> {
+        None
+    }
+
+    #[cfg(unix)]
     fn ns(&self) -> Option<u64> {
         use std::os::unix::fs::FileExt;
         let mut buf = [0u8; 64];

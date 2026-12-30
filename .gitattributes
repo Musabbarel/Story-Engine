@@ -1,0 +1,6 @@
+# Tests compare text files byte for byte (docs/ai/errors.md, included data), so no CRLF on Windows.
+* text=auto eol=lf
+*.glb binary
+*.ogg binary
+*.ttf binary
+*.png binary

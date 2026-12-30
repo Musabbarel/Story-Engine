@@ -51,7 +51,8 @@ fn main() {
                  - Arch / CachyOS: sudo pacman -S shaderc\n\
                  - Debian / Ubuntu: sudo apt install glslc\n\
                  - Fedora: sudo dnf install glslc\n\
-                 - macOS: brew install shaderc"
+                 - macOS: brew install shaderc\n\
+                 - Windows: install the Vulkan SDK (vulkan.lunarg.com), which puts glslc on PATH"
             );
         }
         Err(e) => {

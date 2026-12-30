@@ -191,7 +191,11 @@ fn main() {
         let (p, r) = bake::bake(model, s, None, Report::default());
         assert!(r.ok(), "{r}");
         let p = p.unwrap();
-        println!("{s:?} bake {:?} load {:?}", now.elapsed(), std::fs::read_to_string("/proc/loadavg").unwrap());
+        println!(
+            "{s:?} bake {:?} load {:?}",
+            now.elapsed(),
+            std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
+        );
         let bytes = p.to_bytes();
         let now = Instant::now();
         let loaded = Package::from_bytes(&bytes).unwrap();

@@ -210,6 +210,7 @@ fn a_minute_on_the_lake_with_a_save_on_the_way() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "reads resident memory from /proc/self/statm")]
 fn places_change_without_growing_and_the_yard_waits() {
     let resident = || {
         let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
