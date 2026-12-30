@@ -11,7 +11,7 @@ Bu özet kolay anlaşılması için yazıldı. Bağlayıcı olan metin İngilizc
 
 ## Örnek oyunlar ve assetler
 
-Motorla gelen örnek oyunlar, şablonlar, modeller, sesler ve diğer assetler motor lisansına girmez. Aksi yazmıyorsa [CC0 1.0](LICENSE-CC0) ile dağıtılır: istediğin gibi kullanabilir, değiştirebilir ve satabilirsin. İzin almak, ad yazmak ya da değişikliği paylaşmak gerekmez.
+Motorla gelen örnek oyunlar, şablonlar, modeller, sesler ve diğer assetler motor lisansına girmez. Aksi yazmıyorsa [CC0 1.0](licenses/CC0-1.0.txt) ile dağıtılır: istediğin gibi kullanabilir, değiştirebilir ve satabilirsin. İzin almak, ad yazmak ya da değişikliği paylaşmak gerekmez.
 
 ## Yapman gerekenler
 

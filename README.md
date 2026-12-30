@@ -6,7 +6,9 @@ A game engine built for two things: **games that run fast on weak hardware**, an
 
 You tell an agent your story. The agent reads the docs in this repository and builds a short, low-poly, first-person game with the engine. The engine measures the result and tells the agent what is too heavy and how to fix it.
 
-Written from scratch in Rust and Vulkan 1.3. In development: the API is not stable yet. The command and the crates are still called `angine`.
+The engine is our own code, not a mod of another engine. It is written in the Rust language and draws through Vulkan 1.3.
+
+> **Still in development.** Names and functions can change, so a game made today may need edits after an update. The command you type is still `angine`, the working name of the project.
 
 ## How an agent works with it
 
@@ -97,7 +99,7 @@ Development happens on Linux. A tested Windows package is planned.
 - If you release a changed engine, or a game that contains one, publish the engine changes in a public GitHub fork.
 - You may not sell the engine itself. Because of this rule it is not an open source license in the usual sense.
 
-Sample games, templates and assets are free for any use under [CC0 1.0](LICENSE-CC0). Third-party parts keep their own licenses. These are the Rust libraries, among them Symphonia (MPL-2.0), and the DejaVu Sans font, whose license is in [engine/src/ui/LICENSE](engine/src/ui/LICENSE).
+Sample games, templates and assets are free for any use under [CC0 1.0](licenses/CC0-1.0.txt). Third-party parts keep their own licenses. These are the Rust libraries, among them Symphonia (MPL-2.0), and the DejaVu Sans font, whose license is in [engine/src/ui/LICENSE](engine/src/ui/LICENSE).
 
 ## Türkçe
 
