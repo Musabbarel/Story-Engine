@@ -119,27 +119,27 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ 8.5 Oyun içeriği ekleme | 270-317 |
 | ↳ 8.6 İstenen görsel teknikler | 319-345 |
 | 9. Devir dosyası: `yapılacakskill.md` | 347-353 |
-| 10. Fazlar | 355-638 |
+| 10. Fazlar | 355-639 |
 | ↳ Lisans (kullanıcı kararı, 2026-12-29) | 367-379 |
 | ↳ Test dünyası (kullanıcı için) | 381-394 |
 | ↳ Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30) | 396-445 |
-| ↳ F13 Keskin görüntü ve ayna yansıması (kullanıcı kararı, 2026-12-30) | 447-457 |
-| ↳ F0 Kurulum ve ölçüm | 459-468 |
-| ↳ F1 Çekirdek | 470-480 |
-| ↳ F2 Temel render | 482-501 |
-| ↳ F3 Varlık hattı | 503-514 |
-| ↳ F4 Işık | 516-528 |
-| ↳ F5 Fizik | 530-542 |
-| ↳ F6 Karakter ve hikaye | 544-560 |
-| ↳ F7 Araç ve uzun yol | 562-572 |
-| ↳ F8 Parçalama | 574-582 |
-| ↳ F9 Ses, kayıt, menü | 584-592 |
-| ↳ F10 AI katmanı ve örnek oyun | 594-608 |
-| ↳ F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30) | 610-623 |
-| ↳ F11 Devir teslim | 625-629 |
-| ↳ F12 Diğer motorlarla kıyaslama | 631-638 |
-| 11. Riskler | 640-656 |
-| 12. Araştırma kaynakları | 658-704 |
-| ↳ Benzer oyunların mağaza gereksinimleri | 676-682 |
-| ↳ Varlık kaynakları ve lisans (2026-12-29) | 684-697 |
-| ↳ Araştırmada bulunamayanlar | 699-704 |
+| ↳ F13 Keskin görüntü ve ayna yansıması (kullanıcı kararı, 2026-12-30) | 447-458 |
+| ↳ F0 Kurulum ve ölçüm | 460-469 |
+| ↳ F1 Çekirdek | 471-481 |
+| ↳ F2 Temel render | 483-502 |
+| ↳ F3 Varlık hattı | 504-515 |
+| ↳ F4 Işık | 517-529 |
+| ↳ F5 Fizik | 531-543 |
+| ↳ F6 Karakter ve hikaye | 545-561 |
+| ↳ F7 Araç ve uzun yol | 563-573 |
+| ↳ F8 Parçalama | 575-583 |
+| ↳ F9 Ses, kayıt, menü | 585-593 |
+| ↳ F10 AI katmanı ve örnek oyun | 595-609 |
+| ↳ F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30) | 611-624 |
+| ↳ F11 Devir teslim | 626-630 |
+| ↳ F12 Diğer motorlarla kıyaslama | 632-639 |
+| 11. Riskler | 641-657 |
+| 12. Araştırma kaynakları | 659-705 |
+| ↳ Benzer oyunların mağaza gereksinimleri | 677-683 |
+| ↳ Varlık kaynakları ve lisans (2026-12-29) | 685-698 |
+| ↳ Araştırmada bulunamayanlar | 700-705 |

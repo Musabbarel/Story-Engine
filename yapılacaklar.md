@@ -454,7 +454,8 @@ Hedef: `target/shots/hedef-buz.png` tarzında bir oyun (donmuş göl, karlı orm
 - [x] Bütçe profili: `retro` (bugünkü sınırlar, varsayılan) ve `detailed` (karakter, bitki, doku sınırları yüksek). `check` ve `pack` aynı profili okur. Sınırlar ölçümle kesinleşir. (Astra-1)
 - [x] Kanıt sahnesi (`sample/winter_lake`): donmuş göl, orman, üç karakter, bank, termos. Kendi modellerimiz, hedef resmin kopyası değil. (Astra-1)
 - [ ] Ölçüm, boş makinede: 427x240, 854x480, 1280x720, 1920x1080; yansıma açık ve kapalı. Kabul: 1280x720'de kare %1 ≤ 16,67 ms. Tutmazsa gerçek sayıyı yaz, sınırı gevşetme. (overseer)
-- [ ] Pencerede kullanıcıya göster.
+- [x] Pencerede kullanıcıya göster (`lake_walk`, 30 Aralık 19:52).
+- [ ] Gölge geçişi göl sahnesinde ortalama 2,1-3,2 ms, en pahalı geçişlerden biri: ucuzlat (gölgede sade model, küçük nesneleri atla). Kullanıcı görünce karar.
 
 ### F0 Kurulum ve ölçüm
 

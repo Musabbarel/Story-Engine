@@ -657,3 +657,8 @@
 - Ajan: Opus 5.6 (F13 render)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: F13 ayrı f13-render kopyasında 3D çözünürlük seçeneği (sabit / native), isteğe bağlı FXAA ve yumuşak doku, düzlemsel yansıma (buz, su, cam, duvar aynası), mirrors örneği, belgeler, 8 GPU testi + 3 birim testi. Varsayılan sample/stress/night resmi HEAD ile bayt özdeş. Yansıma geçişi GPU ort. 0,37 ms (427x240) – 1,08 ms (1920x1080), yük 4–23. Native 720p ve üstü tam gece sahnesi p99'da 5 ms bütçeyi aşıyor. Test 624 geçti, 0 hata, 37 atlandı. Doğrulama katmanı 0 mesaj. Clippy ve fmt temiz. Pencerede denenmedi.
+
+## 2026-12-30 19:49
+- Ajan: alt ajan (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Kış gölü pencerede yürünebilir örnek: `pack/examples/lake_walk` (temiz kopyada: target/ajan/lake-play). Ayna buz, kar, Türkçe tuş listesi, M/F5/Esc; çözünürlük ve kenar yumuşatma komut satırı bayrağı. Motorda küçük ek: `fps::run_with`, bench raporunda `gpu_pass_ms.mirror`. cargo test 636 geçti, 0 hata; clippy ve fmt temiz; doğrulama 0 mesaj; kare başı ayırma 0.
