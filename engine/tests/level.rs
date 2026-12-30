@@ -126,7 +126,9 @@ impl Rig {
     fn frame(&mut self) -> u64 {
         let camera = Camera::perspective(Vec3::new(0.0, 1.2, -3.4), Vec3::Y, Vec3::Y, 0.9, 1.0, 0.1, 50.0);
         section_begin();
-        self.r.draw(SIZE, &camera, &Environment::default(), &self.draws, &mut Scopes::default()).unwrap();
+        self.r
+            .draw(SIZE, &camera, &Environment::default(), &self.draws, &Layers::default(), &mut Scopes::default())
+            .unwrap();
         let allocs = section_end();
         assert_eq!(validation_messages(), 0);
         allocs
@@ -336,7 +338,7 @@ fn baked_light_loads_with_the_level_and_switches_dim_their_zone() {
             items.iter().for_each(|&i| t.draws.push(i).unwrap());
             let mut env = Environment { sun: None, ..Environment::default() };
             light.apply(&mut env, Vec3::new(-1.0, 0.0, 0.0));
-            t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+            t.r.draw(SIZE, &camera, &env, &t.draws, &Layers::default(), &mut Scopes::default()).unwrap();
             assert_eq!(validation_messages(), 0);
             let p = t.r.read_pixels().unwrap();
             // Lower box, upper box, sky.
@@ -373,7 +375,7 @@ fn baked_light_loads_with_the_level_and_switches_dim_their_zone() {
         t.draws.clear();
         t.r.destroy_material(white).unwrap();
         for _ in 0..5 {
-            t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+            t.r.draw(SIZE, &camera, &env, &t.draws, &Layers::default(), &mut Scopes::default()).unwrap();
             assert_eq!(validation_messages(), 0);
         }
         assert_eq!(t.r.gpu_memory().used_bytes, used);
@@ -386,7 +388,7 @@ fn lit_picture(t: &mut Rig, light: &LevelLight) -> Vec<u8> {
         Camera::perspective(Vec3::new(-1.0, 0.7, 2.5), Vec3::new(-1.0, 0.7, 0.0), Vec3::Y, 0.9, 1.0, 0.1, 50.0);
     let mut env = Environment { sun: None, ..Environment::default() };
     light.apply(&mut env, Vec3::new(-1.0, 0.0, 0.0));
-    t.r.draw(SIZE, &camera, &env, &t.draws, &mut Scopes::default()).unwrap();
+    t.r.draw(SIZE, &camera, &env, &t.draws, &Layers::default(), &mut Scopes::default()).unwrap();
     t.r.read_pixels().unwrap()
 }
 

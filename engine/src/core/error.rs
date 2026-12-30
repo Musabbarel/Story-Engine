@@ -497,7 +497,7 @@ impl EngineError {
         Self { info, subject: subject.into(), measured: measured.into(), limit: limit.into() }
     }
 
-    pub fn vulkan(call: &str, result: impl fmt::Debug) -> Self {
+    pub(crate) fn vulkan(call: &str, result: impl fmt::Debug) -> Self {
         Self::new(VULKAN_CALL_FAILED, call, format!("{result:?}"), "VK_SUCCESS")
     }
 }
@@ -519,8 +519,56 @@ impl fmt::Debug for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// Every problem found in one go, in the order found; never empty. What data loaders and [`crate::fps::run`]
+/// return, so that all mistakes of a file show at once. `?` turns a single [`EngineError`] into it.
+pub struct Errors(pub Vec<EngineError>);
+
+impl std::ops::Deref for Errors {
+    type Target = [EngineError];
+    fn deref(&self) -> &[EngineError] {
+        &self.0
+    }
+}
+
+impl From<EngineError> for Errors {
+    fn from(e: EngineError) -> Self {
+        Self(vec![e])
+    }
+}
+
+impl From<Vec<EngineError>> for Errors {
+    fn from(errors: Vec<EngineError>) -> Self {
+        Self(errors)
+    }
+}
+
+impl IntoIterator for Errors {
+    type Item = EngineError;
+    type IntoIter = std::vec::IntoIter<EngineError>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+impl fmt::Display for Errors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, e) in self.0.iter().enumerate() {
+            write!(f, "{}{e}", if i > 0 { "\n" } else { "" })?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Errors {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for Errors {}
+
 /// Adds the failing call name to a Vulkan result.
-pub trait VkCtx<T> {
+pub(crate) trait VkCtx<T> {
     fn ctx(self, call: &str) -> Result<T, EngineError>;
 }
 

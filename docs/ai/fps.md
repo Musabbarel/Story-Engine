@@ -6,10 +6,10 @@ called in order from the game's step; one trait, `FirstPerson`, for the runner. 
 
 | Module | What |
 |---|---|
-| `walk` | `Walker` (character + look): `look`, `walk` (true on a footstep), `eye`, `eye_between`, `view`. `Pad` reads a `StepInput` by name. |
-| `camera` | `Booms` (fixed count of blasts: flashes, shake), `eye` with landing dip and shake, `camera`. |
+| `walk` | `Walker` (character + look): `look`, `walk` (true on a footstep), `eye`, `view`. `Pad` reads a `StepInput` by name. |
+| `camera` | `Booms` (fixed count of blasts: flashes, shake), `eye(&walker, alpha, Some((&booms, step)))` between two steps, with landing dip and shake (`None`: without), `camera`. |
 | `hands` | `slot_key`, `wheel`, `next_owned`, `switch`, `markers`, `enter` (clip and sound of a weapon state), `Throw::step` with `Toss`, `carry`, `reach` (dropping), `matrix`, `socket`. |
-| `level` | From a level package: `statics`, `prop`, `door` + `drive_door`, `breakables`, `rig`, `spawn`, `spawn_pose` (feet and yaw for a `Walker`), `node_pose`. The package comes from `story_engine_pack::cached` (`assets.md`). |
+| `level` | From a level package: `statics`, `prop`, `door` + `drive_door`, `breakables`, `rig`, `spawn`, `spawn_pose` (feet and yaw for a `Walker`), `spawns` (all of them, for `NpcSet::load_dir`), `node_pose` (pose and scale). The package comes from `story_engine_pack::cached` (`assets.md`). |
 | `people` | `people`, `remember` (before `Npcs::step`), `animate`, `poses`. |
 | `sound` | `SoundBank::synth`, `Cues` (64 places: `push`, `drain`, `clear`), `listen`, `keep_loop`. |
 | `draw` | `daylight`, `LevelView`: fixed level, moving nodes and pieces, people, hands and held item. |

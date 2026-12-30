@@ -59,7 +59,9 @@ impl Test {
         let mut list = DrawList::with_capacity(items.len());
         items.iter().for_each(|&i| list.push(i).unwrap());
         assert_eq!(
-            self.r.draw(SIZE, &self.camera, &Environment::default(), &list, &mut self.scopes).unwrap(),
+            self.r
+                .draw(SIZE, &self.camera, &Environment::default(), &list, &Layers::default(), &mut self.scopes)
+                .unwrap(),
             Outcome::Presented
         );
         self.r.stats()
@@ -198,7 +200,7 @@ fn sample_scene_is_deterministic_quantized_and_allocation_free() {
         for frame in 0..5 {
             section_begin();
             scene.populate(frame, &mut draws).unwrap();
-            r.draw(SIZE, &scene.camera, &Environment::default(), &draws, &mut scopes).unwrap();
+            r.draw(SIZE, &scene.camera, &Environment::default(), &draws, &Layers::default(), &mut scopes).unwrap();
             assert_eq!(section_end(), 0, "allocation in frame {frame}");
         }
         assert_eq!(r.late_pipelines(), 0);
@@ -227,7 +229,8 @@ fn output_resize_zero_size_and_letterbox() {
     let mut list = DrawList::with_capacity(1);
     list.push(t.at(m, Vec3::new(0.0, 0.0, -1.0), 9.0)).unwrap();
     for size in [(640, 480), (1, 1), (0, 480), (640, 0), (1920, 1080), (960, 720)] {
-        let outcome = t.r.draw(size, &t.camera, &Environment::default(), &list, &mut t.scopes).unwrap();
+        let outcome =
+            t.r.draw(size, &t.camera, &Environment::default(), &list, &Layers::default(), &mut t.scopes).unwrap();
         let zero = size.0 == 0 || size.1 == 0;
         assert_eq!(outcome, if zero { Outcome::Skipped } else { Outcome::Presented });
         if !zero {

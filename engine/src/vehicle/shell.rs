@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::data::{CameraDef, DriveDef, Parts, SeatDef, Sounds, VehicleDef};
 use super::water::Water;
 use super::{Boat, Gauges, ModelStep, VehicleInput, VehicleModel, Wheeled, bad_save, is_made_of};
-use crate::core::error::{EngineError, VEHICLE_LIMIT, VEHICLE_VALUE};
+use crate::core::error::{EngineError, Errors, VEHICLE_LIMIT, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::core::step::FixedStep;
 use crate::physics::{
@@ -79,28 +79,30 @@ pub struct Vehicle<M: VehicleModel> {
 }
 
 impl Vehicle<Wheeled> {
-    pub fn spawn_car(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, EngineError> {
+    pub fn spawn_car(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, Errors> {
         match &def.drive {
             DriveDef::Wheeled(drive) => Self::spawn(def, pose, bodies, Wheeled::new(drive.clone())),
-            DriveDef::Boat(_) => Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Boat", "drive: Wheeled")),
+            DriveDef::Boat(_) => {
+                Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Boat", "drive: Wheeled").into())
+            }
         }
     }
 }
 
 impl Vehicle<Boat> {
-    pub fn spawn_boat(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, EngineError> {
+    pub fn spawn_boat(def: &VehicleDef, pose: Pose, bodies: &mut Bodies) -> Result<Self, Errors> {
         match &def.drive {
             DriveDef::Boat(drive) => Self::spawn(def, pose, bodies, Boat::new(drive.clone())),
-            DriveDef::Wheeled(_) => Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Wheeled", "drive: Boat")),
+            DriveDef::Wheeled(_) => {
+                Err(EngineError::new(VEHICLE_VALUE, &*def.name, "drive: Wheeled", "drive: Boat").into())
+            }
         }
     }
 }
 
 impl<M: VehicleModel> Vehicle<M> {
-    fn spawn(def: &VehicleDef, pose: Pose, bodies: &mut Bodies, model: M) -> Result<Self, EngineError> {
-        if let Some(error) = def.check().into_iter().next() {
-            return Err(error);
-        }
+    fn spawn(def: &VehicleDef, pose: Pose, bodies: &mut Bodies, model: M) -> Result<Self, Errors> {
+        def.check()?;
         let body = bodies
             .spawn(&def.body_desc(pose)?)
             .ok_or_else(|| EngineError::new(VEHICLE_LIMIT, &*def.name, "no free body", "BodiesConfig::bodies"))?;

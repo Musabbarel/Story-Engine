@@ -251,7 +251,7 @@ fn checkpoint_with_pending_spawns_continues_exactly() {
     let (mut copy, mut other, _) = scene(3, 24, 0, false);
     let bytes = serde_json::to_vec(&f.save_with_bodies(&b)).unwrap();
     copy.restore(&b.save(), &w).unwrap();
-    other.adopt(&copy, &serde_json::from_slice(&bytes).unwrap()).unwrap();
+    other.adopt(&serde_json::from_slice(&bytes).unwrap(), &copy).unwrap();
     for _ in 0..120 {
         b.step(&w, &mut q);
         q.clear();
@@ -277,15 +277,15 @@ fn rejected_saves_are_atomic() {
     let mut corrupt = serde_json::to_value(&saved).unwrap();
     corrupt[1]["origin"][1] = serde_json::json!([0., 0., 0., 0.]);
     for bad in [saved[..1].to_vec(), serde_json::from_value(corrupt).unwrap()] {
-        let errors = other.restore(&mut copy, &bad).unwrap_err();
+        let errors = other.restore(&bad, &mut copy).unwrap_err();
         assert_eq!(errors[0].info.code, "E0802");
         assert_eq!(before, other.save(&copy));
     }
     let (mut changed, mut scene4, _) = scene(2, 4, 0, false);
-    assert_eq!(scene4.restore(&mut changed, &saved).unwrap_err()[0].info.code, "E0802");
+    assert_eq!(scene4.restore(&saved, &mut changed).unwrap_err()[0].info.code, "E0802");
     let mut checkpoint = serde_json::to_value(f.save_with_bodies(&b)).unwrap();
     checkpoint["pool"][1] = checkpoint["pool"][0].clone();
-    assert_eq!(other.adopt(&b, &serde_json::from_value(checkpoint).unwrap()).unwrap_err()[0].info.code, "E0802");
+    assert_eq!(other.adopt(&serde_json::from_value(checkpoint).unwrap(), &b).unwrap_err()[0].info.code, "E0802");
     assert_eq!(before, other.save(&copy));
 }
 
@@ -298,7 +298,7 @@ fn swapped_piece_handles_are_rejected() {
     let mut checkpoint = serde_json::to_value(f.save_with_bodies(&b)).unwrap();
     checkpoint["handles"][0].as_array_mut().unwrap().swap(0, 2);
     let (_, mut other, _) = scene(1, 3, 1, false);
-    assert_eq!(other.adopt(&b, &serde_json::from_value(checkpoint).unwrap()).unwrap_err()[0].info.code, "E0802");
+    assert_eq!(other.adopt(&serde_json::from_value(checkpoint).unwrap(), &b).unwrap_err()[0].info.code, "E0802");
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn changed_anchors_cannot_leave_floating_pieces_on_restore() {
     assert!(f.damage(&mut b, &hit(ids[0], 0.25), 0.));
     f.step(&mut b);
     let (mut copy, mut other, _) = scene(1, 3, 4, false);
-    assert_eq!(other.restore(&mut copy, &f.save(&b)).unwrap_err()[0].info.code, "E0802");
+    assert_eq!(other.restore(&f.save(&b), &mut copy).unwrap_err()[0].info.code, "E0802");
 }
 
 #[test]
@@ -400,5 +400,5 @@ fn mismatched_motion_is_rejected() {
     assert_eq!(*velocity, serde_json::json!([0.0, 0.0, 0.0]));
     *velocity = serde_json::json!([10., 0., 0.]);
     let (_, mut other, _) = scene(1, 3, 0, false);
-    assert_eq!(other.adopt(&b, &serde_json::from_value(checkpoint).unwrap()).unwrap_err()[0].info.code, "E0802");
+    assert_eq!(other.adopt(&serde_json::from_value(checkpoint).unwrap(), &b).unwrap_err()[0].info.code, "E0802");
 }

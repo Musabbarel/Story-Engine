@@ -3,10 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::load::{Space, StoryErrors};
+use super::load::Space;
 use super::run::{Phase, Running, Story, StoryEvent, Track, Wait};
 use super::subtitle::Entry;
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 
 pub const SAVE_VERSION: u32 = 2;
 
@@ -230,9 +230,9 @@ impl Story {
     /// Restores a snapshot, then emits what the screen should show. Unknown names are errors and
     /// leave the story unchanged, unless the data lists them in `renamed` or `removed`. Names new
     /// in the data keep their defaults.
-    pub fn load(&mut self, s: &SaveState) -> Result<(), StoryErrors> {
+    pub fn restore(&mut self, s: &SaveState) -> Result<(), Errors> {
         if s.version != SAVE_VERSION {
-            return Err(StoryErrors(vec![EngineError::new(
+            return Err(Errors(vec![EngineError::new(
                 error::STORY_SAVE_VERSION,
                 "save",
                 format!("version {}", s.version),
@@ -242,7 +242,7 @@ impl Story {
         if s.now > i64::MAX as u64
             || s.triggers.iter().any(|t| t.cooldown > i64::MAX as u64 || t.timer.is_some_and(|d| d > i64::MAX as u64))
         {
-            return Err(StoryErrors(vec![EngineError::new(
+            return Err(Errors(vec![EngineError::new(
                 error::STORY_SAVE_MISMATCH,
                 "save",
                 "now, cooldown, timer",
@@ -259,7 +259,7 @@ impl Story {
         Ok(())
     }
 
-    fn apply(&mut self, s: &SaveState) -> Result<(), StoryErrors> {
+    fn apply(&mut self, s: &SaveState) -> Result<(), Errors> {
         let p = self.p.clone();
         let mut bad: Vec<EngineError> = Vec::new();
         let miss = |bad: &mut Vec<EngineError>, what: String| {
@@ -407,7 +407,7 @@ impl Story {
         self.prime = true;
         self.latch = true;
         self.refresh_timers();
-        if bad.is_empty() { Ok(()) } else { Err(StoryErrors(bad)) }
+        if bad.is_empty() { Ok(()) } else { Err(Errors(bad)) }
     }
 
     fn restore_screen(&mut self) {

@@ -13,13 +13,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 use crate::core::measure::{self, Scope, Scopes};
 use crate::core::pacing::{Pacer, TARGET_FPS};
 use crate::render::night::{NightFeatures, NightScene};
 use crate::render::scene::{SampleScene, StressScene};
 use crate::render::{
-    Camera, DrawList, Environment, FrameStats, GpuMemory, GpuTimes, Outcome, RenderConfig, Renderer,
+    Camera, DrawList, Environment, FrameStats, GpuMemory, GpuTimes, Layers, Outcome, RenderConfig, Renderer,
     validation_messages,
 };
 
@@ -155,11 +155,11 @@ impl Stage {
                 s.prepare_ui(&mut self.renderer, size)?;
                 let env = s.populate(frame as f32 / TARGET_FPS as f32, &camera, &mut self.draws)?;
                 return s.with_layers(&camera, |layers| {
-                    self.renderer.draw_layers(size, &camera, &env, &self.draws, layers, scopes)
+                    self.renderer.draw(size, &camera, &env, &self.draws, layers, scopes)
                 });
             }
         }
-        self.renderer.draw(size, &camera, &env, &self.draws, scopes)
+        self.renderer.draw(size, &camera, &env, &self.draws, &Layers::default(), scopes)
     }
 }
 
@@ -674,6 +674,7 @@ impl ApplicationHandler for App {
 }
 
 /// Opens a window and shows a scene until it is closed or Escape is pressed.
+#[doc(hidden)]
 pub fn run_view(scene: SceneKind, picture: Picture) -> Result<(), EngineError> {
     let view = View { scene, picture, angle: 0.0, paused: false, title_at: Instant::now() };
     App::new(Mode::View(view)).run().map(|_| ())
@@ -691,6 +692,7 @@ pub fn view_keys(scene: SceneKind) -> String {
 }
 
 /// Renders `warmup + frames` frames paced to 60 FPS and reports.
+#[doc(hidden)]
 pub fn run_bench(opts: BenchOptions) -> Result<BenchReport, EngineError> {
     let frames = opts.frames;
     if opts.headless {
@@ -747,6 +749,7 @@ impl RunReport {
 }
 
 /// Renders a built-in scene without a window, as fast as possible. The scene clock runs at 60 frames per second.
+#[doc(hidden)]
 pub fn run_headless(opts: RunOptions) -> Result<RunReport, EngineError> {
     let mut stage = Stage::new(opts.scene, opts.picture, None, opts.size)?;
     let mut scopes = Scopes::default();
@@ -785,7 +788,7 @@ pub fn run_headless(opts: RunOptions) -> Result<RunReport, EngineError> {
 /// renderer; the simulation step (`core::step`) is its own business.
 pub trait Program {
     /// The window exists: build the renderer.
-    fn start(&mut self, window: &Window) -> Result<(), EngineError>;
+    fn start(&mut self, window: &Window) -> Result<(), Errors>;
     fn window_event(&mut self, window: &Window, event: &WindowEvent);
     fn device_event(&mut self, event: &DeviceEvent);
     /// Frames per second to pace to. Only whole divisors of the monitor's rate look even.
@@ -793,7 +796,7 @@ pub trait Program {
         TARGET_FPS
     }
     /// One paced frame. `false` closes the program.
-    fn frame(&mut self, window: &Window) -> Result<bool, EngineError>;
+    fn frame(&mut self, window: &Window) -> Result<bool, Errors>;
     /// Drop whatever draws into the window: it closes next.
     fn stop(&mut self);
 }
@@ -804,12 +807,12 @@ struct Host<'a> {
     size: (u32, u32),
     window: Option<Window>,
     pacer: Pacer,
-    error: Option<EngineError>,
+    error: Option<Errors>,
 }
 
 impl Host<'_> {
-    fn fail(&mut self, el: &ActiveEventLoop, e: EngineError) {
-        self.error = Some(e);
+    fn fail(&mut self, el: &ActiveEventLoop, e: impl Into<Errors>) {
+        self.error = Some(e.into());
         el.exit();
     }
 }
@@ -872,7 +875,7 @@ impl ApplicationHandler for Host<'_> {
 }
 
 /// Opens a window and runs `program` in it until it says stop or the window is closed.
-pub fn run_program(title: &str, size: (u32, u32), program: &mut dyn Program) -> Result<(), EngineError> {
+pub fn run_program(title: &str, size: (u32, u32), program: &mut dyn Program) -> Result<(), Errors> {
     let win = |what: &str, e: String| EngineError::new(error::WINDOW_FAILED, what, e, "event loop running");
     let event_loop = EventLoop::new().map_err(|e| win("EventLoop::new", e.to_string()))?;
     let pacer = Pacer::new(TARGET_FPS, Instant::now());

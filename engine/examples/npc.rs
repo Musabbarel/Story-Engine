@@ -1,10 +1,10 @@
 //! NPC example: four people on a small street. Writes a top-down plot of their paths.
 //! Run: cargo run --release -p story-engine --example npc
 use glam::Vec3;
-use story_engine::core::error::EngineError;
 use story_engine::core::event::EventQueue;
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
-use story_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
+use story_engine::npc::{CharacterNames, NpcEvent, NpcInput, NpcSet, Npcs};
 use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Scene, Shape, StaticWorld, Triangle};
 
 /// Plot size in pixels and pixels per metre.
@@ -44,9 +44,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let citizen = [("idle", 1.0), ("walk", 1.0), ("run", 0.6), ("talk", 2.0), ("turn", 0.5), ("duck", 1.5)];
     let characters =
         [CharacterNames { name: "soldier", actions: &soldier }, CharacterNames { name: "citizen", actions: &citizen }];
-    let names = Names { characters: &characters, noises: &["shot"] };
-    let set = NpcSet::load_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/npcs"), &names)
-        .map_err(|errors| errors.iter().map(EngineError::to_string).collect::<Vec<_>>().join("\n"))?;
+    let names = Names { characters: &characters, noises: &["shot"], ..Names::NONE };
+    let set = NpcSet::load_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/npcs"), &names, &[])?;
     let mut bodies = Bodies::new(BodiesConfig::default());
     let mut npcs = Npcs::new(set, &mut bodies)?;
 
@@ -59,9 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         walls.push(Collider::new(i as u32, Shape::cuboid(half)?, Pose::at(at)));
     }
     let world = StaticWorld::build(&ground, &walls);
-    for error in npcs.check(Scene { world: &world, moving: bodies.colliders() }) {
-        println!("{error}");
-    }
+    npcs.check(Scene { world: &world, moving: bodies.colliders() })?;
 
     let mut image = vec![235u8; SIZE.0 * SIZE.1 * 3];
     for [x0, z0, x1, z1] in WALLS {

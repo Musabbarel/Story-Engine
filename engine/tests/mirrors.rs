@@ -46,7 +46,7 @@ impl Rig {
     }
 
     fn shoot(&mut self, camera: &Camera) -> Vec<u8> {
-        self.r.draw(SIZE, camera, &env(), &self.draws, &mut self.scopes).unwrap();
+        self.r.draw(SIZE, camera, &env(), &self.draws, &Layers::default(), &mut self.scopes).unwrap();
         assert_eq!(validation_messages(), 0);
         self.r.read_pixels().unwrap()
     }
@@ -303,7 +303,7 @@ fn native_size_follows_the_output() {
     let mut bytes = Vec::new();
     // Twice: old targets are given back.
     for (w, h) in [(320, 180), (640, 360), (200, 300), (0, 0), (320, 180), (640, 360), (200, 300)] {
-        r.draw((w, h), &camera, &env(), &draws, &mut scopes).unwrap();
+        r.draw((w, h), &camera, &env(), &draws, &Layers::default(), &mut scopes).unwrap();
         if w == 0 {
             continue;
         }
@@ -331,7 +331,7 @@ fn a_fixed_size_stays_and_smooth_edges_are_a_choice() {
         let item = Mat4::from_rotation_translation(Quat::from_rotation_z(0.3), Vec3::Z * -3.0);
         t.1.push(DrawItem::new(t.2, t.3, item)).unwrap();
         let camera = Camera::perspective(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y, 1.0, 16.0 / 9.0, 0.1, 100.0);
-        t.0.draw(output, &camera, &env(), &t.1, &mut Scopes::default()).unwrap();
+        t.0.draw(output, &camera, &env(), &t.1, &Layers::default(), &mut Scopes::default()).unwrap();
         assert_eq!(t.0.internal_size(), (256, 144));
         t.0.read_pixels().unwrap()
     };
@@ -368,7 +368,7 @@ fn a_mirror_that_comes_and_goes_allocates_nothing() {
             t.block(t.mirror, Vec3::Z * -3.0, Vec3::new(9.0, 0.1, 9.0));
         }
         section_begin();
-        t.r.draw(SIZE, &camera, &env(), &t.draws, &mut t.scopes).unwrap();
+        t.r.draw(SIZE, &camera, &env(), &t.draws, &Layers::default(), &mut t.scopes).unwrap();
         let made = section_end();
         assert!(i < 6 || made == 0, "frame {i}: {made} allocations");
         assert_eq!(t.mirrored(), u32::from(i % 3 != 0));

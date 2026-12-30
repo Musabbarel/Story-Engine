@@ -10,7 +10,6 @@ use story_engine::core::error::EngineError;
 use story_engine::core::measure::Scopes;
 use story_engine::fps::LevelView;
 use story_engine::fps::draw::daylight;
-use story_engine::fps::level::node_pose;
 use story_engine::particles::{Batches, CAPACITY, Instance};
 use story_engine::render::{
     Bloom, Camera, DrawItem, DrawList, Environment, Layers, Level, Light, MAX_LIGHTS, MaterialDesc, MaterialHandle,
@@ -72,7 +71,7 @@ impl VehicleModel {
         let mut rest = [Mat4::IDENTITY; MOVING.len()];
         for (i, n) in p.nodes.iter().enumerate() {
             if let Some(m) = MOVING.iter().position(|&m| m == p.name(n.name)) {
-                rest[m] = node_pose(p, i as u32).0;
+                rest[m] = p.node_world(i as u32);
             }
         }
         VehicleModel { part, rest, level }
@@ -393,6 +392,6 @@ impl View {
             ui: Some(game.ui_mut()),
             particles: Some(ParticleLayer { batches: &batches, sprites: self.sprites }),
         };
-        renderer.draw_layers(size, camera, env, &self.draws, &layers, scopes)
+        renderer.draw(size, camera, env, &self.draws, &layers, scopes)
     }
 }

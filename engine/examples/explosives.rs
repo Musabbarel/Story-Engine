@@ -1,22 +1,25 @@
 //! A grenade sets off a row of barrels; a wall protects one of two targets.
 //! Run: cargo run -p story-engine --example explosives
 use glam::Vec3;
-use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
+use story_engine::combat::{BlastScene, Damage, ExplosiveSet, Explosives, NOBODY};
+use story_engine::core::error::Errors;
 use story_engine::core::event::EventQueue;
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::fracture::Fractures;
 use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Collider, Pose, Shape, StaticWorld};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Errors> {
     // Loading: the only part that allocates. The game lists what its files may name.
-    let names = ExplosiveNames {
+    let names = Names {
         kinds: &["bullet", "blast"],
         effects: &["flash"],
         sounds: &["boom", "crack"],
         events: &["alarm"],
+        ..Names::NONE
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/explosives");
-    let set = ExplosiveSet::load_dir(dir, &names).map_err(|e| format!("{e:?}"))?;
+    let set = ExplosiveSet::load_dir(dir, &names)?;
     let (barrel, grenade) = (set.id("barrel").expect("barrel.ron"), set.id("grenade").expect("grenade.ron"));
     let mut explosives = Explosives::new(set, 32);
 
@@ -38,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut person = |x: f32, z: f32| {
         let pose = Pose::at(Vec3::new(x, 0.9, z));
-        Ok::<_, Box<dyn std::error::Error>>(bodies.spawn(&BodyDesc::kinematic(Shape::capsule(0.35, 1.8)?, pose)))
+        Ok::<_, Errors>(bodies.spawn(&BodyDesc::kinematic(Shape::capsule(0.35, 1.8)?, pose)))
     };
     let behind = person(8.0, -2.5)?.expect("room in the pool");
     let open = person(8.0, 2.5)?.expect("room in the pool");

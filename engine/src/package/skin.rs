@@ -46,9 +46,9 @@ impl Package {
         let mut m = Mat4::IDENTITY;
         let mut at = node;
         while at != NONE {
-            let t = self.local(at);
-            m = Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.translation) * m;
-            at = self.nodes[at as usize].parent;
+            let n = &self.nodes[at as usize];
+            m = Mat4::from_scale_rotation_translation(n.s.into(), Quat::from_array(n.r), n.t.into()) * m;
+            at = n.parent;
         }
         m
     }

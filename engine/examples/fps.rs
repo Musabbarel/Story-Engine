@@ -32,7 +32,7 @@ fn main() -> Result<(), story_engine::core::error::EngineError> {
             cues.push(0, walker.player.position);
         }
     }
-    let eye = camera::eye(&walker, &booms, 60, 1.0, true);
+    let eye = camera::eye(&walker, 1.0, Some((&booms, 60)));
     println!("feet {:.2} eye {:.2} footsteps {}", walker.player.position, eye, cues.len());
     Ok(())
 }

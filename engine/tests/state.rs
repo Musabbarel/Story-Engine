@@ -4,10 +4,11 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use story_engine::anim::{
     Bone, Character as Actions, Clip, LookAt, Palette, Player, Skeleton, Tracks, Transform, Update,
 };
-use story_engine::combat::{ClipInfo, ItemSet, Markers, Names, Weapon, WeaponInput, WeaponState};
+use story_engine::combat::{ClipInfo, ItemSet, Markers, Weapon, WeaponInput, WeaponState};
 use story_engine::core::event::EventQueue;
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
-use story_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
+use story_engine::npc::{CharacterNames, NpcSet};
 use story_engine::particles::{Effect, Particles};
 use story_engine::physics::{Bodies, BodiesConfig, Character, CharacterConfig, CharacterInput, StaticWorld, Triangle};
 use story_engine::story::{Space, Story};
@@ -16,8 +17,7 @@ use story_engine::ui::{DEFAULT_FONT, Font, Ui};
 fn items(text: &str) -> ItemSet {
     let clip = |name, seconds| ClipInfo { name, seconds, markers: Markers::NONE };
     let clips = [clip("idle", 1.0), clip("fire", 0.2), clip("reload", 1.0)];
-    let names =
-        Names { models: &["gun"], sockets: &["hand_r"], sounds: &[], clips: &clips, kinds: &["bullet"], events: &[] };
+    let names = Names { models: &["gun"], sockets: &["hand_r"], clips: &clips, kinds: &["bullet"], ..Names::NONE };
     ItemSet::parse(&[("gun", "gun.ron", text)], &names).unwrap()
 }
 
@@ -50,7 +50,7 @@ fn a_weapon_continues_from_its_save() {
     assert_eq!(a.state(), WeaponState::Reloading);
     let text = serde_json::to_string(&a.save()).unwrap();
     let mut b = Weapon::new(item, 99);
-    b.restore(item, &serde_json::from_str(&text).unwrap()).unwrap();
+    b.restore(&serde_json::from_str(&text).unwrap(), item).unwrap();
     for n in 120..400 {
         assert_eq!(a.step(item, input(n)), b.step(item, input(n)), "step {n}");
         assert_eq!((a.ammo(), a.reserve(), a.recoil()), (b.ammo(), b.reserve(), b.recoil()));
@@ -58,7 +58,7 @@ fn a_weapon_continues_from_its_save() {
 
     let bad = text.replace("\"ammo\":", "\"ammo\":900,\"was\":").replace("\"time\":", "\"time\":4000000000,\"was2\":");
     let before = serde_json::to_string(&b.save()).unwrap();
-    let e = b.restore(item, &serde_json::from_str(&bad).unwrap()).unwrap_err();
+    let e = b.restore(&serde_json::from_str(&bad).unwrap(), item).unwrap_err();
     assert_eq!((e.info.code, e.measured.as_str()), ("E1302", "time, ammo"));
     assert_eq!(serde_json::to_string(&b.save()).unwrap(), before, "a refused save changes nothing");
 }
@@ -94,7 +94,7 @@ fn a_player_continues_from_its_save_and_borrows_nothing() {
     (0..10).for_each(|_| a.step(Update::Full, &mut events));
 
     let text = serde_json::to_string(&a.save()).unwrap();
-    b.restore(&actions, &serde_json::from_str(&text).unwrap()).unwrap();
+    b.restore(&serde_json::from_str(&text).unwrap(), &actions).unwrap();
     let (mut pa, mut pb) = (Palette::default(), Palette::default());
     let mut other = EventQueue::new(64, WhenFull::RecycleOldest);
     events.clear();
@@ -108,7 +108,7 @@ fn a_player_continues_from_its_save_and_borrows_nothing() {
     assert_eq!(events.drain().collect::<Vec<_>>(), other.drain().collect::<Vec<_>>());
 
     let bad = text.replace("\"wave\"", "\"wav\"").replace("\"phase\":0", "\"phase\":200");
-    let e = b.restore(&actions, &serde_json::from_str(&bad).unwrap()).unwrap_err();
+    let e = b.restore(&serde_json::from_str(&bad).unwrap(), &actions).unwrap_err();
     assert_eq!((e.info.code, e.measured.as_str()), ("E1302", "current, phase"));
 }
 
@@ -208,21 +208,21 @@ fn particles_need_only_an_eye_and_floor_needs_no_some() {
 
 #[test]
 fn npc_points_may_name_level_spawns() {
-    let names = NpcNames {
+    let names = Names {
         characters: &[CharacterNames {
             name: "c",
             actions: &[("idle", 1.0), ("walk", 1.0), ("run", 1.0), ("talk", 1.0), ("turn", 1.0)],
         }],
-        noises: &[],
+        ..Names::NONE
     };
     let points = r#"(points: [(name: "door"), (name: "gate", at: (1.0, 0.0, 0.0))], links: [("door", "gate")])"#;
     let npc = [("a", r#"(character: "c", start: "door")"#)];
     let spawns = [("door", Vec3::new(3.0, 0.0, 4.0))];
-    let set = NpcSet::parse_with(points, &npc, &names, &spawns).unwrap();
+    let set = NpcSet::parse(points, &npc, &names, &spawns).unwrap();
     let mut bodies = Bodies::new(BodiesConfig::default());
     let npcs = story_engine::npc::Npcs::new(set, &mut bodies).unwrap();
     assert_eq!(npcs.position(0), spawns[0].1);
 
-    let e = NpcSet::parse_with(points, &npc, &names, &[("dor", Vec3::ZERO)]).err().unwrap();
+    let e = NpcSet::parse(points, &npc, &names, &[("dor", Vec3::ZERO)]).err().unwrap();
     assert_eq!((e[0].info.code, e[0].measured.as_str(), e[0].limit.contains("dor")), ("E1052", "door", true));
 }

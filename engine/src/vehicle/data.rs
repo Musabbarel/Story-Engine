@@ -11,22 +11,14 @@ use super::road::MAX_ACTIVE_TILES;
 use super::water::MAX_WAVES;
 use super::wheeled::WHEEL_COUNT;
 use crate::core::error::{
-    EngineError, ErrorInfo, VEHICLE_FILE, VEHICLE_LIMIT, VEHICLE_PARSE, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE,
+    EngineError, ErrorInfo, Errors, VEHICLE_FILE, VEHICLE_LIMIT, VEHICLE_PARSE, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE,
 };
+use crate::core::names::Names;
 use crate::physics::{BodyDesc, Pose, Shape};
 
 const MAX_EXITS: usize = 6;
 const MAX_GEARS: usize = 8;
 const MAX_TILES: usize = 32;
-
-/// Names a vehicle file may use. The game supplies them; the definitions hold indices into these lists.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Names<'a> {
-    pub models: &'a [&'a str],
-    pub sounds: &'a [&'a str],
-    /// Nodes of the models that move or mark a place.
-    pub parts: &'a [&'a str],
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields, bound = "T: Default + Deserialize<'de>")]
@@ -379,9 +371,9 @@ impl VehicleDef {
     }
 
     /// Reads one file. `name` is its name without `.ron`.
-    pub fn parse(name: &str, text: &str, names: &Names) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(name: &str, text: &str, names: &Names) -> Result<Self, Errors> {
         let mut c = Check::new(name);
-        let Some(file) = c.parse::<File>(text) else { return Err(c.errors) };
+        let Some(file) = c.parse::<File>(text) else { return Err(c.errors.into()) };
         let (s, p) = (&file.sounds, &file.parts);
         let def = Self {
             name: name.into(),
@@ -405,12 +397,12 @@ impl VehicleDef {
             },
             drive: file.drive,
         };
-        c.errors.extend(def.check());
+        c.errors.extend(def.check().err().into_iter().flatten());
         c.done(def)
     }
 
     /// Every value that is out of range.
-    pub fn check(&self) -> Vec<EngineError> {
+    pub fn check(&self) -> Result<(), Errors> {
         let mut c = Check::new(&self.name);
         c.range("mass", self.mass, 10.0, 100_000.0);
         c.size("half_extents", self.half_extents, 0.1, 30.0);
@@ -433,7 +425,7 @@ impl VehicleDef {
             DriveDef::Wheeled(drive) => drive.check(self.mass, &mut c),
             DriveDef::Boat(drive) => drive.check(&mut c),
         }
-        c.errors
+        c.done(())
     }
 }
 
@@ -542,9 +534,9 @@ pub struct WaterDef {
 }
 
 impl WaterDef {
-    pub fn parse(text: &str) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(text: &str) -> Result<Self, Errors> {
         let mut c = Check::new("water");
-        let Some(def) = c.parse::<Self>(text) else { return Err(c.errors) };
+        let Some(def) = c.parse::<Self>(text) else { return Err(c.errors.into()) };
         c.range("base_height", def.base_height, -10_000.0, 10_000.0);
         c.count("waves", def.waves.len(), 0, MAX_WAVES);
         for (i, w) in def.waves.iter().enumerate() {
@@ -593,15 +585,15 @@ pub struct RoadDef {
 }
 
 impl RoadDef {
-    pub fn parse(text: &str) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(text: &str) -> Result<Self, Errors> {
         let mut c = Check::new("road");
-        let Some(def) = c.parse::<Self>(text) else { return Err(c.errors) };
-        c.errors = def.check();
-        c.done(def)
+        let Some(def) = c.parse::<Self>(text) else { return Err(c.errors.into()) };
+        def.check()?;
+        Ok(def)
     }
 
     /// Every value that is out of range.
-    pub fn check(&self) -> Vec<EngineError> {
+    pub fn check(&self) -> Result<(), Errors> {
         let mut c = Check::new("road");
         c.count("active_tiles", self.active_tiles, 2, MAX_ACTIVE_TILES);
         c.count("behind_tiles", self.behind_tiles, 0, self.active_tiles.clamp(2, MAX_ACTIVE_TILES) - 2);
@@ -620,7 +612,7 @@ impl RoadDef {
         if self.tiles.iter().all(|t| t.weight == 0) {
             c.push(VEHICLE_VALUE, "tiles.weight", "all 0", "one tile with at least 1");
         }
-        c.errors
+        c.done(())
     }
 }
 
@@ -633,10 +625,10 @@ pub struct VehicleSet {
 }
 
 impl VehicleSet {
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Errors> {
         let dir = dir.as_ref();
         let fail = |path: &Path, e: std::io::Error| {
-            vec![EngineError::new(VEHICLE_FILE, path.display().to_string(), e.to_string(), "readable file")]
+            EngineError::new(VEHICLE_FILE, path.display().to_string(), e.to_string(), "readable file")
         };
         let mut files = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e))? {
@@ -652,7 +644,7 @@ impl VehicleSet {
     }
 
     /// `files` holds names without `.ron` and contents.
-    pub fn parse_files(files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
+    pub fn parse_files(files: &[(&str, &str)], names: &Names) -> Result<Self, Errors> {
         let (mut set, mut errors) = (Self::default(), Vec::new());
         for &(name, text) in files {
             let result = match name {
@@ -662,11 +654,23 @@ impl VehicleSet {
             };
             errors.extend(result.err().into_iter().flatten());
         }
-        if errors.is_empty() { Ok(set) } else { Err(errors) }
+        if errors.is_empty() { Ok(set) } else { Err(errors.into()) }
+    }
+
+    /// For `set[id]`. Valid for this set only.
+    pub fn id(&self, name: &str) -> Option<u16> {
+        self.vehicles.iter().position(|v| v.name == name).map(|i| i as u16)
     }
 
     pub fn get(&self, name: &str) -> Option<&VehicleDef> {
-        self.vehicles.iter().find(|v| v.name == name)
+        self.id(name).map(|id| &self[id])
+    }
+}
+
+impl std::ops::Index<u16> for VehicleSet {
+    type Output = VehicleDef;
+    fn index(&self, id: u16) -> &VehicleDef {
+        &self.vehicles[usize::from(id)]
     }
 }
 
@@ -707,8 +711,8 @@ impl Check {
         Self { file: format!("{name}.ron"), errors: Vec::new() }
     }
 
-    fn done<T>(self, def: T) -> Result<T, Vec<EngineError>> {
-        if self.errors.is_empty() { Ok(def) } else { Err(self.errors) }
+    fn done<T>(self, def: T) -> Result<T, Errors> {
+        if self.errors.is_empty() { Ok(def) } else { Err(self.errors.into()) }
     }
 
     fn push(&mut self, info: &'static ErrorInfo, field: &str, measured: impl Into<String>, limit: impl Into<String>) {

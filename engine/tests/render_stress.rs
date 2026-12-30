@@ -21,11 +21,11 @@ fn resize_between_frames() {
         r.set_ui_textures(&ui.font, &[]).unwrap();
         let layers = Layers { ui: Some(&ui), ..Default::default() };
         for _ in 0..2 {
-            r.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
+            r.draw(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
         }
         assert_eq!(r.read_pixels().unwrap().len(), (size.0 * size.1 * 4) as usize);
-        r.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
-        r.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
+        r.draw(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
+        r.draw(size, &camera, &env, &draws, &layers, &mut scopes).unwrap();
     }
     drop(r);
     assert_eq!(validation_messages(), 0);

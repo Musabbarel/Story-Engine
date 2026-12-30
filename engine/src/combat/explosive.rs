@@ -6,7 +6,8 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::item::{Check, read_folder, steps};
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
+use crate::core::names::Names;
 
 /// How the effect shrinks between the inner and the outer radius.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -58,16 +59,6 @@ enum RawTrigger {
     Event(String),
 }
 
-/// The names an explosive file may use. `Explosive` stores indexes into these lists.
-#[derive(Clone, Copy, Debug)]
-pub struct ExplosiveNames<'a> {
-    /// The same list as `Names::kinds` of the items.
-    pub kinds: &'a [&'a str],
-    pub effects: &'a [&'a str],
-    pub sounds: &'a [&'a str],
-    pub events: &'a [&'a str],
-}
-
 /// One loaded kind of explosive.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Explosive {
@@ -111,7 +102,7 @@ impl Explosive {
     }
 }
 
-fn convert(name: &str, raw: File, names: &ExplosiveNames, c: &mut Check) -> Explosive {
+fn convert(name: &str, raw: File, names: &Names, c: &mut Check) -> Explosive {
     let outer = c.number("outer", raw.outer, 0.1, 100.0);
     let (r, g, b) = raw.flash.color;
     for v in [r, g, b] {
@@ -157,13 +148,13 @@ fn convert(name: &str, raw: File, names: &ExplosiveNames, c: &mut Check) -> Expl
     out
 }
 
-/// The loaded kinds, sorted by name. The index in `all()` is the `kind` that `Explosives` uses.
+/// The loaded kinds, sorted by name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExplosiveSet(Vec<Explosive>);
 
 impl ExplosiveSet {
     /// From `(name, file label, text)`. Returns every problem of every file.
-    pub fn parse(files: &[(&str, &str, &str)], names: &ExplosiveNames) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(files: &[(&str, &str, &str)], names: &Names) -> Result<Self, Errors> {
         let (mut all, mut errors) = (Vec::new(), Vec::new());
         for &(name, file, text) in files {
             match crate::core::data_ron().from_str::<File>(text) {
@@ -177,29 +168,40 @@ impl ExplosiveSet {
             }
         }
         all.sort_by(|a, b| a.name.cmp(&b.name));
-        if errors.is_empty() { Ok(Self(all)) } else { Err(errors) }
+        if errors.is_empty() { Ok(Self(all)) } else { Err(errors.into()) }
     }
 
     /// Every `*.ron` in `dir`.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &ExplosiveNames) -> Result<Self, Vec<EngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Errors> {
         let (files, mut errors) = read_folder(dir.as_ref(), error::EXPLOSIVE_FILE_UNREADABLE);
         let borrowed: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str())).collect();
         match Self::parse(&borrowed, names) {
             Ok(set) if errors.is_empty() => Ok(set),
-            Ok(_) => Err(errors),
+            Ok(_) => Err(errors.into()),
             Err(more) => {
                 errors.extend(more);
-                Err(errors)
+                Err(errors.into())
             }
         }
     }
 
-    /// The index of a kind, for `Explosives::hold` and `place`.
+    /// The `kind` for `Explosives::hold` and `place`, and for `set[id]`.
     pub fn id(&self, name: &str) -> Option<u16> {
         self.0.binary_search_by(|e| e.name.as_str().cmp(name)).ok().map(|i| i as u16)
     }
 
+    pub fn get(&self, name: &str) -> Option<&Explosive> {
+        self.id(name).map(|id| &self[id])
+    }
+
     pub fn all(&self) -> &[Explosive] {
         &self.0
+    }
+}
+
+impl std::ops::Index<u16> for ExplosiveSet {
+    type Output = Explosive;
+    fn index(&self, id: u16) -> &Explosive {
+        &self.0[usize::from(id)]
     }
 }

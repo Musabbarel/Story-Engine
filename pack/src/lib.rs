@@ -4,19 +4,23 @@
 //! [`Package::save`]. [`check`] and [`pack`] run them for the CLI.
 
 pub mod bake;
+#[doc(hidden)]
 pub mod checks;
 mod dress;
 pub mod fracture;
+#[doc(hidden)]
 pub mod geom;
 pub mod package;
 pub mod profile;
+#[doc(hidden)]
 pub mod source;
+#[doc(hidden)]
 pub mod tex;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use story_engine::core::error::{EngineError, ErrorInfo};
+use story_engine::core::error::{EngineError, ErrorInfo, Errors};
 
 pub use package::Package;
 
@@ -156,6 +160,7 @@ pub fn build(input: &Path, encode_textures: bool) -> (Option<Package>, Report) {
 
 /// For looking at a file: every node keeps a mesh of its own, and breakables are not cut. Only mirrored static nodes
 /// are still merged, because a mesh cannot be placed with a negative scale.
+#[doc(hidden)]
 pub fn build_separate(input: &Path) -> (Option<Package>, Report) {
     build_with(input, true, true)
 }
@@ -193,7 +198,7 @@ fn build_with(input: &Path, encode_textures: bool, separate: bool) -> (Option<Pa
 /// `.bin` beside it or its `asset-profile.ron` is newer than `pak`, or `pak` is of another package version. Then load it
 /// with `Renderer::load_level(pak)`. `bake` adds static light; unchanged zones come from the old `pak`. Delete `pak`
 /// after changing the bake settings. On errors the old `pak` stays.
-pub fn cached(glb: &Path, pak: &Path, bake: Option<bake::Settings>) -> Result<Package, Vec<EngineError>> {
+pub fn cached(glb: &Path, pak: &Path, bake: Option<bake::Settings>) -> Result<Package, Errors> {
     let changed = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
     let old = Package::load(pak).ok();
     let newest = sources(glb).iter().filter_map(|p| changed(p)).max();
@@ -205,12 +210,12 @@ pub fn cached(glb: &Path, pak: &Path, bake: Option<bake::Settings>) -> Result<Pa
         Some(settings) => bake::build(glb, settings, old.as_ref()),
         None => build(glb, true),
     };
-    let package = package.filter(|_| report.ok()).ok_or(report.errors)?;
+    let package = package.ok_or(Errors(report.errors))?;
     if let Some(dir) = pak.parent() {
         // A failure shows as the error of `save`.
         let _ = std::fs::create_dir_all(dir);
     }
-    package.save(pak).map_err(|e| vec![e])?;
+    package.save(pak)?;
     Ok(package)
 }
 
@@ -230,9 +235,14 @@ pub fn check(input: &Path) -> Report {
     build(input, false).1
 }
 
-/// `story-engine pack`: writes `output` only when there are no errors.
-pub fn pack(input: &Path, output: &Path) -> Report {
-    let (package, mut report) = build(input, true);
+/// `story-engine pack`: writes `output` only when there are no errors. For the numbers of the report; a game wants
+/// [`cached`]. `bake` adds static light and takes unchanged zones from the old `output`.
+pub fn pack(input: &Path, output: &Path, bake: Option<bake::Settings>) -> Report {
+    let (package, mut report) = match bake {
+        // A missing or damaged old package only means there is nothing to reuse.
+        Some(settings) => bake::build(input, settings, Package::load(output).ok().as_ref()),
+        None => build(input, true),
+    };
     if let Some(p) = package {
         match p.save(output) {
             Ok(bytes) => report.stats.package_bytes = bytes,

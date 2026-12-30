@@ -132,7 +132,7 @@ fn main() -> Result<()> {
         let input = format!("{DIR}/{name}.glb");
         fs::write(&input, bytes)?;
         let out = format!("target/{name}.pak");
-        let report = story_engine_pack::pack(input.as_ref(), out.as_ref());
+        let report = story_engine_pack::pack(input.as_ref(), out.as_ref(), None);
         assert!(report.ok(), "{report}");
         println!("{name} {} triangles, {} bytes", report.stats.triangles, report.stats.package_bytes);
         if name == "lake" {
@@ -149,7 +149,7 @@ fn main() -> Result<()> {
         }
         r.load_level(Path::new(&out))?;
         loop {
-            r.draw(SIZE, &camera, &env, &draws, &mut Default::default())?;
+            r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut Default::default())?;
             if let Some(level) = r.take_level() {
                 levels.push((level?, Mat4::from_rotation_translation(Quat::from_rotation_y(angle), pos)));
                 break;
@@ -160,8 +160,8 @@ fn main() -> Result<()> {
     for (level, place) in &levels {
         let pose = if let Some(skin) = level.skins.first() {
             let clip = level.package.clip(0, skin)?;
-            let actor = Character::parse("skater", r#"(actions:[(name:"idle",clip:"idle")])"#, &[("idle", &clip)], &[])
-                .map_err(|mut e| e.remove(0))?;
+            let actor =
+                Character::parse("skater", r#"(actions:[(name:"idle",clip:"idle")])"#, &[("idle", &clip)], &[])?;
             let mut player = Player::new(0, actor.action("idle").unwrap());
             player.seek(0.72);
             let mut palette = Palette::default();
@@ -184,7 +184,7 @@ fn main() -> Result<()> {
     ] {
         draws.push_blob(BlobShadow { position: v(x, 0.003, z), normal: V::Y, radius, strength: 0.68 })?;
     }
-    r.draw(SIZE, &camera, &env, &draws, &mut Default::default())?;
+    r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut Default::default())?;
     let s = r.stats();
     println!("{s:?}");
     assert!(s.triangles <= 100000 && s.rejected == 0);

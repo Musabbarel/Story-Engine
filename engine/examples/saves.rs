@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let loaded = store.load("auto")?;
-    story.load(&loaded.story)?;
+    story.restore(&loaded.story)?;
     if let Some(why) = loaded.damaged {
         println!("loaded the backup:\n{why}");
     }

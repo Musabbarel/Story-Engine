@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 
 use crate::anim::{Character, Clip, Skeleton};
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 use crate::core::pool::Handle;
 use crate::fracture::{Definition, Fractures, Material, Record};
 use crate::package::{BreakRec, NONE, Package, VolumeRec};
@@ -37,11 +37,16 @@ pub fn spawn<'a>(level: &'a Package, name: &str) -> Result<&'a VolumeRec, Engine
         .ok_or_else(|| fail("level", format!("no spawn `{name}`"), "a spawn of that name in the level"))
 }
 
+/// Name and point of every spawn, for [`NpcSet::load_dir`](crate::npc::NpcSet::load_dir).
+pub fn spawns(level: &Package) -> Vec<(&str, Vec3)> {
+    level.volumes.iter().filter(|v| v.kind == 1).map(|v| (level.name(v.name), v.min.into())).collect()
+}
+
 /// Feet and yaw of the spawn `name`, for [`Walker::new`](super::Walker::new) and `Walker::yaw`. The node's -Z
 /// is forward.
 pub fn spawn_pose(level: &Package, name: &str) -> Result<(Vec3, f32), EngineError> {
     let spawn = spawn(level, name)?;
-    let back = node_pose(level, spawn.node).0.transform_vector3(Vec3::Z);
+    let back = level.node_world(spawn.node).transform_vector3(Vec3::Z);
     Ok((spawn.min.into(), back.x.atan2(back.z)))
 }
 
@@ -51,22 +56,15 @@ fn of_node(level: &Package, node: u32) -> impl Fn(EngineError) -> EngineError {
     move |e| EngineError { subject: format!("`{name}`: {}", e.subject), ..e }
 }
 
-/// Rigid pose and scale of a node in the world.
-pub fn node_pose(level: &Package, node: u32) -> (Mat4, Pose, Vec3) {
-    let mut world = Mat4::IDENTITY;
-    let mut at = node;
-    while at != NONE {
-        let n = &level.nodes[at as usize];
-        world = Mat4::from_scale_rotation_translation(n.s.into(), Quat::from_array(n.r), n.t.into()) * world;
-        at = n.parent;
-    }
-    let (scale, rotation, position) = world.to_scale_rotation_translation();
-    (world, Pose::new(position, rotation), scale)
+/// Rigid pose and scale of a node in the world. Its matrix is [`Package::node_world`].
+pub fn node_pose(level: &Package, node: u32) -> (Pose, Vec3) {
+    let (scale, rotation, position) = level.node_world(node).to_scale_rotation_translation();
+    (Pose::new(position, rotation), scale)
 }
 
 /// Box around the meshes of a node, in node space times its scale.
 pub fn node_bounds(level: &Package, node: u32) -> Result<(Vec3, Vec3), EngineError> {
-    let scale = node_pose(level, node).2;
+    let scale = node_pose(level, node).1;
     let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for i in level.instances.iter().filter(|i| i.node == node && i.flags & 2 == 0) {
         let m = &level.meshes[i.mesh as usize];
@@ -100,17 +98,17 @@ pub fn node_hull(level: &Package, node: u32) -> Result<Shape, EngineError> {
 pub fn prop(level: &Package, bodies: &mut Bodies, name: &str, density: f32) -> Result<Prop, EngineError> {
     let node = spawn(level, name)?.node;
     let desc =
-        BodyDesc::dynamic(node_hull(level, node)?, density, node_pose(level, node).1).map_err(of_node(level, node))?;
+        BodyDesc::dynamic(node_hull(level, node)?, density, node_pose(level, node).0).map_err(of_node(level, node))?;
     let body = Some(bodies.spawn(&desc).ok_or_else(|| fail(name, "no free body", "a larger pool"))?);
     Ok(Prop { node, body, desc })
 }
 
 /// The level's colliders. Those of the node named `barrier` get the layers `barrier_layers`. The error has every
 /// bad collider.
-pub fn statics(level: &Package, barrier_layers: Layers) -> Result<StaticWorld, Vec<EngineError>> {
+pub fn statics(level: &Package, barrier_layers: Layers) -> Result<StaticWorld, Errors> {
     let (mut solids, mut triangles, mut errors) = (Vec::new(), Vec::new(), Vec::new());
     for c in &level.colliders {
-        let (world, pose, scale) = node_pose(level, c.node);
+        let (world, (pose, scale)) = (level.node_world(c.node), node_pose(level, c.node));
         let points = &level.points[c.first_point as usize..(c.first_point + c.point_count) as usize];
         let size = Vec3::from(c.size);
         let shape = match c.kind {
@@ -142,27 +140,26 @@ pub fn statics(level: &Package, barrier_layers: Layers) -> Result<StaticWorld, V
         }
         solids.push(solid);
     }
-    if errors.is_empty() { Ok(StaticWorld::build(&triangles, &solids)) } else { Err(errors) }
+    if errors.is_empty() { Ok(StaticWorld::build(&triangles, &solids)) } else { Err(errors.into()) }
 }
 
-/// A door hung on its low-x edge, opening up to `degrees`, with a 2 cm gap to floor and frame.
+/// A door hung on its low-x edge, opening up to `open`, with a 2 cm gap to floor and frame.
 pub fn door(
     level: &Package,
     bodies: &mut Bodies,
     name: &str,
-    degrees: f32,
+    open: Radians,
 ) -> Result<(Prop, Handle<Joint>), EngineError> {
     let node = spawn(level, name)?.node;
     let (min, max) = node_bounds(level, node)?;
-    let pose = node_pose(level, node).1;
+    let pose = node_pose(level, node).0;
     let gap = Vec3::new(0.02, 0.02, 0.0);
     let shape = Shape::hull(&corners(min + gap, max - gap)).map_err(of_node(level, node))?;
     let desc = BodyDesc::dynamic(shape, 300.0, pose).map_err(of_node(level, node))?;
     let body = bodies.spawn(&desc).ok_or_else(|| fail(name, "no free body", "a larger pool"))?;
     // Pivot on the face it swings towards: about the middle, the back edge would hit the frame.
     let anchor = pose.position() + pose.rotation() * Vec3::new(min.x, (min.y + max.y) * 0.5, min.z);
-    let joint = JointDesc::hinge(anchor, pose.rotation() * Vec3::Y)
-        .limits(Radians::from_degrees(0.0), Radians::from_degrees(degrees));
+    let joint = JointDesc::hinge(anchor, pose.rotation() * Vec3::Y).limits(Radians::new(0.0), open);
     let hinge = bodies.join(body, None, joint)?;
     bodies.set_motor(hinge, -1.5, 600.0);
     Ok((Prop { node, body: Some(body), desc }, hinge))
@@ -186,11 +183,7 @@ pub fn drive_door(bodies: &mut Bodies, hinge: Handle<Joint>, open: bool) {
 
 /// Every breakable of the level, and its node in registration order. A whole one draws with the mesh id
 /// [`INTACT`]` | index`. The error has every bad one.
-pub fn breakables(
-    level: &Package,
-    bodies: &mut Bodies,
-    capacity: usize,
-) -> Result<(Fractures, Vec<u32>), Vec<EngineError>> {
+pub fn breakables(level: &Package, bodies: &mut Bodies, capacity: usize) -> Result<(Fractures, Vec<u32>), Errors> {
     let mut fractures = Fractures::new(capacity);
     let mut errors = Vec::new();
     for (index, b) in level.breakables.iter().enumerate() {
@@ -198,7 +191,11 @@ pub fn breakables(
             errors.extend(e);
         }
     }
-    if errors.is_empty() { Ok((fractures, level.breakables.iter().map(|b| b.node).collect())) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok((fractures, level.breakables.iter().map(|b| b.node).collect()))
+    } else {
+        Err(errors.into())
+    }
 }
 
 fn breakable(
@@ -207,9 +204,9 @@ fn breakable(
     fractures: &mut Fractures,
     index: u32,
     b: &BreakRec,
-) -> Result<(), Vec<EngineError>> {
+) -> Result<(), Errors> {
     let named = of_node(level, b.node);
-    let one = |e| vec![named(e)];
+    let one = |e| Errors::from(named(e));
     let material =
         Material::from_code(b.material).ok_or_else(|| one(fail("break material", b.material.to_string(), "0..=5")))?;
     let pieces = &level.pieces[b.first_piece as usize..][..b.pieces as usize];
@@ -230,9 +227,9 @@ fn breakable(
             neighbours: p.neighbours,
         })
         .collect();
-    let (min, max) = node_bounds(level, b.node).map_err(|e| vec![e])?;
+    let (min, max) = node_bounds(level, b.node)?;
     let shape = Shape::hull(&corners(min, max)).map_err(one)?;
-    let pose = node_pose(level, b.node).1;
+    let pose = node_pose(level, b.node).0;
     let size = max - min;
     let mass: f32 = pieces.iter().map(|p| p.mass).sum();
     let desc = if b.anchor != 0 {
@@ -249,7 +246,7 @@ fn breakable(
         break_event: (b.event != NONE).then(|| level.name(b.event)),
         pieces: &records,
     };
-    fractures.add(bodies, body, definition).map_err(|e| e.into_iter().map(&named).collect::<Vec<_>>())?;
+    fractures.add(bodies, body, definition).map_err(|e| Errors(e.into_iter().map(&named).collect()))?;
     Ok(())
 }
 
@@ -264,15 +261,13 @@ pub struct Rig {
 
 /// Skeleton, clips and actions of the first skin of a package. `events` are the marker names the actions
 /// file may use.
-pub fn rig(package: Package, actions: &Path, events: &[&str]) -> Result<Rig, Vec<EngineError>> {
-    let one = |e| vec![e];
-    let skin = package.skin(0).map_err(one)?;
+pub fn rig(package: Package, actions: &Path, events: &[&str]) -> Result<Rig, Errors> {
+    let skin = package.skin(0)?;
     let clips = package
         .clip_names()
         .enumerate()
         .map(|(i, name)| Ok((name, package.clip(i, &skin)?)))
-        .collect::<Result<Vec<(&str, Clip)>, _>>()
-        .map_err(one)?;
+        .collect::<Result<Vec<(&str, Clip)>, EngineError>>()?;
     let named: Vec<(&str, &Clip)> = clips.iter().map(|(name, clip)| (*name, clip)).collect();
     let character = Character::load(actions, &named, events)?;
     drop(clips);

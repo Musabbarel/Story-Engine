@@ -80,6 +80,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/core/step.rs     60 Hz fixed step with alpha         docs/ai/core.md
     engine/src/core/input.rs    action map (RON), sampling, record  docs/ai/input.md
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
+    engine/src/core/names.rs    `Names`: what data files may name   docs/ai/items.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
     engine/examples/            compiled examples quoted by docs/ai (cargo run -p story-engine --example pools|core|input|systems|render|lighting|mirrors|physics|drive|fps)
@@ -109,6 +110,10 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
 The four labels (`ölçülen`, `sınır`, `düzelt`, `bilgi`) are fixed, Turkish on purpose. Run
 `story-engine explain <code>` for the cause. Add new errors to the catalog in `engine/src/core/error.rs`
 with a unique code; never print an ad-hoc error.
+
+In Rust, one problem is an `EngineError`. Readers of data files, `fps::run` and every `FirstPerson` method return
+`Errors`: all problems found, each printed in the format above. `?` turns an `EngineError` into `Errors`, and either into a
+`Box<dyn Error>`.
 
 ## Measurement notes
 

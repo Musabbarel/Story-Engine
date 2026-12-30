@@ -5,12 +5,12 @@
 use std::time::Instant;
 
 use glam::Vec3;
-use story_engine::core::error::EngineError;
 use story_engine::core::event::EventQueue;
 use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Bodies, BodiesConfig, Character, CharacterConfig, Pose, StaticWorld, Triangle};
-use story_engine::vehicle::{Names, OriginShifter, Road, Vehicle, VehicleInput, VehicleSet, Water};
+use story_engine::vehicle::{OriginShifter, Road, Vehicle, VehicleInput, VehicleSet, Water};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -32,10 +32,10 @@ fn load() -> Result<VehicleSet, Failure> {
             "boat_step",
         ],
         parts: &["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"],
+        ..Names::NONE
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/vehicles");
-    VehicleSet::load_dir(dir, &names)
-        .map_err(|errors| errors.iter().map(EngineError::to_string).collect::<Vec<_>>().join("\n").into())
+    Ok(VehicleSet::load_dir(dir, &names)?)
 }
 
 /// What a game does in each step: shift, road, vehicle, bodies, camera.

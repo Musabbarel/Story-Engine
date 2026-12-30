@@ -36,8 +36,7 @@ struct CheckpointWorld {
 struct GateUnlockSystem;
 
 impl EventSystem<CheckpointWorld, PassportStamped> for GateUnlockSystem {
-    const SPEC: SystemSpec =
-        SystemSpec { name: "gate_unlock", budget_us: 30, rate: Rate::Event, capacity: 8, when_full: WhenFull::Reject };
+    const SPEC: SystemSpec = SystemSpec { name: "gate_unlock", budget_us: 30, rate: Rate::Event };
 
     fn queue(world: &CheckpointWorld) -> &EventQueue<PassportStamped> {
         &world.stamped
@@ -59,8 +58,7 @@ impl EventSystem<CheckpointWorld, PassportStamped> for GateUnlockSystem {
 struct GuardLookSystem;
 
 impl System<CheckpointWorld> for GuardLookSystem {
-    const SPEC: SystemSpec =
-        SystemSpec { name: "guard_look", budget_us: 80, rate: Rate::Hz(10), capacity: 4, when_full: WhenFull::Reject };
+    const SPEC: SystemSpec = SystemSpec { name: "guard_look", budget_us: 80, rate: Rate::Hz(10) };
 
     fn run(&mut self, world: &mut CheckpointWorld, ctx: StepContext) {
         const NEAR_SQ: f32 = 12.0 * 12.0;
@@ -80,13 +78,7 @@ impl System<CheckpointWorld> for GuardLookSystem {
 struct BarrierSlideSystem;
 
 impl System<CheckpointWorld> for BarrierSlideSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "barrier_slide",
-        budget_us: 40,
-        rate: Rate::EveryStep,
-        capacity: 4,
-        when_full: WhenFull::RecycleOldest,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "barrier_slide", budget_us: 40, rate: Rate::EveryStep };
 
     fn run(&mut self, world: &mut CheckpointWorld, ctx: StepContext) {
         let gate_open = &mut world.gate_open;
@@ -108,8 +100,8 @@ fn main() {
             Guard { pos: [-60.0, 15.0], alert: 0.0 },
         ],
         gate_open: [0.0; 2],
-        active_barriers: Pool::new(BarrierSlideSystem::SPEC.capacity, BarrierSlideSystem::SPEC.when_full),
-        stamped: EventQueue::from_spec(&GateUnlockSystem::SPEC),
+        active_barriers: Pool::new(4, WhenFull::RecycleOldest),
+        stamped: EventQueue::new(8, WhenFull::Reject),
     };
 
     let mut sched = Scheduler::new();

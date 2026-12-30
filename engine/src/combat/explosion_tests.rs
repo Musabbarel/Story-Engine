@@ -1,13 +1,14 @@
 use glam::Vec2;
 
 use super::*;
-use crate::combat::{ExplosiveNames, Falloff};
+use crate::combat::Falloff;
 use crate::core::measure;
+use crate::core::names::Names;
 use crate::fracture::{self, Definition, Record};
 use crate::physics::{BodiesConfig, BodiesSave, Character, CharacterConfig, CharacterInput, Triangle};
 
-const NAMES: ExplosiveNames =
-    ExplosiveNames { kinds: &["bullet", "blast"], effects: &["fireball"], sounds: &["boom"], events: &["alarm"] };
+const NAMES: Names =
+    Names { kinds: &["bullet", "blast"], effects: &["fireball"], sounds: &["boom"], events: &["alarm"], ..Names::NONE };
 
 fn file(fields: &str, triggers: &str) -> String {
     format!(
@@ -448,8 +449,8 @@ fn two_runs_are_equal_and_a_save_continues_bit_for_bit() {
         let mut s = busy();
         let state: State = serde_json::from_str(&history[from]).unwrap();
         s.bodies.restore(&state.0, &s.world).unwrap();
-        s.fractures.adopt(&s.bodies, &state.1).unwrap();
-        s.explosives.restore(&state.2, &s.bodies).unwrap();
+        s.fractures.adopt(&state.1, &s.bodies).unwrap();
+        s.explosives.adopt(&state.2, &s.bodies).unwrap();
         for state in &history[from + 1..] {
             s.step();
             assert!(save(&s) == *state, "from {from}");
@@ -476,7 +477,7 @@ fn a_damaged_save_changes_nothing() {
     for (what, change) in changes {
         let mut v = good.clone();
         change(&mut v);
-        let e = s.explosives.restore(&serde_json::from_value(v).unwrap(), &s.bodies).unwrap_err();
+        let e = s.explosives.adopt(&serde_json::from_value(v).unwrap(), &s.bodies).unwrap_err();
         assert_eq!((e.info.code, e.measured.as_str()), ("E1302", what));
         assert_eq!(serde_json::to_value(s.explosives.save()).unwrap(), good);
     }

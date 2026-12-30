@@ -1,10 +1,11 @@
 //! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p story-engine --example items
 use glam::{Mat4, Quat, Vec3};
 use story_engine::combat::{
-    ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Names,
-    Weapon, WeaponInput,
+    ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Weapon,
+    WeaponInput,
 };
 use story_engine::core::event::EventQueue;
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
 
@@ -33,10 +34,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sounds: &["shot", "magazine", "click", "swish"],
         clips: &clips,
         kinds: &["bullet", "blade"],
-        events: &[],
+        ..Names::NONE
     };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/items");
-    let items = ItemSet::load_dir(dir, &names).map_err(|e| format!("{e:?}"))?;
+    let items = ItemSet::load_dir(dir, &names)?;
     let (pistol, sword) = (items.get("pistol").expect("pistol.ron"), items.get("sword").expect("sword.ron"));
     let ActionDef::Melee(blade) = sword.action else { return Err("sword.ron is not Melee".into()) };
 

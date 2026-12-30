@@ -5,8 +5,9 @@ use super::{Booms, Cues, level, people};
 use crate::anim::{Character, Clip, Palette, Tracks};
 use crate::combat::{Blast, Damage, Flash, NOBODY, Shake};
 use crate::core::event::EventQueue;
+use crate::core::names::Names;
 use crate::core::pool::WhenFull;
-use crate::npc::{CharacterNames, Names, NpcEvent, NpcSet, Npcs};
+use crate::npc::{CharacterNames, NpcEvent, NpcSet, Npcs};
 use crate::package::{BreakRec, ColliderRec, NONE, NodeRec, Package, VolumeRec};
 use crate::physics::{Bodies, BodiesConfig, Layers};
 
@@ -81,11 +82,12 @@ fn every_bad_collider_and_breakable_is_reported_with_its_node() {
 #[test]
 fn a_death_is_shown_and_the_npc_events_stay_for_the_game() {
     let actions = ["idle", "walk", "run", "talk", "turn"].map(|name| (name, 1.0));
-    let names = Names { characters: &[CharacterNames { name: "guard", actions: &actions }], noises: &[] };
+    let names = Names { characters: &[CharacterNames { name: "guard", actions: &actions }], ..Names::NONE };
     let set = NpcSet::parse(
         r#"(points: [(name: "a", at: (0.0, 0.0, 0.0))], links: [])"#,
         &[("guard", r#"(character: "guard", start: "a", health: 10.0)"#)],
         &names,
+        &[],
     )
     .unwrap();
     let mut bodies = Bodies::new(BodiesConfig::default());

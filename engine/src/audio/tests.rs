@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
 use super::decode::{Decoded, PcmSource, Resampler, decode_any, decode_wav, resample};
-use super::mixer::{Garbage, StreamVoice};
+use super::mixer::{Garbage, StreamVoice, distance_gain, pan_gains, soft_limit};
 use super::*;
 use crate::core::measure::{section_begin, section_end};
 
@@ -98,7 +98,7 @@ fn distance_attenuation_follows_the_formula() {
     for d in [1.0f32, 3.0, 6.0, 9.0, 12.0] {
         let mut a = offline();
         let s = a.sound_from_mono(&dc(1.0, 48_000), RATE);
-        a.play(&s, PlayOptions::default().at([0.0, 0.0, -d], 2.0, 10.0)).unwrap(); // straight ahead: pan 0
+        a.play(&s, PlayOptions::default().at(Vec3::new(0.0, 0.0, -d), 2.0, 10.0)).unwrap(); // straight ahead: pan 0
         let out = a.render(4800).unwrap();
         let want = distance_gain(d, 2.0, 10.0) * std::f32::consts::FRAC_1_SQRT_2;
         assert!((out[2 * 4000] - want).abs() < 1e-5, "d={d}: {} vs {want}", out[2 * 4000]);
@@ -109,8 +109,8 @@ fn distance_attenuation_follows_the_formula() {
 fn listener_orientation_decides_the_side() {
     let mut a = offline();
     let s = a.sound_from_mono(&dc(0.5, 48_000), RATE);
-    a.set_listener([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).unwrap(); // facing +X, so right is +Z
-    a.play(&s, PlayOptions::default().at([0.0, 0.0, 3.0], 1.0, 50.0)).unwrap();
+    a.set_listener(Vec3::ZERO, Vec3::X, Vec3::Y).unwrap(); // facing +X, so right is +Z
+    a.play(&s, PlayOptions::default().at(Vec3::new(0.0, 0.0, 3.0), 1.0, 50.0)).unwrap();
     let out = a.render(4800).unwrap();
     let (l, r) = (left(&out)[4000], right(&out)[4000]);
     assert!(l.abs() < 1e-6 && r > 0.4 * distance_gain(3.0, 1.0, 50.0) * 0.99, "{l} {r}");
@@ -356,12 +356,12 @@ fn invalid_options_are_coded_errors() {
         PlayOptions { volume: f32::NAN, ..Default::default() },
         PlayOptions { pitch: 0.0, ..Default::default() },
         PlayOptions { pan: 2.0, ..Default::default() },
-        PlayOptions::default().at([f32::INFINITY, 0.0, 0.0], 1.0, 2.0),
-        PlayOptions::default().at([0.0; 3], 5.0, 5.0),
+        PlayOptions::default().at(Vec3::new(f32::INFINITY, 0.0, 0.0), 1.0, 2.0),
+        PlayOptions::default().at(Vec3::ZERO, 5.0, 5.0),
     ] {
         assert_eq!(a.play(&s, bad).unwrap_err().info.code, "E0908");
     }
-    assert_eq!(a.set_listener([f32::NAN; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).unwrap_err().info.code, "E0908");
+    assert_eq!(a.set_listener(Vec3::splat(f32::NAN), Vec3::NEG_Z, Vec3::Y).unwrap_err().info.code, "E0908");
 }
 
 #[test]
@@ -561,16 +561,17 @@ fn stream_underrun_is_counted_silent_and_never_blocks() {
 fn script(a: &mut Audio) {
     let s = a.sound_from_mono(&sine(300.0, RATE, 1.0, 0.4), RATE);
     let n = a.sound_from_mono(&sine(1700.0, 44_100, 0.7, 0.4), 44_100);
-    a.set_listener([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).unwrap();
-    let h =
-        a.play(&s, PlayOptions { looping: true, ..PlayOptions::default().at([3.0, 0.0, -2.0], 1.0, 20.0) }).unwrap();
+    a.set_listener(Vec3::X, Vec3::NEG_Z, Vec3::Y).unwrap();
+    let h = a
+        .play(&s, PlayOptions { looping: true, ..PlayOptions::default().at(Vec3::new(3.0, 0.0, -2.0), 1.0, 20.0) })
+        .unwrap();
     a.play(&n, PlayOptions { pitch: 1.3, pan: -0.4, occlusion: 0.5, bus: Bus::Voice, ..Default::default() }).unwrap();
     a.stream_source(
         Box::new(VecSource { data: pattern(5000), pos: 0 }),
         PlayOptions { looping: true, volume: 0.3, bus: Bus::Music, ..Default::default() },
     )
     .unwrap();
-    a.set_position(h, [-4.0, 0.0, -1.0]).unwrap();
+    a.set_position(h, Vec3::new(-4.0, 0.0, -1.0)).unwrap();
     a.set_bus_volume(Bus::Music, 0.5).unwrap();
 }
 
@@ -627,7 +628,7 @@ fn the_mix_callback_does_not_allocate() {
                 looping: true,
                 volume: 0.05,
                 priority: 50 + i as u8,
-                ..PlayOptions::default().at([i as f32, 0.0, -3.0], 1.0, 80.0)
+                ..PlayOptions::default().at(Vec3::new(i as f32, 0.0, -3.0), 1.0, 80.0)
             };
             a.play(&s, o).unwrap()
         })
@@ -635,11 +636,11 @@ fn the_mix_callback_does_not_allocate() {
     a.stream_source(Box::new(VecSource { data: pattern(4000), pos: 0 }), looped(0.05)).unwrap();
     // queue every kind of command, including steals, rejects and stops that retire sounds
     for (i, h) in hs.iter().enumerate() {
-        a.set_position(*h, [-(i as f32), 1.0, -5.0]).unwrap();
+        a.set_position(*h, Vec3::new(-(i as f32), 1.0, -5.0)).unwrap();
         a.set_occlusion(*h, 0.3).unwrap();
         a.set_pitch(*h, 1.1).unwrap();
     }
-    a.set_listener([0.5; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).unwrap();
+    a.set_listener(Vec3::splat(0.5), Vec3::NEG_Z, Vec3::Y).unwrap();
     a.set_bus_volume(Bus::Effects, 0.7).unwrap();
     a.play(&s, PlayOptions { priority: 250, ..Default::default() }).unwrap(); // steals
     a.play(&s, PlayOptions { priority: 1, ..Default::default() }).unwrap(); // rejected

@@ -2,8 +2,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 use story_engine::anim::Update;
-use story_engine::combat::{BlastScene, Item, WeaponInput, WeaponState};
-use story_engine::core::pool::WhenFull;
+use story_engine::combat::{BlastScene, WeaponInput, WeaponState};
 use story_engine::core::system::{Rate, Scheduler, StepContext, System, SystemSpec};
 use story_engine::fps::hands::{self, ThrowKeys, ThrowParts};
 use story_engine::fps::level::drive_door;
@@ -17,10 +16,10 @@ use crate::content::{BLAST, Content, EVENTS, GRENADE, ITEMS};
 use crate::world::{CRATES, GRENADE_SURFACE, TARGET_STEPS, Thing, Toss, World};
 
 const REACH: f32 = 2.6;
-pub const STEP: usize = 1;
-const HIT: usize = 2;
-const DOOR: usize = 7;
-const CLICK: usize = 8;
+pub const STEP: u16 = 1;
+const HIT: u16 = 2;
+const DOOR: u16 = 7;
+const CLICK: u16 = 8;
 /// Effect indices started with every blast, besides the explosive's own.
 const SMOKE: usize = 7;
 const BLAST_DUST: usize = 8;
@@ -42,13 +41,7 @@ pub fn camera(eye: Vec3, view: Quat) -> Camera {
 
 struct PhysicsSystem;
 impl System<World> for PhysicsSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "physics",
-        budget_us: 3000,
-        rate: Rate::EveryStep,
-        capacity: 256,
-        when_full: WhenFull::Reject,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "physics", budget_us: 3000, rate: Rate::EveryStep };
     fn run(&mut self, w: &mut World, _: StepContext) {
         let content = w.content.clone();
         let pad = pad(&content, w);
@@ -112,7 +105,7 @@ impl CombatSystem {
         hands::switch(&mut w.current, w.wanted, &w.weapons);
         let armed = w.carried.is_none();
         for i in 0..ITEMS.len() {
-            let item: &Item = content.items.get(ITEMS[i]).expect("checked by Content::load");
+            let item = content.item(i);
             let mine = w.current == Some(i);
             let keep = mine && w.wanted == Some(i);
             let input = WeaponInput {
@@ -129,12 +122,12 @@ impl CombatSystem {
             if let Some(state) = out.entered.filter(|_| mine)
                 && let Some(sound) = hands::enter(&mut w.hands, &content.hands.character, item, state)
             {
-                w.sound(usize::from(sound), eye);
+                w.sound(sound, eye);
             }
             if out.dry
                 && let Some(s) = item.sound(story_engine::combat::SoundName::Dry)
             {
-                w.sound(usize::from(s), eye);
+                w.sound(s, eye);
             }
             if out.fire {
                 let kick = w.weapons[i].recoil();
@@ -228,7 +221,7 @@ fn blasts(w: &mut World) {
     for n in 0..w.explosives.blasts().len() {
         let b = w.explosives.blasts()[n];
         w.booms.add(&b, now);
-        w.sound(usize::from(b.sound), b.position);
+        w.sound(b.sound, b.position);
         w.npcs.noise(0, b.position, 40.0);
         for (k, effect) in [usize::from(b.effect), SMOKE, BLAST_DUST].into_iter().enumerate() {
             let seed = now ^ ((n * 3 + k) as u64) << 8;
@@ -253,7 +246,7 @@ fn toss(w: &mut World, release: bool) {
         release,
     };
     let grenade = Throw {
-        kind: content.explosives.id("grenade").expect("checked by Content::load"),
+        kind: content.grenade,
         speed: 11.0,
         loft: 1.5,
         recover: 18,
@@ -291,13 +284,7 @@ fn is(body: Option<story_engine::core::pool::Handle<story_engine::physics::Body>
 }
 
 impl System<World> for CombatSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "combat",
-        budget_us: 1000,
-        rate: Rate::EveryStep,
-        capacity: 128,
-        when_full: WhenFull::Reject,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "combat", budget_us: 1000, rate: Rate::EveryStep };
     fn run(&mut self, w: &mut World, _: StepContext) {
         Self::weapons(w);
         Self::damage(w);
@@ -353,8 +340,7 @@ fn focus(w: &World) -> Option<(Thing, f32)> {
 
 struct StorySystem;
 impl System<World> for StorySystem {
-    const SPEC: SystemSpec =
-        SystemSpec { name: "story", budget_us: 500, rate: Rate::EveryStep, capacity: 256, when_full: WhenFull::Reject };
+    const SPEC: SystemSpec = SystemSpec { name: "story", budget_us: 500, rate: Rate::EveryStep };
     fn run(&mut self, w: &mut World, _: StepContext) {
         let content = w.content.clone();
         let pad = pad(&content, w);
@@ -376,8 +362,7 @@ impl System<World> for StorySystem {
         let key = hands::slot_key(pad, &["slot1", "slot2", "slot3"]);
         let focused = (w.choices > 0 && pad.pressed("use")).then_some(w.choice_focus);
         let choose = key.or(focused).filter(|&i| i < w.choices);
-        let input =
-            Input { player: w.walker.player.position.to_array(), look, use_held: pad.held("use"), choose, skip: false };
+        let input = Input { player: w.walker.player.position, look, use_held: pad.held("use"), choose, skip: false };
         w.npcs.report(&mut w.story);
         w.story.step(&input);
         w.story_events.clear();
@@ -439,13 +424,7 @@ fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
 
 struct EffectsSystem;
 impl System<World> for EffectsSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "effects",
-        budget_us: 1500,
-        rate: Rate::EveryStep,
-        capacity: 4096,
-        when_full: WhenFull::Skip,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "effects", budget_us: 1500, rate: Rate::EveryStep };
     fn run(&mut self, w: &mut World, _: StepContext) {
         // With the camera, not the eye alone: dust out of view is dropped.
         let camera = camera(w.eye(), w.view());
@@ -456,8 +435,7 @@ impl System<World> for EffectsSystem {
 
 struct AnimSystem;
 impl System<World> for AnimSystem {
-    const SPEC: SystemSpec =
-        SystemSpec { name: "anim", budget_us: 300, rate: Rate::EveryStep, capacity: 64, when_full: WhenFull::Reject };
+    const SPEC: SystemSpec = SystemSpec { name: "anim", budget_us: 300, rate: Rate::EveryStep };
     fn run(&mut self, w: &mut World, _: StepContext) {
         // Hand markers are read by the weapons in the next step; people's markers are not used.
         w.hands.step(Update::Full, &mut w.anim_events);

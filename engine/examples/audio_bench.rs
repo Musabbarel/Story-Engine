@@ -2,6 +2,7 @@
 //! Run: cargo run --release -p story-engine --example audio_bench
 use std::time::Instant;
 
+use glam::Vec3;
 use story_engine::audio::{Audio, PlayOptions, VOICES};
 
 fn run(label: &str, pitch: f32, occlusion: f32) {
@@ -10,7 +11,7 @@ fn run(label: &str, pitch: f32, occlusion: f32) {
     let samples: Vec<f32> = (0..rate as usize * 2).map(|i| (i as f32 * 0.05).sin() * 0.02).collect();
     let sound = audio.sound_from_mono(&samples, rate);
     for i in 0..VOICES {
-        let at = [i as f32 - 16.0, 0.0, -4.0];
+        let at = Vec3::new(i as f32 - 16.0, 0.0, -4.0);
         let o = PlayOptions { looping: true, pitch, occlusion, volume: 0.5, ..Default::default() }.at(at, 1.0, 100.0);
         audio.play(&sound, o).unwrap();
     }

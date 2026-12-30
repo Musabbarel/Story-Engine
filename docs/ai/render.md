@@ -120,7 +120,7 @@ let mut scopes = Scopes::default();             // once; CPU timings
 
 draws.clear();                                  // every frame
 draws.push(DrawItem::new(mesh, material, transform))?;
-renderer.draw((width, height), &camera, &env, &draws, &mut scopes)?;
+renderer.draw((width, height), &camera, &env, &draws, &Layers::default(), &mut scopes)?;
 ```
 
 - `Camera::perspective(eye, target, up, fov_y_radians, aspect, z_near, z_far)`: right-handed, Y up,
@@ -189,7 +189,7 @@ that matters. Things closer than 2 cm or farther than 5 m are cut off.
 ```rust
 renderer.set_ui_textures(&ui.font, &[image])?;       // once, and after loading the font for another height
 let layers = Layers { ui: Some(&ui), particles: Some(ParticleLayer { batches: &batches, sprites }) };
-renderer.draw_layers(size, &camera, &env, &draws, &layers, &mut scopes)?;   // instead of `draw`
+renderer.draw(size, &camera, &env, &draws, &layers, &mut scopes)?;
 ```
 
 - UI: `docs/ai/ui.md`. Build it for the output size. Same picture as `Ui::raster`, within 1/255.
@@ -251,7 +251,7 @@ let baked = light.sample(center);                    // for what moves
 ## Upscale
 
 For a fixed `internal_size`. A whole-number scale is used when it fills at least 80% of the window's limiting side, otherwise the exact
-aspect fit with uneven nearest pixels. The rest is black. `upscale_rect` computes it.
+aspect fit with uneven nearest pixels. The rest is black.
 
 | Output | Image | Scale |
 |---|---|---|

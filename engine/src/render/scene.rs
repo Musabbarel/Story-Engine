@@ -99,6 +99,7 @@ pub fn build_curved_patch_mesh(tri_count: u32) -> (Vec<Vertex>, Vec<u32>) {
 }
 
 /// Built-in low-poly night courtyard sample scene for `story-engine run --headless`.
+#[doc(hidden)]
 pub struct SampleScene {
     box_unit: MeshHandle,
     ground_mesh: MeshHandle,
@@ -326,6 +327,7 @@ fn generate_sample_textures_64x64x4() -> Vec<u8> {
 }
 
 /// Stress benchmark scene: renders exact `triangles` visible triangles across exact `draws` draw calls.
+#[doc(hidden)]
 pub struct StressScene {
     pub camera: Camera,
     pub draws: DrawList,

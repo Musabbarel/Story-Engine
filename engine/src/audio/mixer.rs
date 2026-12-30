@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread::JoinHandle;
 
+use glam::Vec3;
+
 use super::ring::{Consumer, Producer};
 use super::stream::StreamShared;
 
@@ -59,6 +61,7 @@ pub enum Src {
 }
 
 /// Things the audio thread must not drop. The game thread drops them in `Audio::update`.
+#[expect(dead_code, reason = "the payloads are only held so that the game thread drops them")]
 pub enum Garbage {
     Sound(Arc<SoundData>),
     Stream(StreamVoice),
@@ -66,7 +69,7 @@ pub enum Garbage {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spatial {
-    pub position: [f32; 3],
+    pub position: Vec3,
     pub min_distance: f32,
     pub max_distance: f32,
 }
@@ -96,10 +99,10 @@ pub enum Command {
     SetVolume { id: u64, volume: f32 },
     SetPitch { id: u64, pitch: f32 },
     SetPan { id: u64, pan: f32 },
-    SetPosition { id: u64, position: [f32; 3] },
+    SetPosition { id: u64, position: Vec3 },
     SetOcclusion { id: u64, amount: f32 },
     SetBusVolume { bus: Bus, volume: f32 },
-    SetListener { position: [f32; 3], forward: [f32; 3], up: [f32; 3] },
+    SetListener { position: Vec3, forward: Vec3, up: Vec3 },
 }
 
 /// State shared with the game thread. Only atomics: readable without locking.
@@ -416,10 +419,6 @@ impl Mixer {
         }
     }
 
-    pub fn sample_rate(&self) -> u32 {
-        self.rate as u32
-    }
-
     /// Fills `out` (interleaved stereo) with mixed audio. The audio callback calls this.
     pub fn process(&mut self, out: &mut [f32]) {
         let mut done = 0;
@@ -591,7 +590,7 @@ impl Mixer {
                     ];
                     let len = dot(r, r).sqrt();
                     let right = if len > 1e-6 { [r[0] / len, r[1] / len, r[2] / len] } else { [1.0, 0.0, 0.0] };
-                    self.listener = Listener { pos: position, right };
+                    self.listener = Listener { pos: position.to_array(), right };
                     for v in self.voices.iter_mut() {
                         v.dirty = true;
                     }
@@ -624,7 +623,8 @@ impl Mixer {
 
     fn est_loud(&self, p: &VoiceParams) -> f32 {
         let atten = p.spatial.map_or(1.0, |s| {
-            let d = dot(sub(s.position, self.listener.pos), sub(s.position, self.listener.pos)).sqrt();
+            let d = dot(sub(s.position.to_array(), self.listener.pos), sub(s.position.to_array(), self.listener.pos))
+                .sqrt();
             distance_gain(d, s.min_distance, s.max_distance)
         });
         p.volume * atten * self.bus_tgt[p.bus as usize]
@@ -708,7 +708,7 @@ impl Mixer {
         let bus = self.bus_tgt[v.p.bus as usize];
         let (mut base, mut pan) = (v.p.volume.max(0.0), v.p.pan);
         if let Some(s) = v.p.spatial {
-            let rel = sub(s.position, self.listener.pos);
+            let rel = sub(s.position.to_array(), self.listener.pos);
             let d = dot(rel, rel).sqrt();
             base *= distance_gain(d, s.min_distance, s.max_distance);
             if d > 1e-4 {

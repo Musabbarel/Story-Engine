@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use super::data::{Action, Cond, OnInterrupt, Step};
@@ -78,7 +79,7 @@ pub enum StoryEvent {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Input {
     /// Player position in metres, for trigger volumes.
-    pub player: [f32; 3],
+    pub player: Vec3,
     /// Interactable the player looks at, and its distance in metres.
     pub look: Option<(u16, f32)>,
     /// Is the interact button down.
@@ -183,7 +184,7 @@ pub struct Story {
     scratch: String,
     pub(crate) camera: Option<u16>,
     pub(crate) faded: bool,
-    player: [f32; 3],
+    player: Vec3,
     /// Re-test volumes even if the player did not move.
     dirty: bool,
     /// First volume test after a load records who is inside without firing.
@@ -208,8 +209,7 @@ const SKIP_STEPS: u32 = 36_000;
 
 impl Story {
     /// Metadata for registering the story step as a system in `core::system::Scheduler`.
-    pub const SPEC: SystemSpec =
-        SystemSpec { name: "story", budget_us: 200, rate: Rate::EveryStep, capacity: 256, when_full: WhenFull::Reject };
+    pub const SPEC: SystemSpec = SystemSpec { name: "story", budget_us: 200, rate: Rate::EveryStep };
 
     pub(crate) fn new(p: Arc<Program>, warnings: Arc<Vec<crate::core::error::EngineError>>) -> Self {
         let mut on_flag = vec![Vec::new(); p.flags.len()];
@@ -273,7 +273,7 @@ impl Story {
             scratch: String::with_capacity(TEXT_CHARS * 4),
             camera: None,
             faded: false,
-            player: [0.0; 3],
+            player: Vec3::ZERO,
             dirty: true,
             prime: false,
             next_timer: u64::MAX,
@@ -596,7 +596,7 @@ impl Story {
         self.next_timer = next;
     }
 
-    fn volumes(&mut self, player: [f32; 3]) {
+    fn volumes(&mut self, player: Vec3) {
         if player == self.player && !self.dirty {
             return;
         }
@@ -613,7 +613,7 @@ impl Story {
                 TrigOn::Exit(s) => (s, false),
                 _ => continue,
             };
-            let inside = shape.contains(player);
+            let inside = shape.contains(player.to_array());
             if inside != self.trig[i].inside {
                 self.trig[i].inside = inside;
                 if inside == enter && !prime {
@@ -1222,7 +1222,7 @@ pub struct InteractionSave {
 impl Story {
     pub fn interaction_save(&self) -> InteractionSave {
         InteractionSave {
-            player: self.player,
+            player: self.player.to_array(),
             dirty: self.dirty,
             prime: self.prime,
             focus: self.focus,
@@ -1242,7 +1242,7 @@ impl Story {
         {
             return false;
         }
-        self.player = s.player;
+        self.player = s.player.into();
         self.dirty = s.dirty;
         self.prime = s.prime;
         self.focus = s.focus;

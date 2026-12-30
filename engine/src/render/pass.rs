@@ -18,7 +18,7 @@ use crate::ui::Ui;
 
 /// Where the internal image lands in the output, in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UpscaleRect {
+pub(crate) struct UpscaleRect {
     pub x: u32,
     pub y: u32,
     /// Can exceed the output by less than one internal pixel (see `upscale_rect`); the rest is cut off.
@@ -32,7 +32,7 @@ pub struct UpscaleRect {
 ///
 /// Uses the largest whole scale when that fills at least 80% of the limiting axis, else the exact
 /// aspect fit. A whole scale may overhang by less than one internal pixel: 427 x 3 = 1281 fits 1280.
-pub fn upscale_rect(internal: (u32, u32), output: (u32, u32)) -> UpscaleRect {
+pub(crate) fn upscale_rect(internal: (u32, u32), output: (u32, u32)) -> UpscaleRect {
     let ((iw, ih), (ow, oh)) = (internal, output);
     // Largest k with i * k - o < k.
     let whole = |i: u32, o: u32| (o - 1) / (i - 1).max(1);
@@ -721,7 +721,7 @@ fn record_glass(device: &Device, r: &FrameRecord<'_>) {
     let mut particles_up_to = |end: u32| {
         if end > done {
             bind(device, cmd, r.pipelines.particles);
-            // SAFETY: a render pass with a matching pipeline is open, and `draw_layers` wrote these particles.
+            // SAFETY: a render pass with a matching pipeline is open, and `draw` wrote these particles.
             unsafe { device.cmd_draw(cmd, 6, end - done, 0, done) };
             done = end;
         }

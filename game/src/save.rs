@@ -128,8 +128,8 @@ impl SaveData {
         for p in w.crates[..CRATES].iter().chain([&w.ball, &w.door]).chain(w.targets.iter().map(|t| &t.prop)) {
             w.bodies.get(p.body?)?;
         }
-        w.fractures.adopt(&w.bodies, &self.fractures).ok()?;
-        w.explosives.restore(&self.explosives, &w.bodies).ok()?;
+        w.fractures.adopt(&self.fractures, &w.bodies).ok()?;
+        w.explosives.adopt(&self.explosives, &w.bodies).ok()?;
         if let Toss::Drawn(c) | Toss::Swinging(c) = self.toss {
             w.explosives.get(c).filter(|c| c.body.is_none())?;
         }
@@ -137,7 +137,7 @@ impl SaveData {
             return None;
         }
         w.npcs.adopt(&self.npcs, &w.bodies).ok()?;
-        w.story.load(story).ok()?;
+        w.story.restore(story).ok()?;
         if !w.story.resume_interaction(&self.interaction) || self.choices != w.story.choices().len() {
             return None;
         }
@@ -157,7 +157,7 @@ impl SaveData {
                 w.bodies.get(h)?;
             }
             p.body = h;
-            w.weapons[i].restore(w.content.items.get(ITEMS[i])?, &self.weapons[i]).ok()?;
+            w.weapons[i].restore(&self.weapons[i], w.content.item(i)).ok()?;
         }
         w.owned = self.owned;
         w.grenades = self.grenades;
@@ -167,13 +167,13 @@ impl SaveData {
         w.carried = self.carried;
         w.ballistics.restore(&self.ballistics).ok()?;
         w.melee.restore(&self.melee).ok()?;
-        w.hands.restore(&w.content.hands.character, &self.hands).ok()?;
+        w.hands.restore(&self.hands, &w.content.hands.character).ok()?;
         w.hands.render(1., &mut w.palette);
         for (a, s) in w.actors.iter_mut().zip(&self.actors) {
             if !s.previous.0.is_finite() || !s.previous.1.is_finite() {
                 return None;
             }
-            a.player.restore(&w.content.person.character, &s.player).ok()?;
+            a.player.restore(&s.player, &w.content.person.character).ok()?;
             a.action = s.action;
             a.previous = s.previous;
             a.dead = s.dead;

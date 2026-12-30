@@ -6,15 +6,16 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use story_engine::anim::{Bone, Character, Clip, Skeleton, Tracks, Transform};
-use story_engine::combat::{ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Markers, Names as ItemNames};
-use story_engine::core::error::{self, EngineError};
+use story_engine::combat::{ClipInfo, ExplosiveSet, ItemSet, Markers};
+use story_engine::core::error::{self, EngineError, Errors};
 use story_engine::core::input::ActionMap;
+use story_engine::core::names::Names;
 use story_engine::core::system::Scheduler;
-use story_engine::npc::{CharacterNames, Names as NpcNames, NpcSet};
+use story_engine::npc::{CharacterNames, NpcSet};
 use story_engine::particles::Effect;
-use story_engine::story::{Story, StoryErrors, play};
-use story_engine::vehicle::{Names as VehicleNames, VehicleSet};
-use story_engine_pack::{Package, Report, bake};
+use story_engine::story::{Story, play};
+use story_engine::vehicle::VehicleSet;
+use story_engine_pack::{Report, bake};
 
 use super::{Command, arg_err, value};
 
@@ -91,13 +92,9 @@ pub(super) fn parse_check(it: &mut std::slice::Iter<'_, String>) -> Result<Comma
     Ok(Command::Check { paths, json })
 }
 
-/// Prints every error but the last; `main` prints the returned one, so all share one format.
-pub(super) fn fail(mut errors: Vec<EngineError>) -> Result<(), EngineError> {
-    let Some(last) = errors.pop() else { return Ok(()) };
-    for e in errors {
-        eprintln!("{e}");
-    }
-    Err(last)
+/// `Ok` when there are none.
+pub(super) fn fail(errors: Vec<EngineError>) -> Result<(), Errors> {
+    if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
 }
 
 pub(super) fn pack(
@@ -106,27 +103,13 @@ pub(super) fn pack(
     quality: Option<Bake>,
     json: bool,
     say: &mut impl FnMut(&str),
-) -> Result<(), EngineError> {
+) -> Result<(), Errors> {
     let start = Instant::now();
-    let report = match quality {
-        None => story_engine_pack::pack(input, out),
-        Some(q) => {
-            let settings = match q {
-                Bake::Preview => bake::Settings::preview(),
-                Bake::Final => bake::Settings::final_quality(),
-            };
-            // A missing or damaged old package only means there is nothing to reuse.
-            let old = Package::load(out).ok();
-            let (package, mut report): (_, Report) = bake::build(input, settings, old.as_ref());
-            if let Some(p) = package.filter(|_| report.ok()) {
-                match p.save(out) {
-                    Ok(bytes) => report.stats.package_bytes = bytes,
-                    Err(e) => report.errors.push(e),
-                }
-            }
-            report
-        }
-    };
+    let settings = quality.map(|q| match q {
+        Bake::Preview => bake::Settings::preview(),
+        Bake::Final => bake::Settings::final_quality(),
+    });
+    let report = story_engine_pack::pack(input, out, settings);
     let seconds = start.elapsed().as_secs_f64();
     if json {
         let mut v = report.to_json();
@@ -297,17 +280,17 @@ fn shown_dir(path: &Path, full: &Path, unit: &Path) -> PathBuf {
 /// The errors of the last run are what is really wrong.
 fn learning<N>(
     names: &mut N,
-    mut read: impl FnMut(&N) -> Vec<EngineError>,
+    mut read: impl FnMut(&N) -> Option<Errors>,
     mut learn: impl FnMut(&mut N, &EngineError) -> bool,
 ) -> Vec<EngineError> {
     loop {
-        let errors = read(names);
+        let Some(errors) = read(names) else { return Vec::new() };
         let mut new = false;
-        for e in &errors {
+        for e in errors.iter() {
             new |= learn(names, e);
         }
         if !new {
-            return errors;
+            return errors.0;
         }
     }
 }
@@ -385,9 +368,9 @@ fn characters(run: &mut Run) -> Actions {
                                 (a.name().to_owned(), a.seconds(), markers)
                             })
                             .collect();
-                        Vec::new()
+                        None
                     }
-                    Err(e) => e,
+                    Err(e) => Some(e),
                 }
             },
             |(clips, events), e| {
@@ -454,8 +437,8 @@ fn npcs(run: &mut Run, known: &Actions) {
                 };
                 let noises: Vec<&str> = noises.iter().map(String::as_str).collect();
                 let spawns: Vec<(&str, glam::Vec3)> = spawns.iter().map(|s| (s.as_str(), glam::Vec3::ZERO)).collect();
-                let names = NpcNames { characters: &characters, noises: &noises };
-                NpcSet::load_dir_with(&dir, &names, &spawns).err().unwrap_or_default()
+                let names = Names { characters: &characters, noises: &noises, ..Names::NONE };
+                NpcSet::load_dir(&dir, &names, &spawns).err()
             },
             |[chars, actions, noises, spawns], e| {
                 if e.info.code != error::NPC_UNKNOWN_NAME.code {
@@ -497,15 +480,16 @@ fn items(run: &mut Run, known: &Actions) {
                     let seconds = UNKNOWN_SECONDS as f32;
                     list(3).into_iter().map(|name| ClipInfo { name, seconds, markers: Markers::NONE }).collect()
                 };
-                let names = ItemNames {
+                let names = Names {
                     models: &models,
                     sockets: &sockets,
                     sounds: &sounds,
                     clips: &clips,
                     kinds: &kinds,
                     events: &events,
+                    ..Names::NONE
                 };
-                ItemSet::load_dir(&dir, &names).err().unwrap_or_default()
+                ItemSet::load_dir(&dir, &names).err()
             },
             |names, e| {
                 if e.info.code != error::ITEM_UNKNOWN_NAME.code {
@@ -540,8 +524,8 @@ fn explosives(run: &mut Run) {
             |names| {
                 let [kinds, effects, sounds, events] =
                     names.each_ref().map(|n| n.iter().map(String::as_str).collect::<Vec<_>>());
-                let names = ExplosiveNames { kinds: &kinds, effects: &effects, sounds: &sounds, events: &events };
-                ExplosiveSet::load_dir(&dir, &names).err().unwrap_or_default()
+                let names = Names { kinds: &kinds, effects: &effects, sounds: &sounds, events: &events, ..Names::NONE };
+                ExplosiveSet::load_dir(&dir, &names).err()
             },
             |names, e| {
                 if e.info.code != error::EXPLOSIVE_UNKNOWN_NAME.code {
@@ -560,7 +544,7 @@ fn explosives(run: &mut Run) {
 
 fn story(run: &mut Run) {
     for dir in run.of(Kind::Story) {
-        if let Err(StoryErrors(e)) = Story::load_dir(&dir) {
+        if let Err(Errors(e)) = Story::load_dir(&dir) {
             run.errors.extend(e);
             continue;
         }
@@ -568,10 +552,11 @@ fn story(run: &mut Run) {
         let mut scripts: Vec<PathBuf> = scripts.flatten().map(|e| e.path()).collect();
         scripts.sort();
         for path in scripts.iter().filter(|p| p.extension().is_some_and(|x| x == "ron")) {
-            let result = std::fs::read_to_string(path).map_err(|e| vec![path_error(path, e)]).and_then(|text| {
-                let mut story = Story::load_dir(&dir).map_err(|e| e.0)?;
-                play(&mut story, &text).map_err(|e| e.0)
-            });
+            let result =
+                std::fs::read_to_string(path).map_err(|e| Errors::from(path_error(path, e))).and_then(|text| {
+                    let mut story = Story::load_dir(&dir)?;
+                    play(&mut story, &text)
+                });
             if let Err(errors) = result {
                 run.errors.extend(errors.into_iter().map(|mut e| {
                     e.subject = format!("{}: {}", path.display(), e.subject);
@@ -591,8 +576,8 @@ fn vehicles(run: &mut Run) {
             |names| {
                 let [models, sounds, parts] =
                     names.each_ref().map(|n| n.iter().map(String::as_str).collect::<Vec<_>>());
-                let names = VehicleNames { models: &models, sounds: &sounds, parts: &parts };
-                VehicleSet::load_dir(&dir, &names).err().unwrap_or_default()
+                let names = Names { models: &models, sounds: &sounds, parts: &parts, ..Names::NONE };
+                VehicleSet::load_dir(&dir, &names).err()
             },
             |names, e| {
                 if e.info.code != error::VEHICLE_UNKNOWN_NAME.code {
@@ -622,7 +607,7 @@ fn budgets(run: &mut Run) {
     }
 }
 
-pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
+pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -> Result<(), Errors> {
     let mut run = Run::default();
     for p in paths {
         run.add(p, true);
@@ -635,7 +620,7 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     npcs(&mut run, &known);
     tables(&mut run);
     for path in run.of(Kind::Effect) {
-        run.errors.extend(Effect::load(&path).err().unwrap_or_default());
+        run.errors.extend(Effect::load(&path).err().into_iter().flatten());
     }
     for path in run.of(Kind::Input) {
         run.errors.extend(ActionMap::load(&path).err());

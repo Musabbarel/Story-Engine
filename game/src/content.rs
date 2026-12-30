@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
-use story_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Names};
-use story_engine::core::error::EngineError;
+use story_engine::combat::{ActionDef, ClipInfo, ExplosiveSet, Item, ItemSet};
+use story_engine::core::error::Errors;
 use story_engine::core::input::ActionMap;
+use story_engine::core::names::Names;
 pub use story_engine::fps::Rig;
 use story_engine::fps::level::{fail, rig};
 use story_engine::particles::Effect;
@@ -15,6 +16,7 @@ use story_engine_pack::Package;
 
 /// Item names, in slot order.
 pub const ITEMS: [&str; 4] = ["pistol", "sword", "cup", "grenade"];
+pub const SWORD: usize = 1;
 /// The slot of the thrown item.
 pub const GRENADE: usize = 3;
 /// Damage kinds of items and explosives.
@@ -82,32 +84,37 @@ pub struct Content {
     pub person: Rig,
     pub hands: Rig,
     pub items: ItemSet,
+    /// Of each slot, in `items`.
+    slots: [u16; ITEMS.len()],
     pub explosives: ExplosiveSet,
+    /// Kinds of `explosives`.
+    pub barrel: u16,
+    pub grenade: u16,
     /// Grenades in a stack, from `items/grenade.ron`.
     pub stack: u8,
     pub effects: Vec<Arc<Effect>>,
     /// (effect, sound) indices by `fracture::Material`.
-    pub materials: [(usize, usize); 5],
+    pub materials: [(usize, u16); 5],
     pub map: ActionMap,
     pub vehicles: VehicleSet,
 }
 
-fn package(path: &Path) -> Result<Package, Vec<EngineError>> {
+fn package(path: &Path) -> Result<Package, Errors> {
     let (package, report) = story_engine_pack::build(path, true);
-    package.filter(|_| report.ok()).ok_or(report.errors)
+    package.ok_or(Errors(report.errors))
 }
 
-fn read(path: &Path) -> Result<String, Vec<EngineError>> {
-    std::fs::read_to_string(path).map_err(|e| vec![fail(path.display().to_string(), e.to_string(), "a readable file")])
+fn read(path: &Path) -> Result<String, Errors> {
+    Ok(std::fs::read_to_string(path).map_err(|e| fail(path.display().to_string(), e.to_string(), "a readable file"))?)
 }
 
-fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<EngineError>> {
-    ron::from_str(&read(path)?).map_err(|e| vec![fail(path.display().to_string(), e.to_string(), "valid RON")])
+fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Errors> {
+    Ok(ron::from_str(&read(path)?).map_err(|e| fail(path.display().to_string(), e.to_string(), "valid RON"))?)
 }
 
 impl Content {
     /// `level` is the packed `test_world.glb` when the caller has one (with baked light, say).
-    pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Vec<EngineError>> {
+    pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Errors> {
         let level = match level {
             Some(level) => level,
             None => package(&assets.join("test_world.glb"))?,
@@ -118,30 +125,41 @@ impl Content {
 
         let clips: Vec<ClipInfo> =
             hands.character.actions().iter().filter_map(|a| hands.character.clip_info(a.name(), &EVENTS)).collect();
-        let names =
-            Names { models: &ITEMS, sockets: &["hand_r"], sounds: &SOUNDS, clips: &clips, kinds: &KINDS, events: &[] };
-        let items = ItemSet::load_dir(data.join("items"), &names)?;
-        if let Some(missing) = ITEMS.iter().find(|n| items.get(n).is_none()) {
-            return Err(vec![fail(format!("items/{missing}.ron"), "no such item", "one file per slot")]);
-        }
-        let ActionDef::Consume { uses, .. } = items.get(ITEMS[GRENADE]).expect("checked above").action else {
-            return Err(vec![fail("items/grenade.ron", "not Consume", "use: Consume(..)")]);
+        let names = Names {
+            models: &ITEMS,
+            sockets: &["hand_r"],
+            sounds: &SOUNDS,
+            clips: &clips,
+            kinds: &KINDS,
+            effects: &EFFECTS,
+            parts: &PARTS,
+            ..Names::NONE
         };
-        let stack = u8::try_from(uses).map_err(|_| vec![fail("items/grenade.ron", uses.to_string(), "1..=255")])?;
+        let items = ItemSet::load_dir(data.join("items"), &names)?;
+        let mut slots = [0; ITEMS.len()];
+        for (slot, name) in slots.iter_mut().zip(ITEMS) {
+            let missing = || fail(format!("items/{name}.ron"), "no such item", "one file per slot");
+            *slot = items.id(name).ok_or_else(missing)?;
+        }
+        let ActionDef::Consume { uses, .. } = items[slots[GRENADE]].action else {
+            return Err(fail("items/grenade.ron", "not Consume", "use: Consume(..)").into());
+        };
+        let stack = u8::try_from(uses).map_err(|_| fail("items/grenade.ron", uses.to_string(), "1..=255"))?;
         if hands.character.action("grenade_hold").is_none() {
-            return Err(vec![fail("hands.ron", "no grenade_hold", "an action grenade_hold")]);
+            return Err(fail("hands.ron", "no grenade_hold", "an action grenade_hold").into());
         }
         let lets_go = |(_, event): (_, usize)| EVENTS.get(event) == Some(&"release");
         if !hands.character.action("grenade_throw").is_some_and(|a| a.markers().any(lets_go)) {
-            return Err(vec![fail("hands.ron", "no release in grenade_throw", "an event `release`")]);
+            return Err(fail("hands.ron", "no release in grenade_throw", "an event `release`").into());
         }
-        let names = ExplosiveNames { kinds: &KINDS, effects: &EFFECTS, sounds: &SOUNDS, events: &[] };
         let explosives = ExplosiveSet::load_dir(data.join("explosives"), &names)?;
-        if let Some(missing) = ["barrel", "grenade"].iter().find(|n| explosives.id(n).is_none()) {
-            return Err(vec![fail(format!("explosives/{missing}.ron"), "no such explosive", "barrel and grenade")]);
-        }
+        let kind = |name: &str| {
+            let missing = || fail(format!("explosives/{name}.ron"), "no such explosive", "barrel and grenade");
+            explosives.id(name).ok_or_else(missing)
+        };
+        let (barrel, grenade) = (kind("barrel")?, kind("grenade")?);
         if hands.skeleton.socket("hand_r").is_none() {
-            return Err(vec![fail("hands.glb", "no bone hand_r", "a bone named hand_r")]);
+            return Err(fail("hands.glb", "no bone hand_r", "a bone named hand_r").into());
         }
 
         let mut effects = Vec::new();
@@ -157,14 +175,32 @@ impl Content {
             let find = |list: &[&str], name: &str| {
                 list.iter()
                     .position(|n| *n == name)
-                    .ok_or_else(|| vec![fail("materials.ron", format!("unknown name {name}"), list.join(", "))])
+                    .ok_or_else(|| fail("materials.ron", format!("unknown name {name}"), list.join(", ")))
             };
-            *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)?);
+            *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)? as u16);
         }
-        let map = ActionMap::load(&data.join("input.ron")).map_err(|e| vec![e])?;
-        let names = story_engine::vehicle::Names { models: &VEHICLES, sounds: &SOUNDS, parts: &PARTS };
-        let vehicles = VehicleSet::load_dir(data.join("vehicles"), &names)?;
+        let map = ActionMap::load(&data.join("input.ron"))?;
+        let vehicles = VehicleSet::load_dir(data.join("vehicles"), &Names { models: &VEHICLES, ..names })?;
         let data = data.to_owned();
-        Ok(Content { data, level, person, hands, items, explosives, stack, effects, materials, map, vehicles })
+        Ok(Content {
+            data,
+            level,
+            person,
+            hands,
+            items,
+            slots,
+            explosives,
+            barrel,
+            grenade,
+            stack,
+            effects,
+            materials,
+            map,
+            vehicles,
+        })
+    }
+
+    pub fn item(&self, slot: usize) -> &Item {
+        &self.items[self.slots[slot]]
     }
 }

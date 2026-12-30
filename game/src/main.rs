@@ -9,19 +9,22 @@ use std::process::ExitCode;
 
 use glam::Vec3;
 use story_engine::audio::Audio;
-use story_engine::core::error::{self, EngineError};
+use story_engine::core::error::Errors;
 use story_engine::core::input::{ActionMap, StepInput};
 use story_engine::core::measure::{CountingAlloc, Scopes};
 use story_engine::fps::{About, FirstPerson, MenuChoice, hud};
 use story_engine::render::{Outcome, Renderer};
 use story_engine::ui::Ui;
 use story_engine_game::{Game, SoundBank};
-use story_engine_pack::{Package, bake};
+use story_engine_pack::{Package, bake, cached};
 
 use view::View;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
+
+/// Of `assets`, the level first; in the order of `View::new`.
+const MODELS: [&str; 7] = ["test_world", "person", "hands", "car", "boat", "road", "pool"];
 
 fn repo(path: &str) -> PathBuf {
     let built = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -33,29 +36,16 @@ fn repo(path: &str) -> PathBuf {
     exe.parent().unwrap_or(Path::new("")).join("game").join(path)
 }
 
-/// Packs the three models where the renderer can load them; the level with baked sky light. The
-/// level of the run before is the bake cache.
-fn packages() -> Result<(Package, [PathBuf; 7]), Vec<EngineError>> {
-    let dir = repo("../target/test-dunyasi");
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        vec![EngineError::new(error::PACKAGE_WRITE, dir.display().to_string(), e.to_string(), "a folder")]
-    })?;
-    let paths = ["world", "person", "hands", "car", "boat", "road", "pool"].map(|n| dir.join(format!("{n}.pak")));
+/// Packs the models where the renderer can load them, those that changed; the level with baked sky light.
+fn packages() -> Result<(Package, [PathBuf; 7]), Errors> {
+    let paths = MODELS.map(|name| repo(&format!("../target/test-dunyasi/{name}.pak")));
     let settings = bake::Settings { sky: Vec3::new(0.5, 0.58, 0.75), samples: 8, ..bake::Settings::preview() };
-    let old = Package::load(&paths[0]).ok();
-    let mut level = None;
-    for (name, path) in ["test_world", "person", "hands", "car", "boat", "road", "pool"].iter().zip(&paths) {
-        let glb = repo(&format!("assets/{name}.glb"));
-        let (package, report) = if level.is_none() {
-            bake::build(&glb, settings, old.as_ref())
-        } else {
-            story_engine_pack::build(&glb, true)
-        };
-        let package = package.filter(|_| report.ok()).ok_or(report.errors)?;
-        package.save(path).map_err(|e| vec![e])?;
-        level.get_or_insert(package);
+    let pack = |i: usize, bake| cached(&repo(&format!("assets/{}.glb", MODELS[i])), &paths[i], bake);
+    let level = pack(0, Some(settings))?;
+    for i in 1..MODELS.len() {
+        pack(i, None)?;
     }
-    Ok((level.expect("all were packed"), paths))
+    Ok((level, paths))
 }
 
 /// The game with its sounds and its drawer.
@@ -66,7 +56,7 @@ struct App {
     view: Option<View>,
 }
 
-fn load() -> Result<App, Vec<EngineError>> {
+fn load() -> Result<App, Errors> {
     let (level, paths) = packages()?;
     let game = Game::load_level(repo("assets"), repo("data"), Some(level))?;
     Ok(App { game, paths, bank: None, view: None })
@@ -85,8 +75,8 @@ impl FirstPerson for App {
     fn position(&self) -> Vec3 {
         self.game.player_position()
     }
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), EngineError> {
-        self.game.set_save_dir(dir)
+    fn set_save_dir(&mut self, dir: &Path) -> Result<(), Errors> {
+        Ok(self.game.set_save_dir(dir)?)
     }
     fn set_camera_effects(&mut self, on: bool) {
         self.game.camera_dip = on;
@@ -106,7 +96,7 @@ impl FirstPerson for App {
             self.game.sounds(audio, bank);
         }
     }
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), EngineError> {
+    fn load(&mut self, renderer: &mut Renderer) -> Result<(), Errors> {
         self.view = Some(View::new(renderer, self.paths.each_ref().map(PathBuf::as_path))?);
         Ok(())
     }
@@ -116,9 +106,9 @@ impl FirstPerson for App {
     fn ui(&mut self) -> &mut Ui<'static> {
         self.game.ui_mut()
     }
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), EngineError> {
+    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), Errors> {
         let Some(view) = &mut self.view else { return Ok(()) };
-        view.prepare(renderer, &mut self.game, size, alpha)
+        Ok(view.prepare(renderer, &mut self.game, size, alpha)?)
     }
     fn present(
         &mut self,
@@ -126,12 +116,12 @@ impl FirstPerson for App {
         size: (u32, u32),
         hud_fps: Option<u32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, EngineError> {
+    ) -> Result<Outcome, Errors> {
         if let Some(fps) = hud_fps {
             self.game.draw_ui(fps);
         }
         let Some(view) = &mut self.view else { return Ok(Outcome::Skipped) };
-        view.present(renderer, &mut self.game, size, scopes)
+        Ok(view.present(renderer, &mut self.game, size, scopes)?)
     }
 }
 

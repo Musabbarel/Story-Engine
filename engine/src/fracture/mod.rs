@@ -1,6 +1,6 @@
 //! Runtime fracture. See docs/ai/fracture.md for the fixed-step order and body budget.
 use crate::combat::{BLAST_SPEED, Damage};
-use crate::core::error::{EngineError, FRACTURE_RECORD};
+use crate::core::error::{EngineError, Errors, FRACTURE_RECORD};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
 use crate::physics::{Bodies, BodiesConfig, Body, BodyDesc, Impact, Layers, Motion, Pose, Shape};
@@ -247,7 +247,7 @@ impl Fractures {
     }
 
     /// Take ownership of an intact body after validating all records. Call only at load.
-    pub fn add(&mut self, bodies: &Bodies, body: Id, d: Definition<'_>) -> Result<usize, Vec<EngineError>> {
+    pub fn add(&mut self, bodies: &Bodies, body: Id, d: Definition<'_>) -> Result<usize, Errors> {
         let mut errors = Vec::new();
         let n = d.pieces.len();
         if !(2..=32).contains(&n) {
@@ -340,7 +340,7 @@ impl Fractures {
             });
         }
         if !errors.is_empty() {
-            return Err(errors);
+            return Err(errors.into());
         }
         let id = self.objects.len();
         let footed = pieces.iter().enumerate().all(|(i, p)| d.anchors & (1 << i) == 0 || p.foot.is_some());
@@ -533,6 +533,7 @@ impl Fractures {
     pub fn step(&mut self, b: &mut Bodies) -> usize {
         self.step_with_limit(b, SPAWNS)
     }
+    #[doc(hidden)]
     pub fn step_with_limit(&mut self, b: &mut Bodies, limit: usize) -> usize {
         for &(id, i) in &self.pool {
             let p = &mut self.objects[id].pieces[i];
@@ -668,7 +669,7 @@ impl Fractures {
             .collect()
     }
     /// Restore into a freshly registered scene. No mutation on invalid input.
-    pub fn restore(&mut self, b: &mut Bodies, saved: &[Saved]) -> Result<(), Vec<EngineError>> {
+    pub fn restore(&mut self, saved: &[Saved], b: &mut Bodies) -> Result<(), Errors> {
         self.validate(saved)?;
         self.apply(Some(b), saved);
         Ok(())
@@ -687,28 +688,28 @@ impl Fractures {
     }
 
     /// After Bodies::restore, on a freshly registered scene.
-    pub fn adopt(&mut self, b: &Bodies, s: &FracturesSave) -> Result<(), Vec<EngineError>> {
+    pub fn adopt(&mut self, s: &FracturesSave, b: &Bodies) -> Result<(), Errors> {
         self.validate(&s.objects)?;
         let bad = || vec![bad("piece handles or order", "invalid", "matching restored bodies")];
         if s.handles.len() != self.objects.len() || s.pool.len() > CAPACITY {
-            return Err(bad());
+            return Err(bad().into());
         }
         let mut seen = std::collections::HashSet::new();
         let mut queued = std::collections::HashSet::new();
         for (id, (o, handles)) in s.objects.iter().zip(&s.handles).enumerate() {
             if handles.len() != o.pieces.len().max(1) {
-                return Err(bad());
+                return Err(bad().into());
             }
             for (i, &h) in handles.iter().enumerate() {
                 let (state, t) = if o.pieces.is_empty() {
                     if h.is_none() {
-                        return Err(bad());
+                        return Err(bad().into());
                     }
                     (None, o.origin)
                 } else {
                     let (state, t) = o.pieces[i];
                     if matches!(state, State::Gone | State::Rest) && h.is_some() {
-                        return Err(bad());
+                        return Err(bad().into());
                     }
                     if state == State::Rest || (matches!(state, State::Moving { .. }) && h.is_some()) {
                         queued.insert((id, i));
@@ -730,12 +731,12 @@ impl Fractures {
                 if let Some(h) = h
                     && (!seen.insert(h) || !b.get(h).is_some_and(fits))
                 {
-                    return Err(bad());
+                    return Err(bad().into());
                 }
             }
         }
         if !s.pool.iter().all(|key| queued.remove(key)) || !queued.is_empty() {
-            return Err(bad());
+            return Err(bad().into());
         }
         self.apply(None, &s.objects);
         for (o, handles) in self.objects.iter_mut().zip(&s.handles) {
@@ -752,7 +753,7 @@ impl Fractures {
         self.events.clear();
         Ok(())
     }
-    fn validate(&self, saved: &[Saved]) -> Result<(), Vec<EngineError>> {
+    fn validate(&self, saved: &[Saved]) -> Result<(), Errors> {
         let mut errors = Vec::new();
         if saved.len() != self.objects.len() {
             errors.push(bad("object count", saved.len(), "same scene"));
@@ -796,7 +797,7 @@ impl Fractures {
             errors.push(bad("resting pieces", resting, "<= 512"));
         }
         if !errors.is_empty() {
-            return Err(errors);
+            return Err(errors.into());
         }
         Ok(())
     }

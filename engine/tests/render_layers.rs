@@ -45,12 +45,12 @@ fn ui_pass_matches_the_cpu_rasteriser() {
     let (camera, draws, mut scopes) = (camera(&r), DrawList::with_capacity(0), Scopes::default());
     let env = Environment { background: Vec3::new(0.1, 0.02, 0.2), ..Environment::default() };
     r.post.dither = 0.0;
-    r.draw(SIZE, &camera, &env, &draws, &mut scopes).unwrap();
+    r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut scopes).unwrap();
     let bare = r.read_pixels().unwrap();
     assert!(bare.as_chunks::<4>().0.iter().all(|p| *p == [bare[0], bare[1], bare[2], 255]));
 
     let layers = Layers { ui: Some(&ui), ..Layers::default() };
-    r.draw_layers(SIZE, &camera, &env, &draws, &layers, &mut scopes).unwrap();
+    r.draw(SIZE, &camera, &env, &draws, &layers, &mut scopes).unwrap();
     let gpu = r.read_pixels().unwrap();
     let cpu = ui.raster([bare[0], bare[1], bare[2], 255], &[image]);
     let (off, max) = compare(&gpu, &cpu, 1);
@@ -61,9 +61,9 @@ fn ui_pass_matches_the_cpu_rasteriser() {
     // Too many quads: refused, and the next frame is fine.
     let small = RenderConfig { pipeline_cache: None, max_ui_quads: 3, ..RenderConfig::default() };
     let mut r = Renderer::headless(SIZE, &small).unwrap();
-    let e = r.draw_layers(SIZE, &camera, &env, &draws, &layers, &mut scopes).unwrap_err();
+    let e = r.draw(SIZE, &camera, &env, &draws, &layers, &mut scopes).unwrap_err();
     assert_eq!(e.info.code, "E0404");
-    r.draw(SIZE, &camera, &env, &draws, &mut scopes).unwrap();
+    r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut scopes).unwrap();
 }
 
 /// 1:1 output without dither, so that pictures can be compared.
@@ -94,7 +94,7 @@ impl Rig {
     }
 
     fn shoot(&mut self, camera: &Camera, env: &Environment, layers: &Layers<'_>) -> Vec<u8> {
-        self.r.draw_layers(SMALL, camera, env, &self.draws, layers, &mut self.scopes).unwrap();
+        self.r.draw(SMALL, camera, env, &self.draws, layers, &mut self.scopes).unwrap();
         assert_eq!(validation_messages(), 0);
         self.r.read_pixels().unwrap()
     }

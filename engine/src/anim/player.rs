@@ -241,7 +241,7 @@ impl Player {
 
     /// Takes over a saved state. `character` holds the actions, on the skeleton this player plays.
     /// A save is untrusted: every field is checked first and a bad one changes nothing (E1302).
-    pub fn restore(&mut self, character: &Character, save: &PlayerSave) -> Result<(), EngineError> {
+    pub fn restore(&mut self, save: &PlayerSave, character: &Character) -> Result<(), EngineError> {
         let rig = self.current.action.clip.rig.clone();
         let bones = rig.bones.len();
         let mut bad = Vec::new();

@@ -16,6 +16,7 @@ mod lod;
 mod material;
 mod mirror;
 pub mod models;
+#[doc(hidden)]
 pub mod night;
 mod overlay;
 mod pass;
@@ -51,7 +52,6 @@ pub use material::{
     Custom, CustomShaderId, Flow, Material, MaterialDesc, Mirror, NormalMap, Reflective, Texture, Wind,
 };
 pub use mirror::MirrorSettings;
-pub use pass::{UpscaleRect, upscale_rect};
 pub use resource::{
     BlockFormat, ColorTable, ColorTableHandle, Cubemap, CubemapHandle, Lightmap, LightmapDesc, LightmapHandle,
     MaterialHandle, Mesh, MeshDesc, MeshHandle, SkinVertex, SkyTexture, SkyTextureHandle, TextureArray,
@@ -634,21 +634,9 @@ impl Renderer {
         }
     }
 
-    /// Draws one frame. `size` is the current output size in pixels; a zero side skips the frame.
-    /// Allocates nothing unless the size changed.
+    /// Draws one frame. `size` is the current output size in pixels; a zero side skips the frame. `layers` is what
+    /// lies over the 3D scene; `&Layers::default()` for nothing. Allocates nothing unless the size changed.
     pub fn draw(
-        &mut self,
-        size: (u32, u32),
-        camera: &Camera,
-        env: &Environment,
-        draws: &DrawList,
-        scopes: &mut Scopes,
-    ) -> Result<Outcome, EngineError> {
-        self.draw_layers(size, camera, env, draws, &Layers::default(), scopes)
-    }
-
-    /// `draw`, with what lies over the 3D scene.
-    pub fn draw_layers(
         &mut self,
         size: (u32, u32),
         camera: &Camera,

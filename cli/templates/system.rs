@@ -4,14 +4,8 @@
 use story_engine::core::pool::{Pool, WhenFull};
 use story_engine::core::system::{Rate, StepContext, System, SystemSpec};
 
-/// All five fields are mandatory. Ask in this order: is an event enough, is 10 Hz enough, is every step needed?
-pub const SPEC: SystemSpec = SystemSpec {
-    name: "example",
-    budget_us: 200,
-    rate: Rate::Hz(10),
-    capacity: 64,
-    when_full: WhenFull::RecycleOldest,
-};
+/// All three fields are mandatory. Ask in this order: is an event enough, is 10 Hz enough, is every step needed?
+pub const SPEC: SystemSpec = SystemSpec { name: "example", budget_us: 200, rate: Rate::Hz(10) };
 
 /// Data of the system, allocated once. Keep it in your world and return it from `AsMut`.
 pub struct ExampleState {
@@ -22,7 +16,7 @@ pub struct ExampleState {
 
 impl Default for ExampleState {
     fn default() -> Self {
-        Self { timers: Pool::new(SPEC.capacity, SPEC.when_full), finished: 0 }
+        Self { timers: Pool::new(64, WhenFull::RecycleOldest), finished: 0 }
     }
 }
 

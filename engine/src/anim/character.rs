@@ -98,14 +98,14 @@ impl Character {
         }
         Some(ClipInfo { name: action, seconds: found.seconds(), markers })
     }
-    pub fn load(path: impl AsRef<Path>, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<EngineError>> {
+    pub fn load(path: impl AsRef<Path>, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Errors> {
         let path = path.as_ref();
         let label = path.display().to_string();
         let text = std::fs::read_to_string(path)
             .map_err(|e| vec![EngineError::new(ANIM_FILE, &label, e.to_string(), "readable RON")])?;
         Self::parse(&label, &text, clips, events)
     }
-    pub fn parse(path: &str, text: &str, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(path: &str, text: &str, clips: &[(&str, &Clip)], events: &[&str]) -> Result<Self, Errors> {
         let file: File = crate::core::data_ron()
             .from_str(text)
             .map_err(|e| vec![EngineError::new(ANIM_FILE, path, e.to_string(), "character RON")])?;
@@ -161,6 +161,6 @@ impl Character {
         if file.actions.is_empty() {
             errors.push(EngineError::new(ANIM_ACTION, path, "0", "at least one action"))
         }
-        if errors.is_empty() { Ok(Self(actions)) } else { Err(errors) }
+        if errors.is_empty() { Ok(Self(actions)) } else { Err(errors.into()) }
     }
 }

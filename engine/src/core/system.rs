@@ -1,11 +1,10 @@
 //! Gameplay system registration, deterministic scheduling, timing and `budgets.ron` overrides.
 //!
-//! Every system declares a mandatory [`SystemSpec`] with all five fields (`name`, `budget_us`,
-//! `rate`, `capacity`, `when_full`). [`SystemSpec`] intentionally has no `Default` implementation,
-//! so omitting any field fails at compile time.
+//! Every system declares a mandatory [`SystemSpec`] with all three fields (`name`, `budget_us`,
+//! `rate`). [`SystemSpec`] intentionally has no `Default` implementation, so omitting any field
+//! fails at compile time. Limits belong to the storage: `Pool::new` and `EventQueue::new` take them.
 //!
 //! ```
-//! use story_engine::core::pool::WhenFull;
 //! use story_engine::core::system::{Rate, StepContext, System, SystemSpec};
 //!
 //! struct Counter;
@@ -14,8 +13,6 @@
 //!         name: "counter",
 //!         budget_us: 50,
 //!         rate: Rate::EveryStep,
-//!         capacity: 1,
-//!         when_full: WhenFull::Reject,
 //!     };
 //!     fn run(&mut self, world: &mut u32, _ctx: StepContext) {
 //!         *world += 1;
@@ -25,60 +22,28 @@
 //!
 //! Omitting `name` is a compile error:
 //! ```compile_fail
-//! use story_engine::core::pool::WhenFull;
 //! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     budget_us: 50,
 //!     rate: Rate::EveryStep,
-//!     capacity: 1,
-//!     when_full: WhenFull::Reject,
 //! };
 //! ```
 //!
 //! Omitting `budget_us` is a compile error:
 //! ```compile_fail
-//! use story_engine::core::pool::WhenFull;
 //! use story_engine::core::system::{Rate, SystemSpec};
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     rate: Rate::EveryStep,
-//!     capacity: 1,
-//!     when_full: WhenFull::Reject,
 //! };
 //! ```
 //!
 //! Omitting `rate` is a compile error:
 //! ```compile_fail
-//! use story_engine::core::pool::WhenFull;
 //! use story_engine::core::system::SystemSpec;
 //! let _ = SystemSpec {
 //!     name: "counter",
 //!     budget_us: 50,
-//!     capacity: 1,
-//!     when_full: WhenFull::Reject,
-//! };
-//! ```
-//!
-//! Omitting `capacity` is a compile error:
-//! ```compile_fail
-//! use story_engine::core::pool::WhenFull;
-//! use story_engine::core::system::{Rate, SystemSpec};
-//! let _ = SystemSpec {
-//!     name: "counter",
-//!     budget_us: 50,
-//!     rate: Rate::EveryStep,
-//!     when_full: WhenFull::Reject,
-//! };
-//! ```
-//!
-//! Omitting `when_full` is a compile error:
-//! ```compile_fail
-//! use story_engine::core::system::{Rate, SystemSpec};
-//! let _ = SystemSpec {
-//!     name: "counter",
-//!     budget_us: 50,
-//!     rate: Rate::EveryStep,
-//!     capacity: 1,
 //! };
 //! ```
 //!
@@ -109,7 +74,6 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 
 use crate::core::error::{self, EngineError};
 use crate::core::event::{EventQueue, Subscriber};
-use crate::core::pool::WhenFull;
 use crate::core::step::STEP_HZ;
 
 /// Fixed ring-buffer length used to compute per-system `p99_us` without heap allocation.
@@ -144,8 +108,6 @@ pub struct SystemSpec {
     pub name: &'static str,
     pub budget_us: u32,
     pub rate: Rate,
-    pub capacity: usize,
-    pub when_full: WhenFull,
 }
 
 /// Timing and step information passed to a running system.
@@ -717,6 +679,7 @@ mod tests {
     use super::*;
     use crate::core::event::PushOutcome;
     use crate::core::measure;
+    use crate::core::pool::WhenFull;
 
     #[test]
     fn registration_order_is_deterministic() {
@@ -727,13 +690,7 @@ mod tests {
 
         struct First;
         impl System<World> for First {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "first",
-                budget_us: 50,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "first", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, world: &mut World, ctx: StepContext) {
                 world.trace.push(("first", ctx.step));
                 if ctx.step == 1 {
@@ -744,13 +701,7 @@ mod tests {
 
         struct OnPing;
         impl EventSystem<World, u32> for OnPing {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "on_ping",
-                budget_us: 50,
-                rate: Rate::Event,
-                capacity: 4,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "on_ping", budget_us: 50, rate: Rate::Event };
             fn queue(w: &World) -> &EventQueue<u32> {
                 &w.ping
             }
@@ -766,20 +717,14 @@ mod tests {
 
         struct Last;
         impl System<World> for Last {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "last",
-                budget_us: 50,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "last", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, world: &mut World, ctx: StepContext) {
                 world.trace.push(("last", ctx.step));
             }
         }
 
         let run_once = || {
-            let mut world = World { trace: Vec::new(), ping: EventQueue::from_spec(&OnPing::SPEC) };
+            let mut world = World { trace: Vec::new(), ping: EventQueue::new(4, WhenFull::Reject) };
             let mut sched = Scheduler::new();
             sched.add_system(First).unwrap();
             sched.add_event_system(&mut world, OnPing).unwrap();
@@ -816,8 +761,6 @@ mod tests {
                 },
                 budget_us: 100,
                 rate: Rate::Hz(10),
-                capacity: 1,
-                when_full: WhenFull::Skip,
             };
             fn run(&mut self, hits_per_step: &mut [u32; 60], ctx: StepContext) {
                 hits_per_step[ctx.step as usize] += 1;
@@ -847,13 +790,8 @@ mod tests {
     fn seven_hz_over_6000_steps_averages_exact_rate() {
         struct SevenHz<const ID: usize>;
         impl<const ID: usize> System<f32> for SevenHz<ID> {
-            const SPEC: SystemSpec = SystemSpec {
-                name: if ID == 0 { "hz7_a" } else { "hz7_b" },
-                budget_us: 100,
-                rate: Rate::Hz(7),
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec =
+                SystemSpec { name: if ID == 0 { "hz7_a" } else { "hz7_b" }, budget_us: 100, rate: Rate::Hz(7) };
             fn run(&mut self, elapsed_sum: &mut f32, ctx: StepContext) {
                 if ID == 0 {
                     *elapsed_sum += ctx.dt;
@@ -880,56 +818,31 @@ mod tests {
     fn invalid_rates_and_specs_return_coded_errors() {
         struct BadZeroHz;
         impl System<()> for BadZeroHz {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "zero_hz",
-                budget_us: 50,
-                rate: Rate::Hz(0),
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "zero_hz", budget_us: 50, rate: Rate::Hz(0) };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct BadHighHz;
         impl System<()> for BadHighHz {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "high_hz",
-                budget_us: 50,
-                rate: Rate::Hz(61),
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "high_hz", budget_us: 50, rate: Rate::Hz(61) };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct EmptyName;
         impl System<()> for EmptyName {
-            const SPEC: SystemSpec =
-                SystemSpec { name: "  ", budget_us: 50, rate: Rate::EveryStep, capacity: 1, when_full: WhenFull::Skip };
+            const SPEC: SystemSpec = SystemSpec { name: "  ", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct ZeroBudget;
         impl System<()> for ZeroBudget {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "zero_budget",
-                budget_us: 0,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "zero_budget", budget_us: 0, rate: Rate::EveryStep };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct Good;
         impl System<()> for Good {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "dup",
-                budget_us: 50,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "dup", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
@@ -952,13 +865,7 @@ mod tests {
 
         struct SubEarly;
         impl EventSystem<World, u32> for SubEarly {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "sub_early",
-                budget_us: 50,
-                rate: Rate::Event,
-                capacity: 8,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "sub_early", budget_us: 50, rate: Rate::Event };
             fn queue(w: &World) -> &EventQueue<u32> {
                 &w.events
             }
@@ -974,13 +881,7 @@ mod tests {
 
         struct Producer;
         impl System<World> for Producer {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "producer",
-                budget_us: 50,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "producer", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, world: &mut World, ctx: StepContext) {
                 if ctx.step < 20 && ctx.step % 2 == 0 {
                     let base = (ctx.step as u32) * 10;
@@ -992,13 +893,7 @@ mod tests {
 
         struct SubLate;
         impl EventSystem<World, u32> for SubLate {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "sub_late",
-                budget_us: 50,
-                rate: Rate::Event,
-                capacity: 8,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "sub_late", budget_us: 50, rate: Rate::Event };
             fn queue(w: &World) -> &EventQueue<u32> {
                 &w.events
             }
@@ -1047,13 +942,7 @@ mod tests {
     fn over_budget_is_counted_and_never_changes_behaviour() {
         struct SlowAdd<const BUDGET: u32>;
         impl<const BUDGET: u32> System<u64> for SlowAdd<BUDGET> {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "slow_add",
-                budget_us: BUDGET,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "slow_add", budget_us: BUDGET, rate: Rate::EveryStep };
             fn run(&mut self, state: &mut u64, ctx: StepContext) {
                 let deadline = Instant::now() + Duration::from_micros(5);
                 while Instant::now() < deadline {
@@ -1091,37 +980,19 @@ mod tests {
     fn budgets_ron_overrides_deviations_and_error_codes() {
         struct SysA;
         impl System<()> for SysA {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "door",
-                budget_us: 50,
-                rate: Rate::EveryStep,
-                capacity: 16,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "door", budget_us: 50, rate: Rate::EveryStep };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct SysB;
         impl System<()> for SysB {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "patrol",
-                budget_us: 200,
-                rate: Rate::Hz(10),
-                capacity: 16,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "patrol", budget_us: 200, rate: Rate::Hz(10) };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
         struct SysC;
         impl System<()> for SysC {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "ambience",
-                budget_us: 80,
-                rate: Rate::Hz(5),
-                capacity: 4,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "ambience", budget_us: 80, rate: Rate::Hz(5) };
             fn run(&mut self, _: &mut (), _: StepContext) {}
         }
 
@@ -1183,13 +1054,7 @@ mod tests {
 
         struct TickSys;
         impl System<World> for TickSys {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "tick",
-                budget_us: 100,
-                rate: Rate::EveryStep,
-                capacity: 1,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "tick", budget_us: 100, rate: Rate::EveryStep };
             fn run(&mut self, world: &mut World, ctx: StepContext) {
                 world.acc = world.acc.wrapping_add(1);
                 if ctx.step % 5 == 0 {
@@ -1200,13 +1065,7 @@ mod tests {
 
         struct PatrolSys;
         impl System<World> for PatrolSys {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "patrol",
-                budget_us: 100,
-                rate: Rate::Hz(7),
-                capacity: 8,
-                when_full: WhenFull::Skip,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "patrol", budget_us: 100, rate: Rate::Hz(7) };
             fn run(&mut self, world: &mut World, _ctx: StepContext) {
                 world.acc = world.acc.wrapping_add(7);
             }
@@ -1214,13 +1073,7 @@ mod tests {
 
         struct SignalSys;
         impl EventSystem<World, u32> for SignalSys {
-            const SPEC: SystemSpec = SystemSpec {
-                name: "signal",
-                budget_us: 100,
-                rate: Rate::Event,
-                capacity: 16,
-                when_full: WhenFull::RecycleOldest,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: "signal", budget_us: 100, rate: Rate::Event };
             fn queue(w: &World) -> &EventQueue<u32> {
                 &w.signals
             }
@@ -1234,7 +1087,7 @@ mod tests {
             }
         }
 
-        let mut world = World { signals: EventQueue::from_spec(&SignalSys::SPEC), acc: 0 };
+        let mut world = World { signals: EventQueue::new(16, WhenFull::RecycleOldest), acc: 0 };
         let mut sched = Scheduler::new();
         sched.add_system(TickSys).unwrap();
         sched.add_system(PatrolSys).unwrap();

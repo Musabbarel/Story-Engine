@@ -110,4 +110,4 @@ id order starting at 1. Missing or malformed images display magenta.
 
 E0850 reports invalid fonts, heights outside 1..=4320 or atlas overflow (4096×8192).
 E0851 from Ui::check means excess quads were dropped until clear. Increase capacity.
-E0852 reports PNG output failure. To draw it with the GPU: `Renderer::draw_layers` in `docs/ai/render.md`.
+E0852 reports PNG output failure. To draw it with the GPU: `Renderer::draw` in `docs/ai/render.md`.

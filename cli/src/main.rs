@@ -11,7 +11,7 @@ mod new;
 mod preview;
 
 use story_engine::app::{self, BenchOptions, Picture, RenderSize, RunOptions, SceneKind};
-use story_engine::core::error::{self, EngineError};
+use story_engine::core::error::{self, EngineError, Errors};
 use story_engine::core::measure::CountingAlloc;
 use story_engine::render::CustomShader;
 use story_engine::render::night::NightFeatures;
@@ -328,7 +328,7 @@ fn parse(args: &[String]) -> Result<Command, EngineError> {
     }
 }
 
-fn run(args: &[String], out: &mut impl Write) -> Result<(), EngineError> {
+fn run(args: &[String], out: &mut impl Write) -> Result<(), Errors> {
     let mut say = |s: &str| {
         // Output goes to a pipe the agent reads; a closed pipe is not our error.
         let _ = writeln!(out, "{s}");
@@ -536,7 +536,7 @@ mod tests {
         run(&a(&["explain", "e0101"]), &mut out).unwrap();
         assert!(String::from_utf8(out).unwrap().starts_with("E0101 no_suitable_gpu"));
         let e = run(&a(&["explain", "E9999"]), &mut Vec::new()).unwrap_err();
-        assert_eq!(e.info.code, "E0005");
-        assert!(e.limit.contains("E0101"));
+        assert_eq!(e[0].info.code, "E0005");
+        assert!(e[0].limit.contains("E0101"));
     }
 }

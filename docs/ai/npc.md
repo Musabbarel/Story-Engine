@@ -19,8 +19,8 @@ There is no navigation mesh: NPCs walk along links, found with A*.
 ```
 
 A point without `at` stands at the level spawn of its name: `(name: "route_01")`. Load such a
-folder with `NpcSet::load_dir_with(dir, &names, &spawns)` (or `parse_with`), `spawns` being
-`(name, position)` pairs; an unknown name is E1052. `story-engine check` matches them against the spawns of
+folder with `NpcSet::load_dir(dir, &names, &fps::level::spawns(&package))`: `spawns` are
+`(name, position)` pairs, `&[]` when every point has an `at`. An unknown name is E1052. `story-engine check` matches them against the spawns of
 the `.glb` files among its paths.
 
 Every other `*.ron` is one NPC; the file name is its name (and the story actor id).
@@ -59,24 +59,24 @@ Ranges: `walk_speed` 0.1..=10, `run_speed` walk speed..=12, clip speeds 0.1..=12
 ## Signatures
 
 ```rust
-NpcSet::parse(points: &str, files: &[(&str, &str)] /* (npc name, text) */, names: &Names)
-    -> Result<NpcSet, Vec<EngineError>>
-enum Target { Player, Npc(u8) }
+NpcSet::parse(points: &str, files: &[(&str, &str)] /* (npc name, text) */, names: &Names, spawns: &[(&str, Vec3)])
+    -> Result<NpcSet, Errors>
+enum Target { Player, Npc(usize) }
 enum State { Idle, Route, GoTo(u8), Talk(Target), React { action: u16, left: u32 /* steps */ },
              Follow(Target), Flee(Target), Attack(Target), Disabled }
-enum NpcEvent { Arrived { npc: u8, point: u8 }, RouteDone { npc: u8 }, Unreachable { npc: u8, point: u8 },
-                Stuck { npc: u8 }, Saw { npc: u8 }, Heard { npc: u8, noise: u16 }, Died { npc: u8 } }
+enum NpcEvent { Arrived { npc: usize, point: u8 }, RouteDone { npc: usize }, Unreachable { npc: usize, point: u8 },
+                Stuck { npc: usize }, Saw { npc: usize }, Heard { npc: usize, noise: u16 }, Died { npc: usize } }
 ```
 
 ## Game code
 
 ```rust
 let actions: Vec<(&str, f32)> = character.actions().iter().map(|a| (a.name(), a.seconds())).collect();
-let names = Names { characters: &[CharacterNames { name: "soldier", actions: &actions }], noises: &["shot"] };
-let set = NpcSet::load_dir("game/data/npcs", &names)?;     // every problem at once
+let names = Names { characters: &[CharacterNames { name: "soldier", actions: &actions }], noises: &["shot"], ..Names::NONE };
+let set = NpcSet::load_dir("game/data/npcs", &names, &fps::level::spawns(&package))?;   // every problem at once
 let mut npcs = Npcs::new(set, &mut bodies)?;               // one kinematic body per NPC
 let scene = Scene { world: &world, moving: bodies.colliders() };
-for e in npcs.check(scene) { eprintln!("{e}"); }           // start in a wall, stops with no way
+npcs.check(scene)?;                                        // start in a wall, stops with no way
 npcs.bind(&story)?;                                        // story points, actors, animations
 
 // every 60 Hz step
@@ -98,7 +98,7 @@ Commands: `go_to(i, npcs.point("booth"))`, `follow_route`, `idle`, `talk(i, Targ
 `Unreachable`, `Stuck`, `Saw`, `Heard`, `Died`.
 
 Commands act at once, so of several in one step the last wins; `talk` and `react` are interruptions
-(below). `Disabled` is final until a `load`. A `Target::Npc` that does not exist is ignored.
+(below). `Disabled` is final until a `restore`. A `Target::Npc` that does not exist is ignored.
 
 To damage an NPC, pass the `Damage` of a bullet or blade, or build one; only `target` and `amount`
 matter here:
@@ -159,7 +159,7 @@ until the NPC is there.
   looks on the steps where `(step + i) % 12 == 0`.
 - `look`: inside the cone it looks for 3 s and away for 2 s, NPC `i` shifted by 17 `i` steps; a talk
   partner inside or outside the cone is looked at all the time.
-- `save()` / `load(&save, &world, &mut bodies)`: serde state of every NPC; load refuses other points or
+- `save()` / `restore(&save, &world, &mut bodies)`: serde state of every NPC; it refuses other points or
   NPC names and gives every NPC a new body, so old handles are stale. Story links (`bind`) are not saved.
   Other bodies are the game's to save.
 
@@ -173,7 +173,7 @@ without spawning bodies. Drain events before saving.
 `NpcsSave` holds the step counter, point names, closed links and dialogue depth; per NPC its name,
 position, health, velocity, whether it is in the air, ground speed and state machine (state, return
 state, talk partner, heading, route progress and wait, path, given-up links, stuck, ghost, attack and
-look counters). A save is untrusted input: `load` checks every field first, and one that is out of
+look counters). A save is untrusted input: `restore` checks every field first, and one that is out of
 range gives one `E1056` naming all of them (`guard.look_for, save.step`), changing nothing. Saves
 without the velocity, air, speed and dialogue fields still load.
 

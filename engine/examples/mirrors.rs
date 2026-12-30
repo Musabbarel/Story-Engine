@@ -211,7 +211,7 @@ fn main() -> Result<(), EngineError> {
             _ => {}
         }
         let camera = Camera::perspective(eye, target, Vec3::Y, 1.0, r.aspect(), 0.1, 120.0);
-        r.draw(SIZE, &camera, &env, &draws, &mut scopes)?;
+        r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut scopes)?;
         let s = r.stats();
         println!("{name}: {} instances, {} in the mirror, {} rejected", s.instances, s.mirror_instances, s.rejected);
         r.save_png(Path::new(&format!("target/shots/mirror_{name}.png")))?;

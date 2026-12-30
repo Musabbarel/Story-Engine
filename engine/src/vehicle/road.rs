@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::data::{RoadDef, RoadTileDef, closest};
 use super::water::Water;
 use super::{SAVE_MAX, bad_save, is_made_of};
-use crate::core::error::{EngineError, VEHICLE_LIMIT, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE};
+use crate::core::error::{EngineError, Errors, VEHICLE_LIMIT, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::physics::{Bodies, Body, BodyDesc, Character, Motion, Pose, Shape};
 
@@ -65,10 +65,8 @@ pub struct Road {
 impl Road {
     /// Builds the first tiles around `origin`, which is on the road surface. The order of the tiles comes
     /// from `seed`.
-    pub fn new(def: &RoadDef, seed: u64, origin: Vec3, bodies: &mut Bodies) -> Result<Self, EngineError> {
-        if let Some(error) = def.check().into_iter().next() {
-            return Err(error);
-        }
+    pub fn new(def: &RoadDef, seed: u64, origin: Vec3, bodies: &mut Bodies) -> Result<Self, Errors> {
+        def.check()?;
         let now = RoadSave {
             random: seed,
             next_sequence: 0,
@@ -88,7 +86,7 @@ impl Road {
                     bodies.despawn(body);
                 }
                 let limit = "2 free bodies per active tile in BodiesConfig::bodies";
-                return Err(EngineError::new(VEHICLE_LIMIT, "Road", "no free body", limit));
+                return Err(EngineError::new(VEHICLE_LIMIT, "Road", "no free body", limit).into());
             }
             start.z -= length(kind);
         }

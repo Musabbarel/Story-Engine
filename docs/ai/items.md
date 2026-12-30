@@ -21,8 +21,8 @@ Examples: `engine/examples/items/{pistol,rifle,sword}.ron`.
 ```
 
 `idle` and `use` clips are required; `Shoot` also needs `reload`. Without a `draw` or `holster` clip
-the item is in the hand, or gone, after one step. `Names` lists what a file may
-use: models, sockets, sounds, damage kinds, events, and `ClipInfo { name, seconds, markers }` per clip
+the item is in the hand, or gone, after one step. `Names` (`core::names`) lists what a file may
+use, and one value serves items, explosives, vehicles and NPCs: models, sockets, sounds, damage kinds, events, and `ClipInfo { name, seconds, markers }` per clip
 (1/60 to 60 s). The game fills `ClipInfo` from its animation data: the same duration and marker names as in
 `characters/*.ron`. `Item` stores indexes into these lists.
 
@@ -97,7 +97,7 @@ If a clip has `eject` or `reload_done` but it never arrives, it happens when the
 
 For `Shoot`, `Using` lasts `interval`, not the clip.
 
-`weapon.save()` gives a serde `WeaponSave`; `weapon.restore(&item, &save)` continues bit for bit,
+`weapon.save()` gives a serde `WeaponSave`; `weapon.restore(&save, &item)` continues bit for bit,
 ammunition, timers, recoil and spread sequence included. A damaged save is E1302 and changes nothing.
 
 ## Bullets
@@ -164,10 +164,8 @@ Loading allocates; `fire`, `step`, `Weapon::step` and `Melee::step` do not.
 
 ```rust
 //! A pistol and a sword from `examples/items/*.ron` against a crate. Run: cargo run -p story-engine --example items
-use story_engine::combat::{
-    ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Names,
-    Weapon, WeaponInput,
-};
+use story_engine::core::names::Names;
+use story_engine::combat::{ActionDef, Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, Melee, NOBODY, Weapon, WeaponInput};
 use story_engine::core::event::EventQueue;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
@@ -198,10 +196,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sounds: &["shot", "magazine", "click", "swish"],
         clips: &clips,
         kinds: &["bullet", "blade"],
-        events: &[],
-    };
+            ..Names::NONE
+        };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/items");
-    let items = ItemSet::load_dir(dir, &names).map_err(|e| format!("{e:?}"))?;
+    let items = ItemSet::load_dir(dir, &names)?;
     let (pistol, sword) = (items.get("pistol").expect("pistol.ron"), items.get("sword").expect("sword.ron"));
     let ActionDef::Melee(blade) = sword.action else { return Err("sword.ron is not Melee".into()) };
 

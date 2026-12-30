@@ -74,7 +74,7 @@ fn takes_the_pistol_breaks_the_glass_and_hits_a_target() {
     d.look_at(vec3(6.0, 1.0, -5.0));
     d.click();
     d.wait(3);
-    assert!(d.game.world().sounds.iter().any(|s| SOUNDS[s.0] == "glass"), "no glass sound");
+    assert!(d.game.world().sounds.iter().any(|s| SOUNDS[usize::from(s.0)] == "glass"), "no glass sound");
     let dust = d.game.particles(1.0);
     assert!(dust.alpha.len() + dust.additive.len() > 50, "no dust");
     d.wait(27);

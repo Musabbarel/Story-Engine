@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use story_engine::core::error::EngineError;
+use story_engine::core::error::{EngineError, Errors};
 use story_engine::core::event::EventQueue;
 use story_engine::core::input::StepInput;
 use story_engine::core::pool::WhenFull;
 use story_engine::fps::level::fail;
-use story_engine::fps::{Cues, Pad, Walker};
+use story_engine::fps::{Cues, Pad, Walker, camera};
 use story_engine::physics::{
     Bodies, BodiesConfig, BodiesSave, CharacterSave, Collider, Impact, Pose, Shape, StaticWorld,
 };
@@ -132,7 +132,7 @@ fn basin() -> Result<StaticWorld, EngineError> {
 }
 
 impl Away {
-    pub(crate) fn new(content: Arc<Content>, place: Place) -> Result<Away, EngineError> {
+    pub(crate) fn new(content: Arc<Content>, place: Place) -> Result<Away, Errors> {
         let set = &content.vehicles;
         let missing = |what: &str| fail("vehicles", format!("no {what}"), "car.ron, boat.ron, water.ron, road.ron");
         let mut bodies = Bodies::new(BodiesConfig { bodies: 64, contacts: 512, ..BodiesConfig::default() });
@@ -190,14 +190,14 @@ impl Away {
         if self.seated() {
             return ride!(&self.ride, v => v.camera_view(&self.bodies, &self.statics, alpha));
         }
-        CameraView { position: self.walker.eye_between(alpha), rotation: self.walker.view(), fov_y: 1.2 }
+        CameraView { position: camera::eye(&self.walker, alpha, None), rotation: self.walker.view(), fov_y: 1.2 }
     }
 
     // ------------------------------------------------------------ step
 
     fn sound(&mut self, sound: Option<u16>, at: Vec3) {
         if let Some(sound) = sound {
-            self.sounds.push(usize::from(sound), at);
+            self.sounds.push(sound, at);
         }
     }
 
@@ -257,7 +257,7 @@ impl Away {
         });
         self.walker.previous_feet = self.walker.player.position;
         if !seated && self.walker.walk(pad, &self.statics, &mut self.bodies) {
-            self.sound(Some(STEP as u16), self.walker.player.position);
+            self.sound(Some(STEP), self.walker.player.position);
         }
         if let Some(road) = &mut self.road
             && let Some(car) = self.bodies.get(ride!(&self.ride, v => v.body()))

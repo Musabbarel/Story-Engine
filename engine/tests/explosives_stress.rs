@@ -1,8 +1,9 @@
 //! Black-box blast regressions. Run ignored cases individually to reproduce reported bugs.
 use glam::Vec3 as V;
 use std::fs;
+use story_engine::core::names::Names;
 use story_engine::{
-    combat::{BlastScene, Charge, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY},
+    combat::{BlastScene, Charge, Damage, ExplosiveSet, Explosives, NOBODY},
     core::{
         event::EventQueue,
         measure::{CountingAlloc, section_begin, section_end},
@@ -14,8 +15,8 @@ use story_engine::{
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
-const NAMES: ExplosiveNames<'static> =
-    ExplosiveNames { kinds: &["blast"], effects: &["flash"], sounds: &["boom", "crack"], events: &["alarm"] };
+const NAMES: Names<'static> =
+    Names { kinds: &["blast"], effects: &["flash"], sounds: &["boom", "crack"], events: &["alarm"], ..Names::NONE };
 const BARREL: &str = include_str!("../examples/explosives/barrel.ron");
 const GRENADE: &str = include_str!("../examples/explosives/grenade.ron");
 
@@ -352,8 +353,8 @@ fn restore_in_flight_and_waiting_chain() {
     let expected = replay(&mut g);
     let (b, f, e) = serde_json::from_slice(&save).unwrap();
     g.b.restore(&b, &g.w).unwrap();
-    g.f.adopt(&g.b, &f).unwrap();
-    g.e.restore(&e, &g.b).unwrap();
+    g.f.adopt(&f, &g.b).unwrap();
+    g.e.adopt(&e, &g.b).unwrap();
     assert!(g.e.blasts().is_empty());
     for (i, (a, b)) in expected.iter().zip(replay(&mut g)).enumerate() {
         assert!(*a == b, "step {i}");
@@ -375,7 +376,7 @@ fn damaged_saves_are_atomic() {
             "waiting" => s["waiting"] = serde_json::json!([s["waiting"][0], s["waiting"][0]]),
             _ => s["kinds"][0] = "changed".into(),
         }
-        let err = g.e.restore(&serde_json::from_value(s).unwrap(), &g.b).unwrap_err();
+        let err = g.e.adopt(&serde_json::from_value(s).unwrap(), &g.b).unwrap_err();
         assert!(err.to_string().contains("E1302"));
         assert!(original == g.state());
     }
@@ -408,7 +409,7 @@ fn changed_balance_keeps_the_save() {
     // Ten times the damage and a shorter fuse, under the same names.
     dir.write("grenade.ron", &GRENADE.replace("100.0", "900.0").replace("Fuse(1.5)", "Fuse(0.5)"));
     let mut other = Explosives::new(ExplosiveSet::load_dir(&dir.0, &NAMES).unwrap(), 4);
-    other.restore(&g.e.save(), &g.b).unwrap();
+    other.adopt(&g.e.save(), &g.b).unwrap();
     assert_eq!(other.iter().next().unwrap().1.fuse, Some(30));
     g.e = other;
     g.spawn(V::X * 0.5);
@@ -426,7 +427,7 @@ fn different_set_rejected_without_mutation() {
     dir.write("mine.ron", BARREL);
     let mut other = Explosives::new(ExplosiveSet::load_dir(&dir.0, &NAMES).unwrap(), 4);
     let before = serde_json::to_vec(&other.save()).unwrap();
-    let err = other.restore(&g.e.save(), &g.b).unwrap_err();
+    let err = other.adopt(&g.e.save(), &g.b).unwrap_err();
     assert!(err.to_string().contains("E1302"));
     assert_eq!(before, serde_json::to_vec(&other.save()).unwrap());
 }

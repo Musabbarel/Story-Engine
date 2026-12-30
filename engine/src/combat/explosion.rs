@@ -51,7 +51,7 @@ pub struct Blast {
     pub position: Vec3,
     pub kind: u16,
     pub source: ObjectId,
-    /// Indexes into `ExplosiveNames::effects` and `sounds`.
+    /// Indexes into `Names::effects` and `sounds`.
     pub effect: u16,
     pub sound: u16,
     pub flash: Flash,
@@ -178,7 +178,7 @@ impl Explosives {
     /// Lights the fuse, once. Does nothing for a kind without one.
     pub fn arm(&mut self, charge: Handle<Charge>) {
         if let Some(c) = self.charges.get_mut(charge) {
-            c.fuse = c.fuse.or(self.set.all()[usize::from(c.kind)].fuse);
+            c.fuse = c.fuse.or(self.set[c.kind].fuse);
         }
     }
 
@@ -231,10 +231,10 @@ impl Explosives {
     }
 
     /// A story event: sets off every charge whose kind waits for it. `event` indexes
-    /// `ExplosiveNames::events`. Held ones too.
+    /// `Names::events`. Held ones too.
     pub fn event(&mut self, event: u16) {
         for (h, c) in self.charges.iter() {
-            if self.set.all()[usize::from(c.kind)].on_event == Some(event) && !self.waiting.contains(&h) {
+            if self.set[c.kind].on_event == Some(event) && !self.waiting.contains(&h) {
                 self.waiting.push_back(h);
             }
         }
@@ -242,7 +242,7 @@ impl Explosives {
 
     fn charge_of(&self, body: Handle<Body>) -> Option<(Handle<Charge>, &Explosive)> {
         let (h, c) = self.charges.iter().find(|(_, c)| c.body == Some(body))?;
-        Some((h, &self.set.all()[usize::from(c.kind)]))
+        Some((h, &self.set[c.kind]))
     }
 
     fn hurt(&mut self, body: Handle<Body>, source: ObjectId) {
@@ -376,7 +376,7 @@ impl Explosives {
             return push;
         }
         let center = own.map_or(charge.position, Body::center);
-        let e = &self.set.all()[usize::from(charge.kind)];
+        let e = &self.set[charge.kind];
         let (outer, impulse, damage, kind) = (e.outer, e.impulse, e.damage, e.kind);
         self.blasts.push(Blast {
             position: center,
@@ -412,7 +412,7 @@ impl Explosives {
             if exposure == 0.0 {
                 continue;
             }
-            let e = &self.set.all()[usize::from(charge.kind)];
+            let e = &self.set[charge.kind];
             let share = e.falloff_at(distance) * exposure;
             let strength = impulse * share;
             let body = s.bodies.get(h).expect("handle is live");
@@ -470,7 +470,7 @@ impl Explosives {
     }
 
     /// After `Bodies::restore`, with the same kinds and capacity. An error changes nothing.
-    pub fn restore(&mut self, save: &ExplosivesSave, bodies: &Bodies) -> Result<(), EngineError> {
+    pub fn adopt(&mut self, save: &ExplosivesSave, bodies: &Bodies) -> Result<(), EngineError> {
         let bad = |what: &str| {
             EngineError::new(SAVED_STATE_INVALID, "Explosives", what, "a save with these explosives and bodies")
         };

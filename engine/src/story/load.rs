@@ -1,11 +1,10 @@
 //! Parse, resolve names to ids and validate. Every problem is collected, not only the first.
 
-use std::fmt;
 use std::fs;
 use std::path::Path;
 
 use super::data::*;
-use crate::core::error::{self, EngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo, Errors};
 
 /// Name spaces. Ids are dense indexes inside one space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,24 +26,6 @@ pub enum Space {
     Checkpoint,
 }
 const SPACES: usize = 15;
-
-/// All problems found by one load (or save restore).
-pub struct StoryErrors(pub Vec<EngineError>);
-
-impl fmt::Display for StoryErrors {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for e in &self.0 {
-            writeln!(f, "{e}")?;
-        }
-        write!(f, "{} story error(s)", self.0.len())
-    }
-}
-impl fmt::Debug for StoryErrors {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
-    }
-}
-impl std::error::Error for StoryErrors {}
 
 /// Range into `Program::actions`.
 pub(crate) type Acts = (u32, u32);
@@ -694,7 +675,7 @@ fn parse<T: serde::de::DeserializeOwned>(name: &str, text: &str, errors: &mut Ve
 }
 
 /// Compiles `(file name, content)` pairs. Names `lang/<code>.ron` are language tables.
-pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<EngineError>), StoryErrors> {
+pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<EngineError>), Errors> {
     let mut l = Loader { p: Program::default(), errors: Vec::new(), at: String::new(), line_use: Vec::new() };
     let mut files = Vec::new();
     let mut tables = Vec::new();
@@ -706,7 +687,7 @@ pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<EngineEr
     }
     // A file that did not parse would cause a flood of "unknown name" noise.
     if !l.errors.is_empty() {
-        return Err(StoryErrors(l.errors));
+        return Err(Errors(l.errors));
     }
     l.compile(&files);
     let warnings = l.languages(tables);
@@ -714,11 +695,11 @@ pub(crate) fn compile(sources: &[(&str, &str)]) -> Result<(Program, Vec<EngineEr
         l.at = "story".into();
         l.err(error::STORY_LIMIT, "too many names", "65535 per kind");
     }
-    if l.errors.is_empty() { Ok((l.p, warnings)) } else { Err(StoryErrors(l.errors)) }
+    if l.errors.is_empty() { Ok((l.p, warnings)) } else { Err(Errors(l.errors)) }
 }
 
 /// Reads `dir/*.ron` and `dir/lang/*.ron`, sorted by name.
-pub(crate) fn read_dir(dir: &Path) -> Result<Vec<(String, String)>, StoryErrors> {
+pub(crate) fn read_dir(dir: &Path) -> Result<Vec<(String, String)>, Errors> {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for (sub, prefix) in [("", ""), ("lang", "lang/")] {
@@ -744,5 +725,5 @@ pub(crate) fn read_dir(dir: &Path) -> Result<Vec<(String, String)>, StoryErrors>
             }
         }
     }
-    if errors.is_empty() { Ok(out) } else { Err(StoryErrors(errors)) }
+    if errors.is_empty() { Ok(out) } else { Err(Errors(errors)) }
 }

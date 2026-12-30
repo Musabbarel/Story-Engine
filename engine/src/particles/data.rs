@@ -1,4 +1,4 @@
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -87,13 +87,13 @@ fn curve_ok<T>(v: &[(f32, T)]) -> bool {
     (1..=4).contains(&v.len()) && v.iter().all(|k| (0.0..=1.).contains(&k.0)) && v.windows(2).all(|p| p[0].0 < p[1].0)
 }
 impl Effect {
-    pub fn load(path: impl AsRef<Path>) -> Result<Self, Vec<EngineError>> {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, Errors> {
         let name = path.as_ref().display().to_string();
         let s = std::fs::read_to_string(&path)
             .map_err(|e| vec![EngineError::new(error::PARTICLE_DATA, &name, e.to_string(), "readable RON")])?;
         Self::parse(&name, &s)
     }
-    pub fn parse(name: &str, s: &str) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(name: &str, s: &str) -> Result<Self, Errors> {
         let e: Self = crate::core::data_ron().from_str(s).map_err(|err| {
             use ron::error::Error::*;
             let nearest = match &err.code {
@@ -163,6 +163,6 @@ impl Effect {
             "colour",
             "1..4 ordered keys in 0..1, RGBA in 0..1",
         );
-        if errors.is_empty() { Ok(e) } else { Err(errors) }
+        if errors.is_empty() { Ok(e) } else { Err(errors.into()) }
     }
 }

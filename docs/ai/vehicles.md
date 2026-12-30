@@ -13,7 +13,7 @@ code and degrees in files, where the field name ends in `_deg`. Steps, cameras, 
 ## Use
 
 ```rust
-let names = Names { models: &["car", "boat"], sounds: &[..], parts: &[..] };
+let names = Names { models: &["car", "boat"], sounds: &[..], parts: &[..], ..Names::NONE };
 let set = VehicleSet::load_dir("game/data/vehicles", &names)?;               // all errors of all files at once
 let mut car = Vehicle::spawn_car(set.get("car").unwrap(), pose, &mut bodies)?;
 if use_pressed && !car.is_occupied() { car.try_enter(&mut bodies, &mut player); }   // false when too far away

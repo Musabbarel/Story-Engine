@@ -16,8 +16,8 @@ mod wheeled;
 
 pub use boat::{Boat, BoatSave, MAX_PONTOONS};
 pub use data::{
-    BoatDef, CameraDef, DriveDef, Names, Parts, RoadDef, RoadTileDef, SeatDef, Sounds, VehicleDef, VehicleSet,
-    WaterDef, WaveDef, WheeledDef,
+    BoatDef, CameraDef, DriveDef, Parts, RoadDef, RoadTileDef, SeatDef, Sounds, VehicleDef, VehicleSet, WaterDef,
+    WaveDef, WheeledDef,
 };
 pub use road::{ActiveTile, MAX_ACTIVE_TILES, MAX_STORY_QUEUE, OriginSave, OriginShifter, Road, RoadSave};
 pub use shell::{CameraMode, CameraView, Vehicle, VehicleSave};

@@ -49,7 +49,7 @@ pub fn animate(
     rig: &Rig,
     events: &mut EventQueue<AnimEvent>,
     footstep_event: Option<usize>,
-    step_sound: usize,
+    step_sound: u16,
     cues: &mut Cues,
 ) {
     let bones = (rig.skeleton.bone("neck"), rig.skeleton.bone("head"));

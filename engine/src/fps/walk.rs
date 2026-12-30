@@ -70,11 +70,11 @@ impl Walker {
 
     /// Turns by this step's mouse and stick.
     pub fn look(&mut self, pad: Pad) {
-        self.yaw = wrap(self.yaw - (pad.axis("look_x") * LOOK + pad.axis("stick_x") * STICK / 60.0));
-        self.pitch = (self.pitch - pad.axis("look_y") * LOOK + pad.axis("stick_y") * STICK / 60.0).clamp(-1.5, 1.5);
+        let (turn, tip) = pad.look();
+        self.turn(turn, tip);
     }
 
-    /// `look` with radians from [`Pad::look`].
+    /// Turns by radians.
     pub fn turn(&mut self, turn: f32, tip: f32) {
         self.yaw = wrap(self.yaw + turn);
         self.pitch = (self.pitch + tip).clamp(-1.5, 1.5);
@@ -104,15 +104,9 @@ impl Walker {
         false
     }
 
-    /// The eye after the last step.
+    /// The eye after the last step, for the simulation. Draw from [`camera::eye`](super::camera::eye).
     pub fn eye(&self) -> Vec3 {
         self.player.position + Vec3::Y * self.player.eye_height(1.0)
-    }
-
-    /// The eye between the last two steps.
-    pub fn eye_between(&self, alpha: f32) -> Vec3 {
-        let feet = self.previous_feet.lerp(self.player.position, alpha);
-        feet + Vec3::Y * self.player.eye_height(alpha)
     }
 
     pub fn view(&self) -> Quat {

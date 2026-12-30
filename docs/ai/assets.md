@@ -5,7 +5,7 @@ One glTF 2.0 file (`.glb` or `.gltf`) in, one binary package out. Use the `story
 
 ```rust
 let report = story_engine_pack::check(Path::new("street.glb"));             // writes nothing
-let report = story_engine_pack::pack(Path::new("street.glb"), Path::new("street.pak"));
+let report = story_engine_pack::pack(Path::new("street.glb"), Path::new("street.pak"), None);   // None = no baked light
 if !report.ok() { eprintln!("{report}"); }                           // or report.to_json()
 let package = story_engine_pack::Package::load(Path::new("street.pak"))?;
 ```

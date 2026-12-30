@@ -1,6 +1,7 @@
 //! Audio example: offline render of a 3D sound, error format, and an optional quiet live check.
 //! Run: cargo run -p story-engine --example audio            (no sound device needed)
 //!      cargo run -p story-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
+use glam::Vec3;
 use story_engine::audio::{Audio, Bus, PlayOptions};
 
 fn tone(freq: f32, rate: u32, seconds: f32) -> Vec<f32> {
@@ -19,8 +20,9 @@ fn main() {
     let sound = audio.sound_from_mono(&tone(440.0, 44_100, 1.0), 44_100); // resampled to 48 kHz here, once
 
     // Listener at the origin looking down -Z. A source 4 m to the right and 2 m ahead.
-    audio.set_listener([0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).unwrap();
-    let opts = PlayOptions { volume: 0.8, bus: Bus::Effects, ..Default::default() }.at([4.0, 0.0, -2.0], 1.0, 30.0);
+    audio.set_listener(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y).unwrap();
+    let opts =
+        PlayOptions { volume: 0.8, bus: Bus::Effects, ..Default::default() }.at(Vec3::new(4.0, 0.0, -2.0), 1.0, 30.0);
     let handle = audio.play(&sound, opts).unwrap();
 
     let out = audio.render(24_000).unwrap(); // 0.5 s of interleaved stereo

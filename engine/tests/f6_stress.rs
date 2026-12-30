@@ -12,10 +12,11 @@ use story_engine::anim::{
 };
 use story_engine::audio::{Audio, Bus, PlayOptions};
 use story_engine::combat::{
-    Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Markers, NOBODY, Names, Weapon, WeaponInput,
+    Ballistics, Casing, ClipInfo, Damage, Death, Health, ItemSet, Markers, NOBODY, Weapon, WeaponInput,
 };
 use story_engine::core::event::EventQueue;
 use story_engine::core::measure::{self, CountingAlloc};
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
 use story_engine::save::SaveStore;
@@ -219,7 +220,7 @@ fn story_nan_and_long_turkish_text() {
 
     // NaN and Inf player positions
     for pos in [[f32::NAN, 0.0, 0.0], [f32::INFINITY, f32::NEG_INFINITY, 0.0], [0.0, 0.0, 0.0]] {
-        story.step(&StoryInput { player: pos, ..Default::default() });
+        story.step(&StoryInput { player: pos.into(), ..Default::default() });
         let _ = story.events.drain().count();
     }
 
@@ -259,7 +260,7 @@ fn combat_broken_ron_and_unknown_names() {
         sounds: &["shot"],
         clips: &clips,
         kinds: &["bullet"],
-        events: &[],
+        ..Names::NONE
     };
     let res = ItemSet::load_dir(d.path(), &names);
     assert!(res.is_err(), "broken and unknown items must fail");
@@ -278,14 +279,7 @@ fn combat_nan_zero_and_full_pools() {
     )
     .unwrap();
     let clips = [ClipInfo { name: "c", seconds: 0.2, markers: Markers::default() }];
-    let names = Names {
-        models: &["pistol"],
-        sockets: &["hand_r"],
-        sounds: &[],
-        clips: &clips,
-        kinds: &["bullet"],
-        events: &[],
-    };
+    let names = Names { models: &["pistol"], sockets: &["hand_r"], clips: &clips, kinds: &["bullet"], ..Names::NONE };
     let items = ItemSet::load_dir(d.path(), &names).expect("load pistol");
     let pistol = items.get("pistol").unwrap();
 
@@ -607,7 +601,7 @@ fn probe_audio_zero_rate_and_nan_samples_and_odd_buf() {
     let _ = audio.render_into(&mut odd);
 
     // Probe: zero listener vectors
-    let _ = audio.set_listener([0.0; 3], [0.0; 3], [0.0; 3]);
+    let _ = audio.set_listener(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
 }
 
 #[test]
@@ -763,8 +757,8 @@ fn audio_malformed_and_invalid_args_and_full_queues() {
         PlayOptions { pan: 2.0, ..Default::default() },
         PlayOptions { occlusion: -0.1, ..Default::default() },
         PlayOptions { occlusion: 1.5, ..Default::default() },
-        PlayOptions::default().at([f32::NAN, 0.0, 0.0], 1.0, 10.0),
-        PlayOptions::default().at([0.0, 0.0, 0.0], 10.0, 5.0),
+        PlayOptions::default().at(Vec3::new(f32::NAN, 0.0, 0.0), 1.0, 10.0),
+        PlayOptions::default().at(Vec3::ZERO, 10.0, 5.0),
     ];
     for (i, opts) in bad_opts.into_iter().enumerate() {
         assert!(audio.play(&sound, opts).is_err(), "bad_opts[{i}] must fail with E0908");
@@ -772,7 +766,7 @@ fn audio_malformed_and_invalid_args_and_full_queues() {
 
     assert!(audio.set_bus_volume(Bus::Master, -1.0).is_err());
     assert!(audio.set_bus_volume(Bus::Master, f32::NAN).is_err());
-    assert!(audio.set_listener([f32::NAN; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).is_err());
+    assert!(audio.set_listener(Vec3::splat(f32::NAN), Vec3::NEG_Z, Vec3::Y).is_err());
 
     // Overflow 32 voices -> steals/rejects cleanly
     let mut handles = Vec::new();
@@ -880,14 +874,7 @@ fn run_seeded_sim(seed: u64, steps: u32) -> RunSummary {
     )
     .unwrap();
     let clips = [ClipInfo { name: "c", seconds: 0.2, markers: Markers::default() }];
-    let names = Names {
-        models: &["pistol"],
-        sockets: &["hand_r"],
-        sounds: &[],
-        clips: &clips,
-        kinds: &["bullet"],
-        events: &[],
-    };
+    let names = Names { models: &["pistol"], sockets: &["hand_r"], clips: &clips, kinds: &["bullet"], ..Names::NONE };
     let items = ItemSet::load_dir(d_items.path(), &names).unwrap();
     let pistol = items.get("pistol").unwrap();
 
@@ -953,7 +940,7 @@ fn run_seeded_sim(seed: u64, steps: u32) -> RunSummary {
         if do_ping {
             story.raise(ev_ping);
         }
-        story.step(&StoryInput { player: [px, 0.0, pz], ..Default::default() });
+        story.step(&StoryInput { player: Vec3::new(px, 0.0, pz), ..Default::default() });
         for _ in story.events.drain() {}
 
         let out = gun.step(

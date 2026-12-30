@@ -7,7 +7,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::{MAX_NPCS, MAX_POINTS, MAX_STOPS};
-use crate::core::error::{self, EngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo, Errors};
+use crate::core::names::Names;
 
 /// One animation character the game has loaded: its name and `(action, seconds)` for each action.
 /// Fill the list from `anim::Character::actions()`.
@@ -15,13 +16,6 @@ use crate::core::error::{self, EngineError, ErrorInfo};
 pub struct CharacterNames<'a> {
     pub name: &'a str,
     pub actions: &'a [(&'a str, f32)],
-}
-
-/// Every outside name an NPC file may use. `Noise` indexes `noises`.
-#[derive(Clone, Copy, Debug)]
-pub struct Names<'a> {
-    pub characters: &'a [CharacterNames<'a>],
-    pub noises: &'a [&'a str],
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -277,17 +271,9 @@ impl Check<'_> {
 }
 
 impl NpcSet {
-    /// Reads `points.ron` and every other `*.ron` of the folder, in name order.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
-        Self::load_dir_with(dir, names, &[])
-    }
-
-    /// `load_dir` where a point without `at` stands at the level spawn of its name.
-    pub fn load_dir_with(
-        dir: impl AsRef<Path>,
-        names: &Names,
-        spawns: &[(&str, Vec3)],
-    ) -> Result<Self, Vec<EngineError>> {
+    /// Reads `points.ron` and every other `*.ron` of the folder, in name order. A point without `at` stands at the
+    /// one of `spawns` with its name; `fps::level::spawns` lists those of a level.
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names, spawns: &[(&str, Vec3)]) -> Result<Self, Errors> {
         let dir = dir.as_ref();
         let fail = |path: &Path, e: std::io::Error| {
             vec![EngineError::new(error::NPC_FILE, path.display().to_string(), e.to_string(), "readable file")]
@@ -303,33 +289,23 @@ impl NpcSet {
         }
         files.sort();
         let Some(at) = files.iter().position(|f| f.0 == "points") else {
-            return Err(fail(&dir.join("points.ron"), std::io::ErrorKind::NotFound.into()));
+            return Err(fail(&dir.join("points.ron"), std::io::ErrorKind::NotFound.into()).into());
         };
         let points = files.remove(at).1;
         let files: Vec<(&str, &str)> = files.iter().map(|f| (f.0.as_str(), f.1.as_str())).collect();
-        Self::parse_with(&points, &files, names, spawns)
+        Self::parse(&points, &files, names, spawns)
     }
 
-    /// `files` are `(npc name, text)`.
-    pub fn parse(points: &str, files: &[(&str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
-        Self::parse_with(points, files, names, &[])
-    }
-
-    /// `parse` with the level spawns that points without `at` name.
-    pub fn parse_with(
-        points: &str,
-        files: &[(&str, &str)],
-        names: &Names,
-        spawns: &[(&str, Vec3)],
-    ) -> Result<Self, Vec<EngineError>> {
+    /// `load_dir` from text. `files` are `(npc name, text)`.
+    pub fn parse(points: &str, files: &[(&str, &str)], names: &Names, spawns: &[(&str, Vec3)]) -> Result<Self, Errors> {
         let mut errors = Vec::new();
         let mut set = Self { points: Vec::new(), links: Vec::new(), defs: Vec::new() };
         let mut c = Check { file: "points.ron", errors: &mut errors };
         // Without points every point name would be reported as unknown too.
-        let Some(raw) = c.parse::<RawPoints>(points) else { return Err(errors) };
+        let Some(raw) = c.parse::<RawPoints>(points) else { return Err(errors.into()) };
         if raw.points.len() > MAX_POINTS {
             c.push(error::NPC_LIMIT, "points", raw.points.len().to_string(), format!("<= {MAX_POINTS}"));
-            return Err(errors);
+            return Err(errors.into());
         }
         for p in raw.points {
             let at = p.at.map_or_else(
@@ -371,7 +347,7 @@ impl NpcSet {
                 set.defs.push(def);
             }
         }
-        if errors.is_empty() { Ok(set) } else { Err(errors) }
+        if errors.is_empty() { Ok(set) } else { Err(errors.into()) }
     }
 
     /// NPC names in index order.

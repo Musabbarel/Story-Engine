@@ -1,3 +1,5 @@
+use glam::Vec3;
+
 use super::*;
 use crate::core::measure;
 
@@ -16,7 +18,7 @@ fn passport() -> Story {
 }
 
 /// A story from one data body; every `k.*` text key used is added automatically.
-fn build(body: &str) -> Result<Story, StoryErrors> {
+fn build(body: &str) -> Result<Story, Errors> {
     let data = format!("({body})");
     let mut lang = String::from("{");
     let mut seen = Vec::new();
@@ -164,7 +166,7 @@ fn save_and_load_mid_sequence_and_mid_dialogue_give_the_same_ending() {
         let text = ron::to_string(&s.save()).unwrap();
         let saved: SaveState = ron::from_str(&text).unwrap();
         let mut loaded = passport();
-        loaded.load(&saved).unwrap();
+        loaded.restore(&saved).unwrap();
         assert_eq!(loaded.save(), saved, "cut {cut}");
         finish(&mut loaded, false);
         finish(&mut s, false);
@@ -177,7 +179,7 @@ fn save_and_load_mid_sequence_and_mid_dialogue_give_the_same_ending() {
 fn loading_a_cutscene_save_does_not_fire_its_start_again() {
     let s = at_sequence();
     let mut loaded = passport();
-    loaded.load(&s.save()).unwrap();
+    loaded.restore(&s.save()).unwrap();
     let ev = idle(&mut loaded, 60);
     assert_eq!(count(&ev, |e| matches!(e, StoryEvent::SequenceStart(_) | StoryEvent::DialogueStart(0))), 0);
 }
@@ -191,11 +193,11 @@ fn loading_inside_a_volume_invents_no_enter_and_keeps_once_used() {
     idle(&mut s, 2);
     assert_eq!(flag(&s, "n"), 11);
     let mut loaded = story(data);
-    loaded.load(&s.save()).unwrap();
+    loaded.restore(&s.save()).unwrap();
     idle(&mut loaded, 2);
     assert_eq!(flag(&loaded, "n"), 11);
     // Leaving and coming back is a real enter; the once trigger stays used.
-    run(&mut loaded, Input { player: [9.0, 0.0, 0.0], ..Input::default() }, 1);
+    run(&mut loaded, Input { player: Vec3::new(9.0, 0.0, 0.0), ..Input::default() }, 1);
     idle(&mut loaded, 1);
     assert_eq!(flag(&loaded, "n"), 21);
 }
@@ -313,7 +315,7 @@ fn triggers_exit_timer_cooldown_enable() {
     assert_eq!(flag(&s, "tick"), 1);
     idle(&mut s, 60);
     assert_eq!((flag(&s, "tick"), flag(&s, "late"), flag(&s, "exit")), (2, 0, 0));
-    run(&mut s, Input { player: [5.0, 0.0, 0.0], ..Input::default() }, 1);
+    run(&mut s, Input { player: Vec3::new(5.0, 0.0, 0.0), ..Input::default() }, 1);
     assert_eq!(flag(&s, "exit"), 1);
     for (steps, want) in [(30, 1), (30, 1), (0, 2)] {
         raise(&mut s, "hit");
@@ -503,21 +505,21 @@ fn missing_translation_warns_and_falls_back() {
 fn save_mismatch_version_and_migration() {
     let old = story(r#"flags: [Int("gold", 3)]"#).save();
     let mut s = story(r#"flags: [Int("coins", 0), Int("new", 4)]"#);
-    let err = s.load(&old).unwrap_err();
+    let err = s.restore(&old).unwrap_err();
     assert_eq!(err.0[0].info.code, "E0615");
     assert_eq!(flag(&s, "coins"), 0, "failed load changes nothing");
     let mut s = story(r#"flags: [Int("coins", 0), Int("new", 4)], renamed: [("gold", "coins")]"#);
-    s.load(&old).unwrap();
+    s.restore(&old).unwrap();
     assert_eq!((flag(&s, "coins"), flag(&s, "new")), (3, 4));
-    story(r#"removed: ["gold"]"#).load(&old).unwrap();
+    story(r#"removed: ["gold"]"#).restore(&old).unwrap();
     let mut future = old.clone();
     future.version = 99;
-    assert_eq!(s.load(&future).unwrap_err().0[0].info.code, "E0616");
+    assert_eq!(s.restore(&future).unwrap_err().0[0].info.code, "E0616");
     // A changed timeline is refused.
     let data = r#"events: ["go"], triggers: [(id: "t", on: Event("go"), do: [StartSequence("q")])], sequences: [(id: "q", tracks: [[Wait(5)]])]"#;
     let mut running = story(data);
     raise(&mut running, "go");
-    let err = story(&data.replace("Wait(5)", "Wait(5), Wait(1)")).load(&running.save()).unwrap_err();
+    let err = story(&data.replace("Wait(5)", "Wait(5), Wait(1)")).restore(&running.save()).unwrap_err();
     assert_eq!(err.0[0].info.code, "E0615");
 }
 
@@ -532,7 +534,7 @@ fn an_edited_sequence_or_running_node_of_the_same_shape_is_refused() {
     idle(&mut s, 2);
     let save = s.save();
     let refused = |edited: String| {
-        let err = story(&edited).load(&save).unwrap_err();
+        let err = story(&edited).restore(&save).unwrap_err();
         assert_eq!(err.0.len(), 1, "{err}");
         assert_eq!(err.0[0].info.code, "E0615");
         err.to_string()
@@ -541,10 +543,10 @@ fn an_edited_sequence_or_running_node_of_the_same_shape_is_refused() {
     assert!(refused(data.replace("next: \"y\"", "next: \"y\", once: true")).contains("node `x` was edited"));
     // Ids shift when unrelated names are declared first; that is not an edit.
     let reordered = data.replace("flags: [", "flags: [Int(\"other\", 0), ").replace("events: [", "events: [\"e\", ");
-    story(&reordered).load(&save).unwrap();
+    story(&reordered).restore(&save).unwrap();
     // Neither is a declared rename.
     let renamed = format!("{}, renamed: [(\"n\", \"m\")]", data.replace("\"n\"", "\"m\""));
-    story(&renamed).load(&save).unwrap();
+    story(&renamed).restore(&save).unwrap();
 }
 
 // ---------------------------------------------------------------- errors
@@ -602,7 +604,7 @@ fn all_problems_reported_at_once_with_file_entry_and_suggestion() {
     .unwrap();
     assert_eq!(err.0.len(), 2);
     let text = err.to_string();
-    for part in ["s.ron: trigger `gate`", "did you mean `has_stamp`?", "did you mean `passport`?", "2 story error(s)"] {
+    for part in ["s.ron: trigger `gate`", "did you mean `has_stamp`?", "did you mean `passport`?"] {
         assert!(text.contains(part), "{part}\n{text}");
     }
 }

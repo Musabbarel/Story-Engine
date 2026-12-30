@@ -156,7 +156,7 @@ impl LevelView {
             draws.push(DrawItem { transform, baked, pose, held: true, ..*item })?;
         }
         if let Some((node, at)) = held {
-            let scale = Mat4::from_scale(node_pose(&self.level.package, node).2);
+            let scale = Mat4::from_scale(node_pose(&self.level.package, node).1);
             for &i in &self.of_node[node as usize] {
                 draws.push(DrawItem { transform: at * scale, baked, held: true, ..self.level.items[i as usize] })?;
             }

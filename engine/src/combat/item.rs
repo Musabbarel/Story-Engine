@@ -4,9 +4,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use glam::Vec3;
 use serde::Deserialize;
 
-use crate::core::error::{self, EngineError, ErrorInfo};
+use crate::core::error::{self, EngineError, ErrorInfo, Errors};
+use crate::core::names::Names;
 
 /// Fixed 60 Hz steps for a time in seconds, at least one.
 pub(super) fn steps(seconds: f32) -> u32 {
@@ -60,19 +62,6 @@ pub struct ClipInfo<'a> {
     pub name: &'a str,
     pub seconds: f32,
     pub markers: Markers,
-}
-
-/// Every name an item file may use. Indexes into these lists are what `Item` stores.
-#[derive(Clone, Copy, Debug)]
-pub struct Names<'a> {
-    pub models: &'a [&'a str],
-    pub sockets: &'a [&'a str],
-    pub sounds: &'a [&'a str],
-    pub clips: &'a [ClipInfo<'a>],
-    /// Damage kinds such as `bullet` or `blade`.
-    pub kinds: &'a [&'a str],
-    /// Game events an `Event` action may raise.
-    pub events: &'a [&'a str],
 }
 
 /// Keys of `clips`.
@@ -134,8 +123,8 @@ pub struct MeleeDef {
     pub impulse: f32,
     pub kind: u16,
     /// Blade ends in the space of the hold socket.
-    pub base: [f32; 3],
-    pub tip: [f32; 3],
+    pub base: Vec3,
+    pub tip: Vec3,
     pub radius: f32,
     /// Hit window in steps of the use clip, for a clip without `hit_start` and `hit_end`.
     pub(super) window: (u32, u32),
@@ -398,11 +387,11 @@ fn convert(name: &str, raw: File, names: &Names, c: &mut Check) -> Item {
             }
         }
         RawAction::Melee { damage, kind, impulse, base, tip, radius, window } => {
-            let (base, tip) = (<[f32; 3]>::from(base), <[f32; 3]>::from(tip));
-            for v in base.iter().chain(&tip) {
+            let (base, tip) = (Vec3::from(base), Vec3::from(tip));
+            for v in base.to_array().iter().chain(&tip.to_array()) {
                 c.number("base/tip", *v, -10.0, 10.0);
             }
-            let length = glam::Vec3::from(base).distance(glam::Vec3::from(tip));
+            let length = base.distance(tip);
             c.number("blade length", length, 0.01, 10.0);
             let clip_seconds = use_steps as f32 / 60.0;
             let (from, to) = if window == (0.0, 0.0) { (clip_seconds * 0.3, clip_seconds * 0.6) } else { window };
@@ -481,7 +470,7 @@ pub struct ItemSet(Vec<Item>);
 
 impl ItemSet {
     /// From `(item name, file label, text)`. Returns every problem of every file.
-    pub fn parse(files: &[(&str, &str, &str)], names: &Names) -> Result<Self, Vec<EngineError>> {
+    pub fn parse(files: &[(&str, &str, &str)], names: &Names) -> Result<Self, Errors> {
         let mut items = Vec::new();
         let mut errors = Vec::new();
         for &(name, label, text) in files {
@@ -496,28 +485,40 @@ impl ItemSet {
             }
         }
         items.sort_by(|a, b| a.name.cmp(&b.name));
-        if errors.is_empty() { Ok(Self(items)) } else { Err(errors) }
+        if errors.is_empty() { Ok(Self(items)) } else { Err(errors.into()) }
     }
 
     /// Every `*.ron` in `dir`.
-    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Vec<EngineError>> {
+    pub fn load_dir(dir: impl AsRef<Path>, names: &Names) -> Result<Self, Errors> {
         let (files, mut errors) = read_folder(dir.as_ref(), error::ITEM_FILE_UNREADABLE);
         let borrowed: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str())).collect();
         match Self::parse(&borrowed, names) {
             Ok(set) if errors.is_empty() => Ok(set),
-            Ok(_) => Err(errors),
+            Ok(_) => Err(errors.into()),
             Err(more) => {
                 errors.extend(more);
-                Err(errors)
+                Err(errors.into())
             }
         }
     }
 
+    /// For `set[id]`. Valid for this set only.
+    pub fn id(&self, name: &str) -> Option<u16> {
+        self.0.binary_search_by(|i| i.name.as_str().cmp(name)).ok().map(|i| i as u16)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Item> {
-        self.0.binary_search_by(|i| i.name.as_str().cmp(name)).ok().map(|i| &self.0[i])
+        self.id(name).map(|id| &self[id])
     }
 
     pub fn all(&self) -> &[Item] {
         &self.0
+    }
+}
+
+impl std::ops::Index<u16> for ItemSet {
+    type Output = Item;
+    fn index(&self, id: u16) -> &Item {
+        &self.0[usize::from(id)]
     }
 }

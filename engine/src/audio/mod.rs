@@ -9,10 +9,10 @@
 // `chunks_exact(2)` over runtime-length stereo buffers reads clearer than `as_chunks` and compiles the same.
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
-pub mod decode;
-pub mod mixer;
-pub mod ring;
-pub mod stream;
+mod decode;
+mod mixer;
+mod ring;
+mod stream;
 
 mod device;
 #[cfg(test)]
@@ -22,10 +22,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
+use glam::Vec3;
+
 use crate::core::error::{self, EngineError};
-use decode::{Decoded, OggSource, PcmSource, decode_any, resample};
+pub use decode::{Decoded, PcmSource};
+use decode::{OggSource, decode_any, resample};
 use device::{CpalDriver, MixerCell, NullDriver};
-pub use mixer::{BLOCK, BUSES, Bus, LIMITER_KNEE, Spatial, VOICES, distance_gain, pan_gains, soft_limit};
+pub use mixer::{BLOCK, BUSES, Bus, LIMITER_KNEE, Spatial, VOICES};
 use mixer::{Command, Garbage, Mixer, PlayCmd, Shared, SoundData, Src, StreamVoice, VoiceParams};
 use stream::{RING_FRAMES, StreamLoader, StreamShared};
 
@@ -101,7 +104,7 @@ impl Default for PlayOptions {
 
 impl PlayOptions {
     /// Places the sound in the world: full volume inside `min`, silent beyond `max`.
-    pub fn at(mut self, position: [f32; 3], min_distance: f32, max_distance: f32) -> Self {
+    pub fn at(mut self, position: Vec3, min_distance: f32, max_distance: f32) -> Self {
         self.spatial = Some(Spatial { position, min_distance, max_distance });
         self
     }
@@ -176,8 +179,8 @@ fn check(what: &str, v: f32, lo: f32, hi: f32) -> Result<(), EngineError> {
     }
 }
 
-fn check_pos(what: &str, p: [f32; 3]) -> Result<(), EngineError> {
-    if p.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(invalid(what, format!("{p:?}"), "finite numbers")) }
+fn check_pos(what: &str, p: Vec3) -> Result<(), EngineError> {
+    if p.is_finite() { Ok(()) } else { Err(invalid(what, format!("{:?}", p.to_array()), "finite numbers")) }
 }
 
 fn validate(o: &PlayOptions) -> Result<(), EngineError> {
@@ -402,7 +405,7 @@ impl Audio {
     }
 
     /// Moves a 3D voice (ignored for voices started without `spatial`).
-    pub fn set_position(&mut self, h: VoiceHandle, position: [f32; 3]) -> Result<(), EngineError> {
+    pub fn set_position(&mut self, h: VoiceHandle, position: Vec3) -> Result<(), EngineError> {
         check_pos("position", position)?;
         self.send(Command::SetPosition { id: h.0, position })
     }
@@ -420,7 +423,7 @@ impl Audio {
     }
 
     /// Listener position and orientation (right = forward x up). Default: origin, forward -Z, up +Y.
-    pub fn set_listener(&mut self, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> Result<(), EngineError> {
+    pub fn set_listener(&mut self, position: Vec3, forward: Vec3, up: Vec3) -> Result<(), EngineError> {
         check_pos("listener position", position)?;
         check_pos("listener forward", forward)?;
         check_pos("listener up", up)?;

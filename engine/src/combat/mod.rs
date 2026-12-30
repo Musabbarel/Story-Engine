@@ -14,8 +14,8 @@ mod weapon;
 
 pub use ballistics::{Ballistics, BallisticsSave, Casing, MARKS, Mark, Projectile, SHELLS, SHOTS};
 pub use explosion::{BLAST_SPEED, BLASTS, Blast, BlastScene, Charge, Explosives, ExplosivesSave, ExplosivesStats};
-pub use explosive::{Explosive, ExplosiveNames, ExplosiveSet, Falloff, Flash, Shake};
-pub use item::{ActionDef, ClipInfo, ClipName, Item, ItemSet, Marker, Markers, MeleeDef, Names, ShotDef, SoundName};
+pub use explosive::{Explosive, ExplosiveSet, Falloff, Flash, Shake};
+pub use item::{ActionDef, ClipInfo, ClipName, Item, ItemSet, Marker, Markers, MeleeDef, ShotDef, SoundName};
 pub use melee::{MAX_TARGETS, Melee, MeleeSave};
 pub use weapon::{Recoil, Weapon, WeaponInput, WeaponOut, WeaponSave, WeaponState};
 

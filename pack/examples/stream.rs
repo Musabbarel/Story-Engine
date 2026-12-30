@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if detailed {
         std::fs::write(dir.join("asset-profile.ron"), r#""detailed""#)?;
     }
-    let report = pack(&input, &output);
+    let report = pack(&input, &output, None);
     assert!(report.ok(), "{report}");
 
     if detailed {
@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let env = scene.populate(frames as f32 / 60.0, &camera, &mut draws)?;
         let t = scopes.begin();
-        scene.with_layers(&camera, |l| r.draw_layers(SIZE, &camera, &env, &draws, l, &mut scopes))?;
+        scene.with_layers(&camera, |l| r.draw(SIZE, &camera, &env, &draws, l, &mut scopes))?;
         scopes.end(Scope::Frame, t);
         let allocs = measure::section_end();
         let work = start.elapsed().as_secs_f64() * 1e3 - scopes.last_ms(Scope::FenceWait) - (queued() - before);

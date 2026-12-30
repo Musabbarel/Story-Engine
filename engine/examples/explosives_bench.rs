@@ -3,9 +3,10 @@
 use std::time::Instant;
 
 use glam::Vec3;
-use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, ExplosivesStats, NOBODY};
+use story_engine::combat::{BlastScene, Damage, ExplosiveSet, Explosives, ExplosivesStats, NOBODY};
 use story_engine::core::event::EventQueue;
 use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::fracture::{Definition, Fractures, Material, Record};
 use story_engine::physics::{Bodies, BodiesConfig, BodyDesc, Pose, Shape, StaticWorld, Triangle};
@@ -49,7 +50,7 @@ fn load() -> String {
 
 fn main() {
     let names =
-        ExplosiveNames { kinds: &["blast"], effects: &["flash"], sounds: &["boom", "crack"], events: &["alarm"] };
+        Names { kinds: &["blast"], effects: &["flash"], sounds: &["boom", "crack"], events: &["alarm"], ..Names::NONE };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/explosives");
     let set = ExplosiveSet::load_dir(dir, &names).expect("valid files");
     let grenade = set.id("grenade").expect("grenade.ron");

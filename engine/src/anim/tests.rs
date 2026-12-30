@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::names::Names;
 use crate::core::{event::EventQueue, measure, pool::WhenFull};
 use glam::Vec4;
 
@@ -274,7 +275,7 @@ fn decimal_loop_endpoint_fires_on_exact_step() {
 
 #[test]
 fn a_sword_swing_driven_by_a_real_animation_hits_exactly_once() {
-    use crate::combat::{ActionDef, Damage, ItemSet, Marker, Markers, Melee, NOBODY, Names, Weapon, WeaponInput};
+    use crate::combat::{ActionDef, Damage, ItemSet, Marker, Markers, Melee, NOBODY, Weapon, WeaponInput};
     use crate::physics::{Collider, Pose, Scene, Shape, StaticWorld};
 
     let s = rig();
@@ -299,8 +300,7 @@ fn a_sword_swing_driven_by_a_real_animation_hits_exactly_once() {
     let text = r#"(model: "m", socket: "hand_r",
         clips: { "draw": "draw", "idle": "idle", "use": "swing", "holster": "holster" },
         use: Melee(damage: 40.0, kind: "blade", base: (0.0, 0.0, 0.0), tip: (0.0, 0.0, -1.0), radius: 0.05))"#;
-    let names =
-        Names { models: &["m"], sockets: &["hand_r"], sounds: &[], clips: &clips, kinds: &["blade"], events: &[] };
+    let names = Names { models: &["m"], sockets: &["hand_r"], clips: &clips, kinds: &["blade"], ..Names::NONE };
     let set = ItemSet::parse(&[("sword", "sword.ron", text)], &names).unwrap();
     let item = set.get("sword").unwrap();
     let ActionDef::Melee(def) = item.action else { panic!() };

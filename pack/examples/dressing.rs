@@ -113,7 +113,7 @@ fn main() {
         let mut times = vec![];
         for _ in 0..11 {
             let start = Instant::now();
-            let r = pack(input, &output);
+            let r = pack(input, &output, None);
             times.push(start.elapsed());
             assert!(r.ok(), "{r}");
             if times.len() == 11 {

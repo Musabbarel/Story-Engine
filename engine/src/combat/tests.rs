@@ -3,6 +3,7 @@ use glam::{DVec3, Mat4, Quat, Vec3};
 use super::*;
 use crate::core::event::EventQueue;
 use crate::core::measure;
+use crate::core::names::Names;
 use crate::core::pool::WhenFull;
 use crate::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld, Triangle};
 
@@ -36,6 +37,7 @@ fn with_names<T>(f: impl FnOnce(&Names) -> T) -> T {
         clips: &clips,
         kinds: &["bullet", "blade"],
         events: &["open_door"],
+        ..Names::NONE
     })
 }
 

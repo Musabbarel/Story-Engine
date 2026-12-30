@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(&input, g.bytes())?;
 
     let start = Instant::now();
-    let report = pack(&input, &output);
+    let report = pack(&input, &output, None);
     let packed = start.elapsed().as_secs_f64() * 1e3;
     assert!(report.ok(), "{report}");
 

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use glam::{Mat4, Quat, Vec3, vec3};
 use story_engine::anim::{Character, Palette, Player, Update};
-use story_engine::core::error::EngineError;
+use story_engine::core::error::{EngineError, Errors};
 use story_engine::core::event::EventQueue;
 use story_engine::core::input::{ActionMap, StepInput};
 use story_engine::core::measure::{CountingAlloc, Scopes};
@@ -50,11 +50,10 @@ const SNOW: &str = "(emission: Burst(900), shape: Weather((7.,4.,7.)), direction
     size: [(0.,0.018),(1.,0.028)], colour: [(0.,(0.84,0.92,1.,0.8))])";
 
 /// The package of a sample model, packed only when it changed.
-fn packed(name: &str) -> Result<PathBuf, EngineError> {
+fn packed(name: &str) -> Result<PathBuf, Errors> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("pack is in the workspace");
     let pak = root.join(format!("target/lake_walk/{name}.pak"));
-    story_engine_pack::cached(&root.join(format!("sample/winter_lake/{name}.glb")), &pak, None)
-        .map_err(|mut errors| errors.remove(0))?;
+    story_engine_pack::cached(&root.join(format!("sample/winter_lake/{name}.glb")), &pak, None)?;
     Ok(pak)
 }
 
@@ -81,7 +80,7 @@ fn statics(lake: &Package) -> Result<StaticWorld, EngineError> {
     }
     for (i, node) in lake.nodes.iter().enumerate() {
         let name = lake.name(node.name);
-        let (world, pose, scale) = node_pose(lake, i as u32);
+        let (world, (pose, scale)) = (lake.node_world(i as u32), node_pose(lake, i as u32));
         if name.starts_with("tree") {
             solid(vec3(0.11, 1.5, 0.11) * vec3(scale.x, 1.0, scale.z), pose.position() + Vec3::Y * 1.5)?;
         } else if name == "shore" {
@@ -201,22 +200,21 @@ fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, EngineError> {
 }
 
 impl Lake {
-    fn new(start: [f32; 4], mirror: bool, headless: bool, info: String) -> Result<Lake, Vec<EngineError>> {
-        let one = |e| vec![e];
+    fn new(start: [f32; 4], mirror: bool, headless: bool, info: String) -> Result<Lake, Errors> {
         let mut packages: [PathBuf; 4] = Default::default();
         for (path, name) in packages.iter_mut().zip(MODELS) {
-            *path = packed(name).map_err(one)?;
+            *path = packed(name)?;
         }
-        let lake = Package::load(&packages[0]).map_err(one)?;
-        let font = Font::load(DEFAULT_FONT, 1080, false).map_err(one)?;
+        let lake = Package::load(&packages[0])?;
+        let font = Font::load(DEFAULT_FONT, 1080, false)?;
         let effect = Effect::parse("snowfall", SNOW)?;
         let mut snow = Particles::default();
         let snowfall = snow
             .start(std::sync::Arc::new(effect), Vec3::ZERO, 7)
             .ok_or_else(|| vec![fail("snow", "no free emitter", "one emitter")])?;
         Ok(Lake {
-            map: ActionMap::from_ron_str(BINDINGS, "input.ron").map_err(one)?,
-            player: Player3d::new(&lake, start).map_err(one)?,
+            map: ActionMap::from_ron_str(BINDINGS, "input.ron")?,
+            player: Player3d::new(&lake, start)?,
             packages,
             mirror,
             shown: None,
@@ -239,7 +237,7 @@ impl Lake {
     }
 
     /// Takes the levels as they arrive, in the order they were asked for.
-    fn collect(&mut self, renderer: &mut Renderer) -> Result<(), EngineError> {
+    fn collect(&mut self, renderer: &mut Renderer) -> Result<(), Errors> {
         if self.loaded.is_some() {
             return Ok(());
         }
@@ -254,8 +252,7 @@ impl Lake {
         for (i, level) in levels[1..].iter().enumerate() {
             let skin = level.skins.first().ok_or_else(|| fail(MODELS[i + 1], "no skin", "a skinned person"))?;
             let clip = level.package.clip(0, skin)?;
-            let idle = Character::parse("skater", r#"(actions:[(name:"idle",clip:"idle")])"#, &[("idle", &clip)], &[])
-                .map_err(|mut e| e.remove(0))?;
+            let idle = Character::parse("skater", r#"(actions:[(name:"idle",clip:"idle")])"#, &[("idle", &clip)], &[])?;
             let mut player = Player::new(i as u32, idle.action("idle").expect("defined above"));
             // Not all three in step.
             player.seek(0.72 + i as f64 * 0.9);
@@ -364,7 +361,7 @@ impl FirstPerson for Lake {
         self.player.walker.player.position
     }
 
-    fn set_save_dir(&mut self, _: &Path) -> Result<(), EngineError> {
+    fn set_save_dir(&mut self, _: &Path) -> Result<(), Errors> {
         Ok(())
     }
 
@@ -374,7 +371,7 @@ impl FirstPerson for Lake {
 
     fn sounds(&mut self, _: &mut story_engine::audio::Audio) {}
 
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), EngineError> {
+    fn load(&mut self, renderer: &mut Renderer) -> Result<(), Errors> {
         for path in &self.packages {
             renderer.load_level(path)?;
         }
@@ -390,7 +387,7 @@ impl FirstPerson for Lake {
         &mut self.ui
     }
 
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), EngineError> {
+    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), Errors> {
         self.collect(renderer)?;
         if size != self.ui_size && size.0 > 0 && size.1 > 0 {
             self.ui = Ui::new(Font::load(DEFAULT_FONT, size.1, false)?, size.0, 4096);
@@ -407,7 +404,7 @@ impl FirstPerson for Lake {
         self.env.time += 1.0 / 60.0;
         self.fill(alpha)?;
         let walker = &self.player.walker;
-        let eye = walker.eye_between(alpha);
+        let eye = camera::eye(walker, alpha, None);
         let view = camera::camera(eye, walker.view(), FOV, renderer.aspect(), 150.0);
         let batches = self.snow.pack(&view, alpha);
         self.flakes.0.clear();
@@ -424,7 +421,7 @@ impl FirstPerson for Lake {
         size: (u32, u32),
         hud_fps: Option<u32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, EngineError> {
+    ) -> Result<Outcome, Errors> {
         if !self.headless
             && let Some(times) = renderer.take_gpu_times()
         {
@@ -439,7 +436,7 @@ impl FirstPerson for Lake {
             ui: Some(&self.ui),
             particles: self.sprites.map(|sprites| ParticleLayer { batches: &batches, sprites }),
         };
-        renderer.draw_layers(size, camera, &self.env, &self.draws, &layers, scopes)
+        Ok(renderer.draw(size, camera, &self.env, &self.draws, &layers, scopes)?)
     }
 }
 

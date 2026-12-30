@@ -7,11 +7,11 @@ use std::time::Instant;
 use glam::{Mat4, Vec2, Vec3};
 use serde_json::{Value, json};
 use story_engine::anim::{Character, Clip, Palette, Player, Socket, Tracks};
-use story_engine::core::error::{self, EngineError};
+use story_engine::core::error::{self, EngineError, Errors};
 use story_engine::core::measure::Scopes;
 use story_engine::package::{NONE, PackageSkin};
 use story_engine::render::{
-    Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Shadow, Sun, Texture,
+    Camera, DrawItem, DrawList, Environment, Layers, MaterialDesc, RenderConfig, Renderer, Shadow, Sun, Texture,
     TextureArrayDesc, TextureData, Vertex, validation_messages,
 };
 use story_engine::ui::{Align, DEFAULT_FONT, Font, Image, Rect, Size, Ui};
@@ -146,10 +146,9 @@ fn bounds(points: &[Vec3]) -> (Vec3, Vec3) {
 }
 
 /// Plays one clip once. The names in the RON are fixed, so odd clip names cannot break it.
-fn player(clip: &Clip) -> Result<Player, EngineError> {
+fn player(clip: &Clip) -> Result<Player, Errors> {
     let character = Character::parse("preview", r#"(actions: [(name: "a", clip: "a")])"#, &[("a", clip)], &[]);
-    let character = character.map_err(|mut e| e.remove(0))?;
-    Ok(Player::new(0, character.action("a").expect("the only action")))
+    Ok(Player::new(0, character?.action("a").expect("the only action")))
 }
 
 fn pose_at(players: &mut [Player], seconds: f64) -> Vec<Palette> {
@@ -340,7 +339,7 @@ fn floor(r: &mut Renderer, half: f32, square: f32) -> Result<DrawItem, EngineErr
     Ok(DrawItem::new(mesh, material, Mat4::IDENTITY))
 }
 
-pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineError> {
+pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), Errors> {
     let start = Instant::now();
     let (package, report) = story_engine_pack::build_separate(&o.input);
     let Some(package) = package else { return fail(report.errors) };
@@ -377,13 +376,16 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineE
         (0..package.instances.len()).filter(chosen).map(|i| Part::new(&package, &skins, i)).collect();
     if parts.is_empty() {
         let limit = "a file with at least one visible mesh";
-        return Err(arg_err(error::PREVIEW_NAME, &o.input.display().to_string(), "nothing to show", limit));
+        return Err(arg_err(error::PREVIEW_NAME, &o.input.display().to_string(), "nothing to show", limit).into());
     }
     let used: BTreeSet<usize> = parts.iter().filter_map(|p| p.skin).collect();
 
     // ---- poses
-    let rest =
-        |s: &PackageSkin| Clip::new(&s.skeleton, 1.0, &vec![Tracks::default(); s.nodes.len()]).and_then(|c| player(&c));
+    let rest = |s: &PackageSkin| {
+        Clip::new(&s.skeleton, 1.0, &vec![Tracks::default(); s.nodes.len()])
+            .map_err(Errors::from)
+            .and_then(|c| player(&c))
+    };
     let mut resting = skins.iter().map(rest).collect::<Result<Vec<_>, _>>()?;
     let rest_pose = pose_at(&mut resting, 0.0);
     let mut points = Vec::new();
@@ -406,10 +408,10 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineE
         let channels = || package.channels.iter().filter(|c| c.clip as usize == number);
         if !channels().any(|c| bone(c.node)) {
             let limit = "a clip that moves bones of the shown mesh: the engine plays clips on skins only";
-            return Err(arg_err(error::PREVIEW_NAME, "--clip", format!("`{name}` moves no bone shown"), limit));
+            return Err(arg_err(error::PREVIEW_NAME, "--clip", format!("`{name}` moves no bone shown"), limit).into());
         }
         let ignored: BTreeSet<&str> = channels().filter(|c| !bone(c.node)).map(|c| node_name(c.node)).collect();
-        let players = skins.iter().map(|s| package.clip(number, s).and_then(|c| player(&c)));
+        let players = skins.iter().map(|s| package.clip(number, s).map_err(Errors::from).and_then(|c| player(&c)));
         let mut players = players.collect::<Result<Vec<_>, _>>()?;
         let length = seconds(number);
 
@@ -475,7 +477,7 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineE
     let (cols, rows, cell) = grid(shots.len() as u32, area, line, shape.0 / shape.1);
     if cell.0.min(cell.1) < MIN_CELL {
         let limit = format!("pictures of at least {MIN_CELL}x{MIN_CELL}: a larger --size or fewer --frames");
-        return Err(arg_err(error::BAD_VALUE, "--size", format!("pictures of {}x{}", cell.0, cell.1), limit));
+        return Err(arg_err(error::BAD_VALUE, "--size", format!("pictures of {}x{}", cell.0, cell.1), limit).into());
     }
 
     // ---- draw
@@ -508,7 +510,7 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineE
     let empty = view(shots[0].direction, extent * 4.0);
     let loaded = r.load_level(&file).and_then(|()| {
         loop {
-            r.draw(cell, &empty, &Environment::default(), &list, &mut scopes)?;
+            r.draw(cell, &empty, &Environment::default(), &list, &Layers::default(), &mut scopes)?;
             if let Some(level) = r.take_level() {
                 return level;
             }
@@ -544,7 +546,7 @@ pub(super) fn run(o: &Options, say: &mut impl FnMut(&str)) -> Result<(), EngineE
             shadow: Some(Shadow::Sun { radius: distance / 0.8, strength: 0.6 }),
             ..Environment::default()
         };
-        r.draw(cell, &view(shot.direction, distance), &env, &list, &mut scopes)?;
+        r.draw(cell, &view(shot.direction, distance), &env, &list, &Layers::default(), &mut scopes)?;
         pictures.push(r.read_pixels()?);
     }
     let triangles: u64 = parts

@@ -2,9 +2,10 @@ use glam::Vec3;
 
 use super::*;
 use crate::combat::{Damage, NOBODY, Outcome};
-use crate::core::error::EngineError;
+use crate::core::error::Errors;
 use crate::core::event::EventQueue;
 use crate::core::measure;
+use crate::core::names::Names;
 use crate::core::pool::WhenFull;
 use crate::physics::{
     Bodies, BodiesConfig, BodyDesc, Collider, Filter, ObjectId, Pose, Scene, Shape, StaticWorld, Triangle,
@@ -14,7 +15,7 @@ use crate::story::{Input, Space, Story};
 const ACTIONS: [(&str, f32); 7] =
     [("idle", 1.0), ("walk", 1.0), ("run", 0.6), ("talk", 2.0), ("turn", 0.5), ("flinch", 0.5), ("study", 1.0)];
 const CHARACTERS: [CharacterNames; 1] = [CharacterNames { name: "guard", actions: &ACTIONS }];
-const NAMES: Names = Names { characters: &CHARACTERS, noises: &["shot"] };
+const NAMES: Names = Names { characters: &CHARACTERS, noises: &["shot"], ..Names::NONE };
 
 fn points(list: &[(&str, f32, f32)], links: &[(&str, &str)]) -> String {
     let points: String = list.iter().map(|(n, x, z)| format!("(name:\"{n}\",at:({x:?},0.0,{z:?})),")).collect();
@@ -32,7 +33,7 @@ fn route(mode: &str, stops: &[&str]) -> String {
 }
 
 fn npcs(points: &str, files: &[(&str, &str)]) -> (Npcs, Bodies) {
-    let set = NpcSet::parse(points, files, &NAMES).unwrap_or_else(|e| panic!("{e:?}"));
+    let set = NpcSet::parse(points, files, &NAMES, &[]).unwrap_or_else(|e| panic!("{e:?}"));
     let mut bodies = Bodies::new(BodiesConfig::default());
     let mut n = Npcs::new(set, &mut bodies).unwrap();
     n.log = false;
@@ -70,7 +71,7 @@ fn run(n: &mut Npcs, b: &mut Bodies, world: &StaticWorld, input: &NpcInput, step
     events
 }
 
-fn arrivals(events: &[(u32, NpcEvent)], npc: u8) -> Vec<(u32, u8)> {
+fn arrivals(events: &[(u32, NpcEvent)], npc: usize) -> Vec<(u32, u8)> {
     events
         .iter()
         .filter_map(|&(s, e)| match e {
@@ -389,7 +390,7 @@ fn a_reaction_inside_a_talk_returns_to_the_talk() {
     run(&mut n, &mut b, &world, &input(), 10);
     let text = ron::to_string(&n.save()).unwrap();
     let (mut other, mut c) = new();
-    other.load(&ron::from_str(&text).unwrap(), &world, &mut c).unwrap();
+    other.restore(&ron::from_str(&text).unwrap(), &world, &mut c).unwrap();
     run(&mut other, &mut c, &world, &input(), 60);
     assert_eq!(other.state(0), talk);
     other.end_talk(0);
@@ -398,7 +399,7 @@ fn a_reaction_inside_a_talk_returns_to_the_talk() {
     // A talk partner kept outside a reaction is not a state the module makes.
     let bad = text.replace("state:React(", "state:Idle,unused:(");
     assert_ne!(bad, text);
-    assert!(other.load(&ron::from_str(&bad).unwrap(), &world, &mut c).is_err());
+    assert!(other.restore(&ron::from_str(&bad).unwrap(), &world, &mut c).is_err());
 }
 
 fn crate_body(bodies: &mut Bodies, at: Vec3, half: f32) -> crate::core::pool::Handle<crate::physics::Body> {
@@ -497,7 +498,7 @@ fn save_and_load_put_the_bodies_back() {
     assert_eq!(n.damage(&d, &mut b), Outcome::Died);
     let dead = n.save();
     for (save, count) in [(&alive, 4), (&dead, 3), (&alive, 4)] {
-        n.load(save, &world, &mut b).unwrap();
+        n.restore(save, &world, &mut b).unwrap();
         assert_eq!(b.colliders().len(), count);
         for i in 0..n.len() {
             let Some(body) = n.body(i) else { continue };
@@ -577,7 +578,7 @@ fn save_and_load_in_the_middle_of_a_route() {
     assert_eq!(n.damage(&hit, &mut b), Outcome::Hurt);
     let text = ron::to_string(&n.save()).unwrap();
     let (mut other, mut c, _) = busy();
-    other.load(&ron::from_str(&text).unwrap(), &world, &mut c).unwrap();
+    other.restore(&ron::from_str(&text).unwrap(), &world, &mut c).unwrap();
     assert_eq!(other.health(1).unwrap().current(), 30.0);
     assert_eq!(other.state(1), n.state(1));
     run(&mut n, &mut b, &world, &input(), 600);
@@ -654,18 +655,18 @@ fn turns_on_the_spot_and_matches_foot_speed() {
     assert!((n.anim(0).rate - 2.0).abs() < 0.05, "{}", n.anim(0).rate);
 }
 
-fn codes(errors: Vec<EngineError>) -> Vec<&'static str> {
+fn codes(errors: Errors) -> Vec<&'static str> {
     errors.iter().map(|e| e.info.code).collect()
 }
 
-fn parse_errors(points: &str, files: &[(&str, &str)]) -> Vec<EngineError> {
-    NpcSet::parse(points, files, &NAMES).err().expect("must fail")
+fn parse_errors(points: &str, files: &[(&str, &str)]) -> Errors {
+    NpcSet::parse(points, files, &NAMES, &[]).err().expect("must fail")
 }
 
 #[test]
 fn every_error_code() {
     let good = points(&[("gate", 0.0, 0.0), ("yard", 5.0, 0.0)], &[]);
-    let missing = NpcSet::load_dir("/no/such/npcs", &NAMES).err().unwrap();
+    let missing = NpcSet::load_dir("/no/such/npcs", &NAMES, &[]).err().unwrap();
     assert_eq!(codes(missing), ["E1050"]);
     assert_eq!(codes(parse_errors("(points: 3)", &[])), ["E1051"]);
     assert_eq!(codes(parse_errors(&good, &[("g", "(")])), ["E1051"]);
@@ -693,16 +694,16 @@ fn every_error_code() {
 
     let world = StaticWorld::build(&floor(), &[wall(1, (2.0, -5.0), (3.0, 5.0)), wall(2, (-0.5, -0.5), (0.5, 0.5))]);
     let (mut n, _) = npcs(&good, &[("g", &npc("gate", &route("Once", &["yard"])))]);
-    let found = codes(n.check(Scene { world: &world, moving: &[] }));
+    let found = codes(n.check(Scene { world: &world, moving: &[] }).unwrap_err());
     assert!(found.contains(&"E1055") && found.contains(&"E1057"), "{found:?}");
 
     let mut save = n.save();
     let other = points(&[("gate", 0.0, 0.0)], &[]);
     let (mut small, mut sb) = npcs(&other, &[("g", &npc("gate", ""))]);
-    let e = small.load(&save, &world, &mut sb).unwrap_err();
+    let e = small.restore(&save, &world, &mut sb).unwrap_err();
     assert_eq!(e.info.code, "E1056");
     save = small.save();
-    assert!(small.load(&save, &world, &mut sb).is_ok());
+    assert!(small.restore(&save, &world, &mut sb).is_ok());
 
     let s = Story::from_sources(&[("s.ron", r#"(points: ["yrad"])"#), ("lang/en.ron", "{}")]).unwrap();
     let errors = n.bind(&s).unwrap_err();

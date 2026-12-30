@@ -93,7 +93,7 @@ impl World {
                 Target { pos: [-30.0, 20.0], hp: 1000, hits_taken: 0, scans_in_range: 0 },
                 Target { pos: [0.0, 50.0], hp: 1000, hits_taken: 0, scans_in_range: 0 },
             ],
-            hits: EventQueue::from_spec(&HitReactionSystem::SPEC),
+            hits: EventQueue::new(64, WhenFull::Reject),
             total_fired: 0,
             total_hits: 0,
         }
@@ -112,13 +112,7 @@ impl World {
 
 struct PlayerMoveSystem;
 impl System<World> for PlayerMoveSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "player_move",
-        budget_us: 50,
-        rate: Rate::EveryStep,
-        capacity: 1,
-        when_full: WhenFull::Reject,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "player_move", budget_us: 50, rate: Rate::EveryStep };
 
     fn run(&mut self, world: &mut World, ctx: StepContext) {
         let speed = if world.input.held(world.sprint_id) { 8.0 } else { 4.0 };
@@ -131,13 +125,7 @@ impl System<World> for PlayerMoveSystem {
 
 struct BulletFireSystem;
 impl System<World> for BulletFireSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "bullet_fire",
-        budget_us: 50,
-        rate: Rate::Hz(20),
-        capacity: BULLET_CAPACITY,
-        when_full: WhenFull::RecycleOldest,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "bullet_fire", budget_us: 50, rate: Rate::Hz(20) };
 
     fn run(&mut self, world: &mut World, _ctx: StepContext) {
         let dir_y = if world.input.held(world.fire_id) { 0.25 } else { 0.0 };
@@ -152,13 +140,7 @@ impl System<World> for BulletFireSystem {
 
 struct BulletUpdateSystem;
 impl System<World> for BulletUpdateSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "bullet_update",
-        budget_us: 150,
-        rate: Rate::EveryStep,
-        capacity: BULLET_CAPACITY,
-        when_full: WhenFull::RecycleOldest,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "bullet_update", budget_us: 150, rate: Rate::EveryStep };
 
     fn run(&mut self, world: &mut World, ctx: StepContext) {
         let targets = &world.targets;
@@ -185,13 +167,7 @@ impl System<World> for BulletUpdateSystem {
 
 struct HitReactionSystem;
 impl EventSystem<World, Hit> for HitReactionSystem {
-    const SPEC: SystemSpec = SystemSpec {
-        name: "hit_reaction",
-        budget_us: 50,
-        rate: Rate::Event,
-        capacity: 64,
-        when_full: WhenFull::Reject,
-    };
+    const SPEC: SystemSpec = SystemSpec { name: "hit_reaction", budget_us: 50, rate: Rate::Event };
 
     fn queue(world: &World) -> &EventQueue<Hit> {
         &world.hits
@@ -213,8 +189,7 @@ impl EventSystem<World, Hit> for HitReactionSystem {
 
 struct TargetScanSystem;
 impl System<World> for TargetScanSystem {
-    const SPEC: SystemSpec =
-        SystemSpec { name: "target_scan", budget_us: 60, rate: Rate::Hz(10), capacity: 6, when_full: WhenFull::Reject };
+    const SPEC: SystemSpec = SystemSpec { name: "target_scan", budget_us: 60, rate: Rate::Hz(10) };
 
     fn run(&mut self, world: &mut World, _ctx: StepContext) {
         let [px, py] = world.player_pos;

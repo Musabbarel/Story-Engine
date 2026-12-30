@@ -93,15 +93,6 @@ impl<T: Copy> Producer<T> {
 }
 
 impl<T> Consumer<T> {
-    pub fn len(&self) -> usize {
-        let head = self.ring.head.load(Ordering::Relaxed);
-        self.ring.tail.load(Ordering::Acquire).wrapping_sub(head)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     pub fn pop(&mut self) -> Option<T> {
         let head = self.ring.head.load(Ordering::Relaxed);
         let tail = self.ring.tail.load(Ordering::Acquire);

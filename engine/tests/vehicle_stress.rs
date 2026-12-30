@@ -2,6 +2,7 @@
 use glam::{Quat, Vec3};
 use serde_json::{from_value, json, to_value};
 use std::sync::OnceLock;
+use story_engine::core::names::Names;
 use story_engine::{
     core::{
         event::EventQueue,
@@ -31,6 +32,7 @@ fn data() -> &'static VehicleSet {
                 "boat_step",
             ],
             parts: &["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"],
+            ..Names::NONE
         };
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/vehicles");
         VehicleSet::load_dir(dir, &names).unwrap()
@@ -272,7 +274,7 @@ fn wall_pile_and_wedge() {
 }
 
 fn head_on<M: VehicleModel>(
-    spawn: impl Fn(&VehicleDef, Pose, &mut Bodies) -> Result<Vehicle<M>, story_engine::core::error::EngineError>,
+    spawn: impl Fn(&VehicleDef, Pose, &mut Bodies) -> Result<Vehicle<M>, story_engine::core::error::Errors>,
     def: &VehicleDef,
     w: StaticWorld,
     mut water: Option<Water>,
@@ -625,7 +627,7 @@ fn vehicle_limits() {
             $(bounds(stringify!($field $(.$sub)*), $lo, $hi, |x| {
                 let mut v = boat_def().clone();
                 v.$field $(.$sub)* = x;
-                v.check().is_empty()
+                v.check().is_ok()
             });)*
         };
     }
@@ -648,7 +650,7 @@ fn vehicle_limits() {
                 let mut v = $base.clone();
                 let DriveDef::$kind(d) = &mut v.drive else { unreachable!() };
                 d.$field = x;
-                v.check().is_empty()
+                v.check().is_ok()
             });)*
         };
     }
@@ -701,13 +703,13 @@ fn vehicle_limits() {
         let DriveDef::Wheeled(d) = &mut v.drive else { unreachable!() };
         d.spring_stiffness = 100000.;
         d.suspension_rest = x;
-        v.check().is_empty()
+        v.check().is_ok()
     });
     bounds("gear", 0.1, 20., |x| {
         let mut v = car_def().clone();
         let DriveDef::Wheeled(d) = &mut v.drive else { unreachable!() };
         d.gears = vec![x];
-        v.check().is_empty()
+        v.check().is_ok()
     });
     for field in 0..4 {
         bounds("local offset", -30., 30., |x| {
@@ -723,7 +725,7 @@ fn vehicle_limits() {
                     c.wheel_mounts[0].y = x;
                 }
             }
-            v.check().is_empty()
+            v.check().is_ok()
         });
     }
     for (field, lo, hi) in [("fov", 25_f32, 120_f32), ("steer", 5., 65.), ("slip", 5., 75.), ("rudder", 5., 65.)] {
@@ -738,7 +740,7 @@ fn vehicle_limits() {
                     _ => v.camera.fov_y = angle,
                 },
             }
-            assert_eq!(v.check().is_empty(), (lo..=hi).contains(&x), "{field} {x}");
+            assert_eq!(v.check().is_ok(), (lo..=hi).contains(&x), "{field} {x}");
         }
     }
 }
@@ -747,19 +749,19 @@ fn array_limits() {
     for n in 0..=9 {
         let mut v = car_def().clone();
         v.seat.exits.resize(n, Vec3::ZERO);
-        assert_eq!(v.check().is_empty(), (1..=6).contains(&n));
+        assert_eq!(v.check().is_ok(), (1..=6).contains(&n));
         let mut v = boat_def().clone();
         let DriveDef::Boat(d) = &mut v.drive else { unreachable!() };
         d.pontoons.resize(n, Vec3::ZERO);
-        assert_eq!(v.check().is_empty(), (4..=MAX_PONTOONS).contains(&n));
+        assert_eq!(v.check().is_ok(), (4..=MAX_PONTOONS).contains(&n));
         let mut v = car_def().clone();
         let DriveDef::Wheeled(d) = &mut v.drive else { unreachable!() };
         d.gears = (1..=n).rev().map(|i| i as f32).collect();
-        assert_eq!(v.check().is_empty(), (1..=8).contains(&n));
+        assert_eq!(v.check().is_ok(), (1..=8).contains(&n));
         let mut v = car_def().clone();
         let DriveDef::Wheeled(d) = &mut v.drive else { unreachable!() };
         d.wheel_mounts.resize(n, Vec3::ZERO);
-        assert_eq!(v.check().is_empty(), n == 4);
+        assert_eq!(v.check().is_ok(), n == 4);
     }
 }
 
@@ -841,7 +843,7 @@ fn water_and_road_limits() {
                 "curb_width" => t.curb_width = x,
                 _ => t.wall_height = x,
             }
-            r.check().is_empty()
+            r.check().is_ok()
         });
     }
 }

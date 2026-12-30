@@ -11,9 +11,10 @@ use story_engine::anim::{
 };
 use story_engine::audio::{Audio, Bus, PlayOptions};
 use story_engine::combat::{
-    Ballistics, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, NOBODY, Names, Weapon, WeaponInput,
+    Ballistics, ClipInfo, Damage, Death, Health, ItemSet, Marker, Markers, NOBODY, Weapon, WeaponInput,
 };
 use story_engine::core::event::EventQueue;
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Collider, ObjectId, Pose, Scene, Shape, StaticWorld};
 use story_engine::save::SaveStore;
@@ -122,9 +123,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sounds: &["shot", "click"],
         clips: &item_clips,
         kinds: &["bullet"],
-        events: &[],
+        ..Names::NONE
     };
-    let items = ItemSet::load_dir(&items_dir, &names).map_err(|e| format!("{e:?}"))?;
+    let items = ItemSet::load_dir(&items_dir, &names)?;
     let pistol = items.get("pistol").expect("pistol");
 
     // 3. Animation: 1 bone + 1 socket + 1 clip with marker
@@ -149,8 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ])"#,
         &[("fire_clip", &anim_clip)],
         &event_names,
-    )
-    .map_err(|e| format!("{e:?}"))?;
+    )?;
     let fire_action = character.action("fire").expect("fire action");
 
     // 4. Audio (offline)
@@ -198,7 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.step = step;
 
             // Story step: enter box at step 5, choose option 0 once choices open
-            let pos = if step < 5 { [10.0, 0.0, 0.0] } else { [0.0, 0.0, 0.0] };
+            let pos = if step < 5 { Vec3::new(10.0, 0.0, 0.0) } else { Vec3::ZERO };
             let choose = if !story.choices().is_empty() { Some(0) } else { None };
             story.step(&StoryInput { player: pos, look: None, use_held: false, choose, skip: false });
             for _ev in story.events.drain() {}
@@ -304,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Run B: reload from step 40 save and re-run 40..100
     let loaded = store.load("mid")?;
-    story.load(&loaded.story)?;
+    story.restore(&loaded.story)?;
     let mut state_b = loaded.game;
     let mut health_b = Health::new(100.0, 0.0);
     // Apply damage already taken before checkpoint

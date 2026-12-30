@@ -8,8 +8,8 @@ use std::{fs, path::Path};
 use story_engine::{
     core::measure::Scopes,
     render::{
-        Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
-        TextureData,
+        Camera, DrawItem, DrawList, Environment, Layers, MaterialDesc, RenderConfig, Renderer, Texture,
+        TextureArrayDesc, TextureData,
     },
 };
 use story_engine_pack::{Package, build};
@@ -170,7 +170,7 @@ fn render(dir: &Path, examples: &[Package]) -> Result<(), Box<dyn std::error::Er
     let mut scopes = Scopes::default();
     let env = Environment::default();
     for _ in 0..3 {
-        renderer.draw(size, &camera, &env, &draws, &mut scopes)?;
+        renderer.draw(size, &camera, &env, &draws, &Layers::default(), &mut scopes)?;
     }
     renderer.save_png(&dir.join("fracture.png"))?;
     Ok(())

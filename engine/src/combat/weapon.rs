@@ -143,7 +143,7 @@ impl Weapon {
 
     /// Takes over a saved state of the same `item`. A save is untrusted: every field is checked
     /// first and a bad one changes nothing (E1302).
-    pub fn restore(&mut self, item: &Item, save: &WeaponSave) -> Result<(), EngineError> {
+    pub fn restore(&mut self, save: &WeaponSave, item: &Item) -> Result<(), EngineError> {
         let full = Weapon::new(item, 0).ammo;
         let bad: Vec<&str> = [
             (save.time <= MAX_TIME, "time"),

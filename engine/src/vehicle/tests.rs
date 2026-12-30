@@ -7,6 +7,7 @@ use serde_json::json;
 use super::*;
 use crate::core::event::EventQueue;
 use crate::core::measure::{section_begin, section_end};
+use crate::core::names::Names;
 use crate::core::pool::WhenFull;
 use crate::physics::{
     Bodies, BodiesConfig, BodiesSave, BodyDesc, Character, CharacterConfig, Collider, Impact, Pose, Shape, StaticWorld,
@@ -58,6 +59,7 @@ fn ron_reports_all_errors_and_closest_typo_in_one_run() {
         models: &["sedan", "skiff", "truck"],
         sounds: &["v6_loop", "tire_skid", "door_open"],
         parts: &["driver_seat", "steer_bone", "speed_bone"],
+        ..Names::NONE
     };
     let bad_car = r#"(
         model: "sedna",
@@ -107,6 +109,7 @@ fn ron_reports_all_errors_and_closest_typo_in_one_run() {
             "boat_step",
         ],
         parts: &["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"],
+        ..Names::NONE
     };
     let ex_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/vehicles");
     let set = VehicleSet::load_dir(ex_dir, &ex_names).expect("examples/vehicles must load cleanly");

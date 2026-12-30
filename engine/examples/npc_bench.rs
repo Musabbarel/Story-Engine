@@ -4,8 +4,9 @@ use std::time::Instant;
 use glam::Vec3;
 use story_engine::core::event::EventQueue;
 use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
-use story_engine::npc::{CharacterNames, Names, NpcEvent, NpcInput, NpcSet, Npcs};
+use story_engine::npc::{CharacterNames, NpcEvent, NpcInput, NpcSet, Npcs};
 use story_engine::physics::{Bodies, BodiesConfig, StaticWorld, Triangle};
 
 #[global_allocator]
@@ -69,7 +70,8 @@ fn main() {
 
     let near = Vec3::new(112.0, 5.0, 110.0);
     for (label, view) in [("all at 60 Hz", near), ("all at 10 Hz", Vec3::new(1000.0, 0.0, 0.0))] {
-        let set = NpcSet::parse(&text, &files, &Names { characters: &characters, noises: &[] }).expect("valid data");
+        let set =
+            NpcSet::parse(&text, &files, &Names { characters: &characters, ..Names::NONE }, &[]).expect("valid data");
         let mut bodies = Bodies::new(BodiesConfig::default());
         let mut impacts = EventQueue::new(64, WhenFull::RecycleOldest);
         let mut npcs = Npcs::new(set, &mut bodies).expect("valid config");

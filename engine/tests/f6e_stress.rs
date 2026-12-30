@@ -1,10 +1,11 @@
 //! Public-API NPC regressions. Run ignored cases separately to reproduce defects.
 use glam::Vec3;
 use serde_json::json;
+use story_engine::core::names::Names;
 use story_engine::{
     combat::{Damage, NOBODY, Outcome},
     core::{
-        error::EngineError,
+        error::Errors,
         event::EventQueue,
         measure::{CountingAlloc, section_begin, section_end},
         pool::WhenFull,
@@ -24,13 +25,13 @@ const NAMES: Names<'static> = Names {
         name: "guard",
         actions: &[("idle", 1.), ("walk", 1.), ("turn", 1.), ("talk", 1.), ("run", 1.), ("hit", 0.5)],
     }],
-    noises: &[],
+    ..Names::NONE
 };
 const MAP: &str = r#"(points:[(name:"a",at:(0,0,0)),(name:"b",at:(0,0,-6))],links:[("a","b")])"#;
 const WALK: &str = r#"(character:"guard",start:"a",walk_speed:2.0,health:10,attack:(range:1,every:1),look:(distance:5,angle:1.5707964),sight:(distance:5,angle:1.5707964),route:(mode:Loop,stops:[(point:"b"),(point:"a")]))"#;
 const IDLE: &str = r#"(character:"guard",start:"a")"#;
 
-fn errors(e: Vec<EngineError>, code: &str) {
+fn errors(e: Errors, code: &str) {
     assert!(!e.is_empty());
     for err in e {
         let s = err.to_string();
@@ -43,8 +44,8 @@ fn errors(e: Vec<EngineError>, code: &str) {
 }
 #[test]
 fn malformed() {
-    errors(NpcSet::load_dir("src/npc", &NAMES).err().unwrap(), "E1050");
-    errors(NpcSet::load_dir("Cargo.toml/no-directory", &NAMES).err().unwrap(), "E1050");
+    errors(NpcSet::load_dir("src/npc", &NAMES, &[]).err().unwrap(), "E1050");
+    errors(NpcSet::load_dir("Cargo.toml/no-directory", &NAMES, &[]).err().unwrap(), "E1050");
     for (map, file, code) in [
         (MAP.into(), "(".into(), "E1051"),
         (MAP.replace("\"a\",\"b\"", "\"a\",\"bb\""), WALK.into(), "E1052"),
@@ -55,16 +56,19 @@ fn malformed() {
         (MAP.into(), WALK.replace("health:10", "health:-1"), "E1053"),
         (MAP.into(), WALK.replace("(point:\"b\"),(point:\"a\")", ""), "E1053"),
     ] {
-        errors(NpcSet::parse(&map, &[("g", &file)], &NAMES).err().unwrap(), code)
+        errors(NpcSet::parse(&map, &[("g", &file)], &NAMES, &[]).err().unwrap(), code)
     }
     let ids: Vec<_> = (0..17).map(|i| i.to_string()).collect();
     let files: Vec<_> = ids.iter().map(|s| (s.as_str(), WALK)).collect();
-    assert!(NpcSet::parse(MAP, &files[..16], &NAMES).is_ok());
-    errors(NpcSet::parse(MAP, &files, &NAMES).err().unwrap(), "E1054");
+    assert!(NpcSet::parse(MAP, &files[..16], &NAMES, &[]).is_ok());
+    errors(NpcSet::parse(MAP, &files, &NAMES, &[]).err().unwrap(), "E1054");
 }
 #[test]
 fn duplicate_actor() {
-    errors(NpcSet::parse(MAP, &[("g", WALK), ("g", IDLE)], &NAMES).err().expect("ambiguous actor accepted"), "E1053");
+    errors(
+        NpcSet::parse(MAP, &[("g", WALK), ("g", IDLE)], &NAMES, &[]).err().expect("ambiguous actor accepted"),
+        "E1053",
+    );
 }
 
 struct Sim {
@@ -84,7 +88,7 @@ fn floor(extra: &[Collider]) -> StaticWorld {
 impl Sim {
     fn new(map: &str, file: &str) -> Self {
         let mut b = Bodies::new(BodiesConfig { bodies: 8, contacts: 32, ..Default::default() });
-        let mut n = Npcs::new(NpcSet::parse(map, &[("g", file)], &NAMES).unwrap(), &mut b).unwrap();
+        let mut n = Npcs::new(NpcSet::parse(map, &[("g", file)], &NAMES, &[]).unwrap(), &mut b).unwrap();
         n.log = false;
         Self {
             n,
@@ -132,7 +136,7 @@ impl Sim {
         }
     }
     fn restore(&mut self, s: &NpcsSave) {
-        self.n.load(s, &self.w, &mut self.b).unwrap()
+        self.n.restore(s, &self.w, &mut self.b).unwrap()
     }
 }
 const B: NpcEvent = NpcEvent::Arrived { npc: 0, point: 1 };
@@ -142,14 +146,14 @@ fn disconnected_in_clear_space() {
     let issues = s.n.check(Scene { world: &s.w, moving: s.b.colliders() });
     let events = s.run(2);
     if events.contains(&NpcEvent::Unreachable { npc: 0, point: 1 }) {
-        errors(issues, "E1055");
+        errors(issues.unwrap_err(), "E1055");
     }
 }
 #[test]
 fn disconnected_and_single_stop() {
     let mut s = Sim::new(&MAP.replace("(\"a\",\"b\")", ""), WALK);
     s.w = floor(&[slab(Vec3::new(0., 1., -3.), Vec3::new(5., 1., 0.1))]);
-    errors(s.n.check(Scene { world: &s.w, moving: s.b.colliders() }), "E1055");
+    errors(s.n.check(Scene { world: &s.w, moving: s.b.colliders() }).unwrap_err(), "E1055");
     assert!(s.run(2).contains(&NpcEvent::Unreachable { npc: 0, point: 1 }));
     for mode in ["Once", "PingPong", "Loop"] {
         let mut s = Sim::new(MAP, &WALK.replace(",(point:\"a\")", "").replace("Loop", mode));
@@ -421,7 +425,7 @@ fn invalid_saves_are_atomic() {
         let mut v = raw.clone();
         *v.pointer_mut(path).unwrap() = value;
         let save = serde_json::from_value(v).unwrap();
-        errors(vec![s.n.load(&save, &s.w, &mut s.b).unwrap_err()], "E1056");
+        errors(s.n.restore(&save, &s.w, &mut s.b).unwrap_err().into(), "E1056");
         assert_eq!(serde_json::to_value(s.n.save()).unwrap(), raw);
     }
 }
@@ -429,8 +433,8 @@ fn hostile(s: &mut Sim, path: &str, value: serde_json::Value) {
     let mut raw = serde_json::to_value(s.n.save()).unwrap();
     *raw.pointer_mut(path).unwrap() = value;
     let save = serde_json::from_value(raw).unwrap();
-    match s.n.load(&save, &s.w, &mut s.b) {
-        Err(e) => errors(vec![e], "E1056"),
+    match s.n.restore(&save, &s.w, &mut s.b) {
+        Err(e) => errors(e.into(), "E1056"),
         Ok(()) => {
             s.tick();
             panic!("accepted {path}")
@@ -470,7 +474,7 @@ fn allocations() {
 #[test]
 fn long_route() {
     let file = WALK.replace("Loop", "Once").replace(r#"(point:"b"),(point:"a")"#, &r#"(point:"a"),"#.repeat(257));
-    match NpcSet::parse(MAP, &[("g", &file)], &NAMES) {
+    match NpcSet::parse(MAP, &[("g", &file)], &NAMES, &[]) {
         Err(e) => errors(e, "E1054"),
         Ok(_) => {
             let mut s = Sim::new(MAP, &file);

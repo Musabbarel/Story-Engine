@@ -18,7 +18,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window};
 use super::level::fail;
 use crate::app::{Program, run_program};
 use crate::audio::{Audio, Bus};
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 use crate::core::input::{
     ActionMap, GamepadPoller, InputConfig, InputSampler, RawEvent, Recorder, Replayer, StepInput, winit_edge,
 };
@@ -49,7 +49,7 @@ pub trait FirstPerson {
     /// Where the player's feet are, for the report.
     fn position(&self) -> glam::Vec3;
     /// Saves go here from now on.
-    fn set_save_dir(&mut self, dir: &Path) -> Result<(), EngineError>;
+    fn set_save_dir(&mut self, dir: &Path) -> Result<(), Errors>;
     /// The player's "camera dip" setting.
     fn set_camera_effects(&mut self, on: bool);
     fn menu_choice(&self) -> Option<MenuChoice> {
@@ -61,12 +61,12 @@ pub trait FirstPerson {
     fn sounds(&mut self, audio: &mut Audio);
 
     /// Makes what drawing needs; may load in the background until `ready`.
-    fn load(&mut self, renderer: &mut Renderer) -> Result<(), EngineError>;
+    fn load(&mut self, renderer: &mut Renderer) -> Result<(), Errors>;
     fn ready(&self) -> bool;
     /// The HUD's draw list; the runner draws the pause menu into it.
     fn ui(&mut self) -> &mut Ui<'static>;
     /// The scene at `alpha` between the last two steps, for a screen of `size` pixels.
-    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), EngineError>;
+    fn prepare(&mut self, renderer: &mut Renderer, size: (u32, u32), alpha: f32) -> Result<(), Errors>;
     /// Draws what `prepare` built, under the UI. With `hud_fps` it writes the HUD first; without, the UI
     /// is the runner's menu.
     fn present(
@@ -75,7 +75,7 @@ pub trait FirstPerson {
         size: (u32, u32),
         hud_fps: Option<u32>,
         scopes: &mut Scopes,
-    ) -> Result<Outcome, EngineError>;
+    ) -> Result<Outcome, Errors>;
 }
 
 /// What names the program.
@@ -339,7 +339,7 @@ impl<G: FirstPerson> Session<G> {
         alpha: f32,
         fps: u32,
         cursor: [f32; 2],
-    ) -> Result<Outcome, EngineError> {
+    ) -> Result<Outcome, Errors> {
         self.game.prepare(renderer, size, alpha)?;
         if self.paused {
             self.menu(cursor);
@@ -398,7 +398,7 @@ fn capture(window: &Window, on: bool) -> bool {
 }
 
 impl<G: FirstPerson> Program for Play<G> {
-    fn start(&mut self, window: &Window) -> Result<(), EngineError> {
+    fn start(&mut self, window: &Window) -> Result<(), Errors> {
         let mut renderer = Renderer::new(window, &self.render)?;
         self.session.game.load(&mut renderer)?;
         let audio = Audio::open();
@@ -456,7 +456,7 @@ impl<G: FirstPerson> Program for Play<G> {
         }
     }
 
-    fn frame(&mut self, window: &Window) -> Result<bool, EngineError> {
+    fn frame(&mut self, window: &Window) -> Result<bool, Errors> {
         let Some(r) = &mut self.running else { return Ok(true) };
         let session = &mut self.session;
         if let Some(pad) = &mut r.gamepad {
@@ -507,15 +507,14 @@ impl<G: FirstPerson> Program for Play<G> {
     }
 }
 
-fn play<G: FirstPerson>(about: &About, record: Option<PathBuf>, mut game: G) -> Result<(), Vec<EngineError>> {
-    let one = |e: EngineError| vec![e];
-    let dir = data_dir(about.game_id).map_err(one)?;
-    game.set_save_dir(&dir).map_err(one)?;
-    let store = SaveStore::open_in(&dir, about.version).map_err(one)?;
-    let session = Session::new(game, record, Some(store)).map_err(one)?;
+fn play<G: FirstPerson>(about: &About, record: Option<PathBuf>, mut game: G) -> Result<(), Errors> {
+    let dir = data_dir(about.game_id)?;
+    game.set_save_dir(&dir)?;
+    let store = SaveStore::open_in(&dir, about.version)?;
+    let session = Session::new(game, record, Some(store))?;
     let mut program = Play { session, render: about.render.clone(), running: None };
-    run_program(about.title, (1280, 720), &mut program).map_err(one)?;
-    program.session.save_record().map_err(one)
+    run_program(about.title, (1280, 720), &mut program)?;
+    Ok(program.session.save_record()?)
 }
 
 #[derive(serde::Serialize)]
@@ -531,32 +530,27 @@ impl MeanP99Max {
     }
 }
 
-fn headless<G: FirstPerson>(
-    about: &About,
-    o: Options,
-    load: impl FnOnce() -> Result<G, Vec<EngineError>>,
-) -> Result<(), Vec<EngineError>> {
-    let one = |e: EngineError| vec![e];
+fn headless<G: FirstPerson>(about: &About, o: Options, load: impl FnOnce() -> Result<G, Errors>) -> Result<(), Errors> {
     let start = Instant::now();
     let mut game = load()?;
     // Never the player's own saves.
     let saves = std::env::temp_dir().join(format!("{}-{}", about.binary, std::process::id()));
-    game.set_save_dir(&saves).map_err(one)?;
-    let mut session = Session::new(game, o.record, None).map_err(one)?;
+    game.set_save_dir(&saves)?;
+    let mut session = Session::new(game, o.record, None)?;
     let mut replay = match &o.input {
-        Some(path) => Some(Replayer::load(path, session.game.action_map()).map_err(one)?),
+        Some(path) => Some(Replayer::load(path, session.game.action_map())?),
         None => None,
     };
     let size = o.size.unwrap_or((1280, 720));
-    let mut renderer = Renderer::headless(size, &about.render).map_err(one)?;
-    session.game.load(&mut renderer).map_err(one)?;
+    let mut renderer = Renderer::headless(size, &about.render)?;
+    session.game.load(&mut renderer)?;
     let wait = Instant::now();
     while !session.game.ready() {
         if wait.elapsed() > LOAD_LIMIT {
             let limit = "true once loaded; levels only arrive while `present` draws, so never skip it";
-            return Err(vec![fail("FirstPerson::ready", format!("false for {LOAD_LIMIT:?}"), limit)]);
+            return Err(fail("FirstPerson::ready", format!("false for {LOAD_LIMIT:?}"), limit).into());
         }
-        session.draw(&mut renderer, size, 1.0, 0, [0.0; 2]).map_err(one)?;
+        session.draw(&mut renderer, size, 1.0, 0, [0.0; 2])?;
     }
     let load_ms = start.elapsed().as_secs_f64() * 1e3;
     let mut audio = Audio::offline(48_000);
@@ -587,7 +581,7 @@ fn headless<G: FirstPerson>(
             session.step(input.unwrap_or_default());
         }
         let stepped = started.elapsed();
-        session.draw(&mut renderer, size, 1.0, TARGET_FPS, [0.0; 2]).map_err(one)?;
+        session.draw(&mut renderer, size, 1.0, TARGET_FPS, [0.0; 2])?;
         session.game.sounds(&mut audio);
         let allocs = measure::section_end();
         // Opening, drawing and closing the menu allocate; the measure is of the game.
@@ -609,10 +603,10 @@ fn headless<G: FirstPerson>(
         work.push(started.elapsed().as_secs_f64() * 1e3 - blocked);
         steps.push(stepped.as_secs_f64() * 1e3);
         if let Some(path) = o.screenshot.as_ref().filter(|_| n == o.at.unwrap_or(o.frames)) {
-            renderer.save_png(path).map_err(one)?;
+            renderer.save_png(path)?;
         }
     }
-    session.save_record().map_err(one)?;
+    session.save_record()?;
     let _ = std::fs::remove_dir_all(saves);
     let gpu_of = |f: fn(&GpuTimes) -> f64| MeanP99Max::of(&gpu.iter().map(f).collect::<Vec<_>>());
     let r = &renderer;
@@ -642,7 +636,7 @@ fn headless<G: FirstPerson>(
 }
 
 /// The whole `main`: reads the arguments, then plays in a window or headless. `load` builds the game.
-pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Vec<EngineError>>) -> ExitCode {
+pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Errors>) -> ExitCode {
     run_with(about, std::env::args().skip(1), load)
 }
 
@@ -650,15 +644,15 @@ pub fn run<G: FirstPerson>(about: About, load: impl FnOnce() -> Result<G, Vec<En
 pub fn run_with<G: FirstPerson>(
     about: About,
     args: impl Iterator<Item = String>,
-    load: impl FnOnce() -> Result<G, Vec<EngineError>>,
+    load: impl FnOnce() -> Result<G, Errors>,
 ) -> ExitCode {
     let result = options(about.binary, args)
-        .map_err(|e| vec![e])
+        .map_err(Errors::from)
         .and_then(|o| if o.headless { headless(&about, o, load) } else { play(&about, o.record, load()?) });
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(errors) => {
-            errors.iter().for_each(|e| eprintln!("{e}"));
+            eprintln!("{errors}");
             ExitCode::FAILURE
         }
     }

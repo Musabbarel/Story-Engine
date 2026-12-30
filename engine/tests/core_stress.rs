@@ -431,13 +431,7 @@ macro_rules! rate_sys {
     ($ty:ident, $name:literal, $hz:expr, $idx:expr) => {
         struct $ty;
         impl System<RateWorld> for $ty {
-            const SPEC: SystemSpec = SystemSpec {
-                name: $name,
-                budget_us: 100,
-                rate: Rate::Hz($hz),
-                capacity: 1,
-                when_full: WhenFull::Reject,
-            };
+            const SPEC: SystemSpec = SystemSpec { name: $name, budget_us: 100, rate: Rate::Hz($hz) };
             fn run(&mut self, world: &mut RateWorld, ctx: StepContext) {
                 world.runs[$idx] += 1;
                 world.dt_sum[$idx] += f64::from(ctx.dt);
@@ -479,55 +473,43 @@ fn scheduler_rates_7_10_13_59_over_36000_steps() {
 fn scheduler_misuse_and_budget_errors() {
     struct BadZeroHz;
     impl System<()> for BadZeroHz {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "bad_0", budget_us: 10, rate: Rate::Hz(0), capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "bad_0", budget_us: 10, rate: Rate::Hz(0) };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct Bad61Hz;
     impl System<()> for Bad61Hz {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "bad_61", budget_us: 10, rate: Rate::Hz(61), capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "bad_61", budget_us: 10, rate: Rate::Hz(61) };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct BadEventOnPeriodic;
     impl System<()> for BadEventOnPeriodic {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "bad_ev", budget_us: 10, rate: Rate::Event, capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "bad_ev", budget_us: 10, rate: Rate::Event };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct BadZeroBudget;
     impl System<()> for BadZeroBudget {
-        const SPEC: SystemSpec = SystemSpec {
-            name: "bad_budget",
-            budget_us: 0,
-            rate: Rate::EveryStep,
-            capacity: 1,
-            when_full: WhenFull::Reject,
-        };
+        const SPEC: SystemSpec = SystemSpec { name: "bad_budget", budget_us: 0, rate: Rate::EveryStep };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct BadEmptyName;
     impl System<()> for BadEmptyName {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "   ", budget_us: 10, rate: Rate::EveryStep, capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "   ", budget_us: 10, rate: Rate::EveryStep };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct Good;
     impl System<()> for Good {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "good", budget_us: 50, rate: Rate::EveryStep, capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "good", budget_us: 50, rate: Rate::EveryStep };
         fn run(&mut self, _: &mut (), _: StepContext) {}
     }
 
     struct ZeroCapEvSys;
     impl EventSystem<EventQueue<u32>, u32> for ZeroCapEvSys {
-        const SPEC: SystemSpec =
-            SystemSpec { name: "zero_cap", budget_us: 10, rate: Rate::Event, capacity: 1, when_full: WhenFull::Reject };
+        const SPEC: SystemSpec = SystemSpec { name: "zero_cap", budget_us: 10, rate: Rate::Event };
         fn queue(w: &EventQueue<u32>) -> &EventQueue<u32> {
             w
         }

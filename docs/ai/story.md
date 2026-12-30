@@ -27,7 +27,7 @@ for c in story.choices() { /* draw story.text(c.line); c.disabled = reason line 
 
 Also: `set_flag(id, value)`, `raise(event_id)`, `set_text(id, "name")`, `set_language("tr")`,
 `set_sound_seconds(id, secs)`, `flag`, `has_item`, `control_locked`, `hold_progress`, `idle`,
-`name`, `text`, `actor_name`, `save`, `load`. There is no other way to start a dialogue from
+`name`, `text`, `actor_name`, `save`, `restore`. There is no other way to start a dialogue from
 code: `raise` an event that a trigger listens to.
 
 As a system: call `step` from a `System` whose `SPEC` is `Story::SPEC`.
@@ -36,7 +36,7 @@ Types:
 
 - `Space`: `Flag`, `Text`, `Item`, `Actor`, `Sound`, `Camera`, `Anim`, `Point`, `Event`, `Dialogue`, `Trigger`,
   `Interactable`, `Sequence`, `Line`, `Checkpoint`. `story.id(space, name)` gives `Option<u16>`.
-- `Input { player: [f32; 3], look: Option<(u16, f32)>, use_held: bool, choose: Option<usize>, skip: bool }`.
+- `Input { player: Vec3, look: Option<(u16, f32)>, use_held: bool, choose: Option<usize>, skip: bool }`.
   `choose` indexes `choices()`. The list is empty until the node's line has finished; wait for
   `StoryEvent::ChoicesOpen`.
 - `flag(id)` returns `i32`; a `Bool` flag is 0 or 1.
@@ -181,16 +181,16 @@ the current one (dialogue 1, `Say` 2, `Bark` 0; a replaced bark is lost).
 
 ## Saves
 
-`save() -> SaveState` (serde; writing the file is yours), `save_into(&mut state)` reuses its buffers, `load(&state)`. Stored by name. New names
+`save() -> SaveState` (serde; writing the file is yours), `save_into(&mut state)` reuses its buffers, `restore(&state)`. Stored by name. New names
 get defaults. A missing or renamed one is E0615 and nothing changes, unless data says
 `renamed: [("old", "new")]` or `removed: ["old"]`. A save made during a sequence or dialogue is
 refused (E0615) if that timeline or the current node was edited; renames listed in `renamed` are
-not edits. After `load`, camera, fade, lock, subtitle and choices are emitted again; the first
+not edits. After `restore`, camera, fade, lock, subtitle and choices are emitted again; the first
 position test fires no volume trigger.
 
 ## Headless playthrough
 
-`play(&mut story, script) -> Result<String, StoryErrors>`: transcript plus final flags and items.
+`play(&mut story, script) -> Result<String, Errors>`: transcript plus final flags and items.
 
 | Command | Does |
 |---|---|
@@ -214,7 +214,7 @@ position test fires no volume trigger.
 
 ## Errors
 
-All load problems come in one `StoryErrors`, with `file: entry` and a suggestion for typos.
+All load problems come in one `Errors`, with `file: entry` and a suggestion for typos.
 `story-engine explain E06xx` prints cause and fix.
 
 | Code | Meaning |

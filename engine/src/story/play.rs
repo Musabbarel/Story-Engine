@@ -4,9 +4,9 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
-use super::load::{Space, StoryErrors};
+use super::load::Space;
 use super::run::{Input, Story, StoryEvent};
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 
 #[derive(Debug, Deserialize)]
 pub enum Command {
@@ -120,7 +120,7 @@ impl Player<'_> {
                 }
             }
             Command::At(p) => {
-                self.input.player = *p;
+                self.input.player = (*p).into();
                 self.step();
             }
             Command::Look(name, distance) => {
@@ -184,9 +184,9 @@ impl Player<'_> {
 }
 
 /// Runs `script` (a RON list of `Command`) on the story. The same script gives the same text.
-pub fn play(story: &mut Story, script: &str) -> Result<String, StoryErrors> {
+pub fn play(story: &mut Story, script: &str) -> Result<String, Errors> {
     let fail = |at: String, measured: String, limit: String| {
-        StoryErrors(vec![EngineError::new(error::STORY_SCRIPT, at, measured, limit)])
+        Errors(vec![EngineError::new(error::STORY_SCRIPT, at, measured, limit)])
     };
     let commands: Vec<Command> = ron::from_str(script)
         .map_err(|e| fail(format!("script:{}", e.span), e.code.to_string(), "a list of commands".into()))?;

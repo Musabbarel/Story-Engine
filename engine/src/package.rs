@@ -214,7 +214,7 @@ fn read_words<T: Word>(data: &[u8], count: usize, section: &str) -> Result<Vec<T
 }
 
 /// Bytes of one mip of a BC texture.
-pub fn mip_bytes(format: u32, width: u32, height: u32) -> u64 {
+pub(crate) fn mip_bytes(format: u32, width: u32, height: u32) -> u64 {
     u64::from(width.div_ceil(4)) * u64::from(height.div_ceil(4)) * if format == 1 { 8 } else { 16 }
 }
 

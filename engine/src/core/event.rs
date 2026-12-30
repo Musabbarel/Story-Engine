@@ -2,7 +2,7 @@
 //!
 //! # Event lifetime relative to the fixed 60 Hz step
 //!
-//! * All ring storage is allocated once in [`EventQueue::new`] (or [`EventQueue::from_spec`]).
+//! * All ring storage is allocated once in [`EventQueue::new`].
 //!   [`EventQueue::push`], [`EventQueue::drain`], [`EventQueue::read`] and [`EventQueue::pop_for`]
 //!   never allocate on the heap.
 //! * **Multi-subscriber mode** (used by [`crate::core::system::Scheduler`]): each subscriber
@@ -28,7 +28,6 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::pool::WhenFull;
-use crate::core::system::SystemSpec;
 
 static NEXT_QUEUE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -130,11 +129,6 @@ impl<T> EventQueue<T> {
             cursors: Vec::new(),
             stats: EventStats { capacity, ..EventStats::default() },
         }
-    }
-
-    /// Builds an event queue using `spec.capacity` and `spec.when_full`.
-    pub fn from_spec(spec: &SystemSpec) -> Self {
-        Self::new(spec.capacity, spec.when_full)
     }
 
     pub fn capacity(&self) -> usize {

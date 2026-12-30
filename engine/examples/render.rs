@@ -5,7 +5,7 @@ use glam::{Mat4, Vec2, Vec3};
 use story_engine::core::error::EngineError;
 use story_engine::core::measure::Scopes;
 use story_engine::render::{
-    Camera, DrawItem, DrawList, Environment, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
+    Camera, DrawItem, DrawList, Environment, Layers, MaterialDesc, RenderConfig, Renderer, Texture, TextureArrayDesc,
     TextureData, Vertex,
 };
 
@@ -50,7 +50,7 @@ fn main() -> Result<(), EngineError> {
             let z = (i / 10) as f32 * -2.0;
             draws.push(DrawItem::new(mesh, material, Mat4::from_translation(Vec3::new(x, 0.0, z))))?;
         }
-        renderer.draw((1280, 720), &camera, &env, &draws, &mut scopes)?;
+        renderer.draw((1280, 720), &camera, &env, &draws, &Layers::default(), &mut scopes)?;
     }
     println!("{:?}", renderer.stats());
     renderer.save_png(Path::new("target/example_render.png"))

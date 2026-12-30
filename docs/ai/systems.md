@@ -2,7 +2,7 @@
 
 Files: `engine/src/core/system.rs`, `engine/src/core/event.rs`. Pools: see `pools.md`. Arenas and fixed step: see `core.md`.
 
-Every gameplay system must declare its cost and bounds up front in `SystemSpec`. Omitting any field (`name`, `budget_us`, `rate`, `capacity`, `when_full`) fails at compile time (`SystemSpec` does not implement `Default`).
+Every gameplay system must declare its cost up front in `SystemSpec`. Omitting any field (`name`, `budget_us`, `rate`) fails at compile time (`SystemSpec` does not implement `Default`). The bounds belong to the storage the system works on: `Pool::new(capacity, when_full)` and `EventQueue::new(capacity, when_full)`.
 
 ## Decision Order Before Writing a System
 
@@ -26,8 +26,6 @@ pub struct SystemSpec {
     pub name: &'static str,
     pub budget_us: u32,
     pub rate: Rate,
-    pub capacity: usize,
-    pub when_full: WhenFull,
 }
 pub struct StepContext { pub step: u64, pub dt: f32, pub step_dt: f32 }
 
@@ -43,7 +41,7 @@ pub trait EventSystem<W, E> {
 }
 
 // EventQueue<T>: allocated once, zero steady-state heap allocations.
-EventQueue::<T>::new(capacity, when_full)      EventQueue::<T>::from_spec(&Sys::SPEC)
+EventQueue::<T>::new(capacity, when_full)
 queue.push(event) -> PushOutcome               // Stored | RecycledOldest | Skipped | Rejected
 queue.read(sub) -> ReadIter<'_, T>             // multi-subscriber exact-once FIFO (&T)
 queue.pop_for(sub) -> Option<T>                // T: Clone; releases borrow between iterations
@@ -77,7 +75,7 @@ Each subscriber registered via `add_event_system` (or `queue.subscribe()`) gets 
 // WRONG: wastes CPU every step polling unchanged flags.
 impl System<World> for BadDoorSystem {
     const SPEC: SystemSpec = SystemSpec {
-        name: "bad_door", budget_us: 50, rate: Rate::EveryStep, capacity: 32, when_full: WhenFull::Reject,
+        name: "bad_door", budget_us: 50, rate: Rate::EveryStep,
     };
     fn run(&mut self, world: &mut World, _ctx: StepContext) {
         for door in &mut world.doors {
@@ -96,7 +94,7 @@ impl System<World> for BadDoorSystem {
 // RIGHT: 0 runs on quiet frames; multiple systems can subscribe to UnlockDoor independently.
 impl EventSystem<World, UnlockDoor> for DoorUnlockSystem {
     const SPEC: SystemSpec = SystemSpec {
-        name: "door_unlock", budget_us: 30, rate: Rate::Event, capacity: 16, when_full: WhenFull::Reject,
+        name: "door_unlock", budget_us: 30, rate: Rate::Event,
     };
     fn queue(w: &World) -> &EventQueue<UnlockDoor> { &w.unlock_events }
     fn queue_mut(w: &mut World) -> &mut EventQueue<UnlockDoor> { &mut w.unlock_events }
@@ -199,7 +197,7 @@ struct CheckpointWorld {
 struct GateUnlockSystem;
 impl EventSystem<CheckpointWorld, PassportStamped> for GateUnlockSystem {
     const SPEC: SystemSpec = SystemSpec {
-        name: "gate_unlock", budget_us: 30, rate: Rate::Event, capacity: 8, when_full: WhenFull::Reject,
+        name: "gate_unlock", budget_us: 30, rate: Rate::Event,
     };
     fn queue(w: &CheckpointWorld) -> &EventQueue<PassportStamped> { &w.stamped }
     fn queue_mut(w: &mut CheckpointWorld) -> &mut EventQueue<PassportStamped> { &mut w.stamped }
@@ -214,7 +212,7 @@ impl EventSystem<CheckpointWorld, PassportStamped> for GateUnlockSystem {
 struct GuardLookSystem;
 impl System<CheckpointWorld> for GuardLookSystem {
     const SPEC: SystemSpec = SystemSpec {
-        name: "guard_look", budget_us: 80, rate: Rate::Hz(10), capacity: 4, when_full: WhenFull::Reject,
+        name: "guard_look", budget_us: 80, rate: Rate::Hz(10),
     };
     fn run(&mut self, world: &mut CheckpointWorld, ctx: StepContext) {
         const NEAR_SQ: f32 = 12.0 * 12.0;
@@ -231,7 +229,7 @@ impl System<CheckpointWorld> for GuardLookSystem {
 struct BarrierSlideSystem;
 impl System<CheckpointWorld> for BarrierSlideSystem {
     const SPEC: SystemSpec = SystemSpec {
-        name: "barrier_slide", budget_us: 40, rate: Rate::EveryStep, capacity: 4, when_full: WhenFull::RecycleOldest,
+        name: "barrier_slide", budget_us: 40, rate: Rate::EveryStep,
     };
     fn run(&mut self, world: &mut CheckpointWorld, ctx: StepContext) {
         let gate_open = &mut world.gate_open;
@@ -253,8 +251,8 @@ fn main() {
             Guard { pos: [-60.0, 15.0], alert: 0.0 },
         ],
         gate_open: [0.0; 2],
-        active_barriers: Pool::new(BarrierSlideSystem::SPEC.capacity, BarrierSlideSystem::SPEC.when_full),
-        stamped: EventQueue::from_spec(&GateUnlockSystem::SPEC),
+        active_barriers: Pool::new(4, WhenFull::RecycleOldest),
+        stamped: EventQueue::new(8, WhenFull::Reject),
     };
     let mut sched = Scheduler::new();
     sched.add_event_system(&mut world, GateUnlockSystem).expect("register gate_unlock");

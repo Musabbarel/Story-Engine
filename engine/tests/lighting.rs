@@ -88,7 +88,7 @@ impl Rig {
     }
 
     fn finish(&mut self, env: &Environment) -> Shot {
-        self.r.draw(SIZE, &self.camera, env, &self.draws, &mut Scopes::default()).unwrap();
+        self.r.draw(SIZE, &self.camera, env, &self.draws, &Layers::default(), &mut Scopes::default()).unwrap();
         assert_eq!(validation_messages(), 0);
         Shot(self.r.read_pixels().unwrap())
     }
@@ -190,7 +190,7 @@ fn shadow_is_dark_only_behind_casters() {
     assert!(shaded < lit * 9 / 10 && shaded > lit / 3, "lit {lit}, shaded {shaded}");
 
     env.lights[3] = Some(lamp(Vec3::Y, 5.0, 1.0));
-    let e = t.r.draw(SIZE, &t.camera, &env, &t.draws, &mut Scopes::default()).unwrap_err();
+    let e = t.r.draw(SIZE, &t.camera, &env, &t.draws, &Layers::default(), &mut Scopes::default()).unwrap_err();
     assert_eq!(e.info.code, "E0408");
 }
 

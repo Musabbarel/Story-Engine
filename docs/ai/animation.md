@@ -44,7 +44,7 @@ A mesh squashed at a joint that turns too far is not a bad bone. Only the pictur
    `Character::parse(label, text, &clips, &events)`. Pass unique clip names paired with
    references, e.g. `[("stride", &walk), ("reach", &reach)]`. Pass event names
    in stable ID order, e.g. `["foot", "hit_start"]`. Use one skeleton per character.
-   Both return `Err(Vec<EngineError>)`, so `?` into a `Box<dyn Error>` does not compile.
+   Both return every problem at once, as `Errors`.
 4. Resolve `character.action("walk")`, `rig.socket("hand_r")` and `rig.bone("head")`
    once. Nothing borrows: `Skeleton`, `Clip`, `Action` and `Player` share their
    data by reference count, so a game may own them all in one struct or drop what it no longer names.
@@ -91,7 +91,7 @@ with the fixed-step clock's alpha in [0, 1]. Drawing never advances playback.
 ## Saves
 
 `player.save()` gives a serde `PlayerSave` (actions by name, times, the pose buffers);
-`player.restore(&character, &save)` continues bit for bit. The character must be on the player's
+`player.restore(&save, &character)` continues bit for bit. The character must be on the player's
 skeleton. A damaged save is E1302 and changes nothing. Allocates: not for use inside a frame.
 
 ## Event rules

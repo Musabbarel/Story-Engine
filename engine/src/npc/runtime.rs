@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::data::*;
 use super::{MAX_NPCS, MAX_POINTS, NPC_LAYER, SOLID, nav};
 use crate::combat::{Damage, Death, Health, Outcome};
-use crate::core::error::{self, EngineError};
+use crate::core::error::{self, EngineError, Errors};
 use crate::core::event::EventQueue;
 use crate::core::pool::{Handle, WhenFull};
 use crate::physics::{
@@ -50,7 +50,7 @@ const PLAYER_REACH: f32 = 0.5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     Player,
-    Npc(u8),
+    Npc(usize),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,29 +75,29 @@ pub enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NpcEvent {
     Arrived {
-        npc: u8,
+        npc: usize,
         point: u8,
     },
     RouteDone {
-        npc: u8,
+        npc: usize,
     },
     /// No way to the point. The NPC waits 3 s and tries again.
     Unreachable {
-        npc: u8,
+        npc: usize,
         point: u8,
     },
     Stuck {
-        npc: u8,
+        npc: usize,
     },
     Saw {
-        npc: u8,
+        npc: usize,
     },
     Heard {
-        npc: u8,
+        npc: usize,
         noise: u16,
     },
     Died {
-        npc: u8,
+        npc: usize,
     },
 }
 
@@ -176,7 +176,7 @@ struct Npc {
 struct Binding {
     /// Story id to our index.
     points: Vec<u8>,
-    actors: Vec<Option<u8>>,
+    actors: Vec<Option<usize>>,
     anims: Vec<String>,
     /// `<npc>_arrived`.
     arrived: Vec<Option<u16>>,
@@ -363,7 +363,7 @@ impl Npcs {
     }
 
     /// Checks the data against the level: free start points and a way between consecutive stops.
-    pub fn check(&mut self, scene: Scene) -> Vec<EngineError> {
+    pub fn check(&mut self, scene: Scene) -> Result<(), Errors> {
         let mut errors = Vec::new();
         for i in 0..self.npcs.len() {
             let d = &self.set.defs[i];
@@ -392,7 +392,7 @@ impl Npcs {
                 }
             }
         }
-        errors
+        if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
     }
 
     // ------------------------------------------------------------ commands
@@ -402,7 +402,7 @@ impl Npcs {
         let unknown = matches!(
             state,
             State::Talk(Target::Npc(n)) | State::Follow(Target::Npc(n)) | State::Flee(Target::Npc(n)) | State::Attack(Target::Npc(n))
-                if usize::from(n) >= self.npcs.len()
+                if n >= self.npcs.len()
         );
         if unknown || self.npcs[npc].mind.state == State::Disabled {
             return;
@@ -513,7 +513,7 @@ impl Npcs {
     pub fn noise(&mut self, noise: u16, at: Vec3, radius: f32) {
         for i in 0..self.npcs.len() {
             if self.npcs[i].mind.state != State::Disabled && self.npcs[i].body.position.distance(at) <= radius {
-                self.events.push(NpcEvent::Heard { npc: i as u8, noise });
+                self.events.push(NpcEvent::Heard { npc: i, noise });
                 self.respond(i, Trigger::Noise(noise));
             }
         }
@@ -533,7 +533,7 @@ impl Npcs {
             Outcome::Died => {
                 self.disable(i);
                 bodies.despawn(self.npcs[i].body.body());
-                self.events.push(NpcEvent::Died { npc: i as u8 });
+                self.events.push(NpcEvent::Died { npc: i });
             }
             Outcome::Hurt => self.respond(i, Trigger::Hurt),
             Outcome::Ignored => {}
@@ -556,7 +556,7 @@ impl Npcs {
     // ------------------------------------------------------------ story
 
     /// Connects story ids once, while loading. Every story point must be a point here.
-    pub fn bind(&mut self, story: &Story) -> Result<(), Vec<EngineError>> {
+    pub fn bind(&mut self, story: &Story) -> Result<(), Errors> {
         let mut errors = Vec::new();
         let names = |space| (0..u16::MAX).map(move |i| story.name(space, i)).take_while(|n| *n != "?");
         let mut bound = Binding::default();
@@ -569,20 +569,20 @@ impl Npcs {
                 }
             }
         }
-        bound.actors = names(Space::Actor).map(|n| self.id(n).map(|i| i as u8)).collect();
+        bound.actors = names(Space::Actor).map(|n| self.id(n)).collect();
         bound.anims = names(Space::Anim).map(str::to_owned).collect();
         bound.arrived = self.set.names().map(|n| story.id(Space::Event, &format!("{n}_arrived"))).collect();
         if errors.is_empty() {
             self.story = bound;
             Ok(())
         } else {
-            Err(errors)
+            Err(errors.into())
         }
     }
 
     /// Feed every story event. `Move` walks, `Anim` plays, subtitles start a talk, dialogue end stops it.
     pub fn handle(&mut self, event: &StoryEvent) {
-        let actor = |b: &Binding, a: u16| b.actors.get(usize::from(a)).copied().flatten().map(usize::from);
+        let actor = |b: &Binding, a: u16| b.actors.get(usize::from(a)).copied().flatten();
         match *event {
             StoryEvent::Move { actor: a, point, .. } => {
                 if let (Some(i), Some(&p)) = (actor(&self.story, a), self.story.points.get(usize::from(point))) {
@@ -677,7 +677,7 @@ impl Npcs {
         let point = |p: u8| usize::from(p) < points;
         let target = |t: Target| match t {
             Target::Player => true,
-            Target::Npc(n) => usize::from(n) < self.npcs.len(),
+            Target::Npc(n) => n < self.npcs.len(),
         };
         let angle = |a: f32| (-7.0..=7.0).contains(&a);
         for (n, d) in save.npcs.iter().zip(&self.set.defs) {
@@ -787,7 +787,7 @@ impl Npcs {
 
     /// A save that does not match changes nothing. Every NPC gets a new body at its saved place, so
     /// handles from before are stale. Fails with E0502 if the game has filled `bodies` meanwhile.
-    pub fn load(&mut self, save: &NpcsSave, world: &StaticWorld, bodies: &mut Bodies) -> Result<(), EngineError> {
+    pub fn restore(&mut self, save: &NpcsSave, world: &StaticWorld, bodies: &mut Bodies) -> Result<(), EngineError> {
         self.check_save(save)?;
         self.step = save.step;
         for (to, from) in self.blocked.iter_mut().zip(&save.blocked) {
@@ -879,7 +879,7 @@ impl Npcs {
                 .is_none_or(|h| flat(h.point - input.player).length() < PLAYER_REACH);
         let was = std::mem::replace(&mut self.npcs[i].mind.seen, seen);
         if seen && !was {
-            self.events.push(NpcEvent::Saw { npc: i as u8 });
+            self.events.push(NpcEvent::Saw { npc: i });
             // Seeing the player again does not interrupt fleeing, a talk or a story walk.
             if matches!(self.npcs[i].mind.state, State::Idle | State::Route) {
                 self.respond(i, Trigger::Seen);
@@ -890,7 +890,7 @@ impl Npcs {
     fn target(&self, t: Target, input: &NpcInput) -> Vec3 {
         match t {
             Target::Player => input.player,
-            Target::Npc(n) => self.npcs.get(usize::from(n)).map_or(input.player, |n| n.body.position),
+            Target::Npc(n) => self.npcs.get(n).map_or(input.player, |n| n.body.position),
         }
     }
 
@@ -941,7 +941,7 @@ impl Npcs {
         if self.npcs[i].mind.path.last() != Some(&goal) && !self.plan(i, scene, goal) {
             let m = &mut self.npcs[i].mind;
             (m.wait, m.avoided, m.stuck) = (RETRY_WAIT, 0, 0);
-            self.events.push(NpcEvent::Unreachable { npc: i as u8, point: goal });
+            self.events.push(NpcEvent::Unreachable { npc: i, point: goal });
             return false;
         }
         loop {
@@ -966,7 +966,7 @@ impl Npcs {
 
     fn arrive(&mut self, i: usize, point: u8) {
         self.arrived |= 1 << i;
-        self.events.push(NpcEvent::Arrived { npc: i as u8, point });
+        self.events.push(NpcEvent::Arrived { npc: i, point });
     }
 
     /// Follow a moving target: straight when in sight, else over the graph.
@@ -1031,7 +1031,7 @@ impl Npcs {
                         RouteMode::Once => {
                             if usize::from(m.route) >= last {
                                 m.state = State::Idle;
-                                self.events.push(NpcEvent::RouteDone { npc: i as u8 });
+                                self.events.push(NpcEvent::RouteDone { npc: i });
                             } else {
                                 m.route += 1;
                             }
@@ -1220,7 +1220,7 @@ impl Npcs {
             return;
         }
         (m.best, m.stale) = (f32::MAX, 0);
-        self.events.push(NpcEvent::Stuck { npc: i as u8 });
+        self.events.push(NpcEvent::Stuck { npc: i });
         if self.log {
             let (code, name) = (error::NPC_STUCK.code, error::NPC_STUCK.name);
             let who = &self.set.defs[i].name;
@@ -1243,7 +1243,7 @@ impl Npcs {
             // Nothing left to try from here.
             (m.wait, m.avoided, m.stuck) = (RETRY_WAIT, 0, 0);
             if let Some(&point) = m.path.last() {
-                self.events.push(NpcEvent::Unreachable { npc: i as u8, point });
+                self.events.push(NpcEvent::Unreachable { npc: i, point });
             }
         }
         self.npcs[i].mind.path.clear();

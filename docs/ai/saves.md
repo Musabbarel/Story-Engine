@@ -18,7 +18,7 @@ store.save_settings(&settings)?     // queued like a save
 data_dir(game_id)? -> PathBuf
 ```
 
-`SaveMeta { game_version, checkpoint, play_seconds, saved_unix }`. Restore with `story.load(&loaded.story)`.
+`SaveMeta { game_version, checkpoint, play_seconds, saved_unix }`. Restore with `story.restore(&loaded.story)`.
 `load`, `list` and `load_settings` wait for pending writes first. Dropping the store waits too;
 `std::process::exit` skips that, so drop the store before calling it.
 
@@ -130,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let loaded = store.load("auto")?;
-    story.load(&loaded.story)?;
+    story.restore(&loaded.story)?;
     if let Some(why) = loaded.damaged {
         println!("loaded the backup:\n{why}");
     }

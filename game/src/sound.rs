@@ -37,7 +37,7 @@ impl SoundBank {
         Self(fps::SoundBank::synth(audio, &SHAPES))
     }
 
-    pub fn get(&self, sound: usize) -> Option<&Sound> {
+    pub fn get(&self, sound: u16) -> Option<&Sound> {
         self.0.get(sound)
     }
 }

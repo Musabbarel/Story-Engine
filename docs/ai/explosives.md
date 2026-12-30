@@ -26,7 +26,7 @@ file; `story-engine check` runs the same reader. Examples: `engine/examples/expl
 | `Fuse(seconds)` | that long after `throw` or `arm`; 1/60..600 s, rounded to steps |
 | `Impact(speed)` | on a contact faster than this; 0.5..1000 m/s. `BodiesConfig::impact_speed` must be lower |
 | `Damage` | on any damage, blasts included |
-| `Event("name")` | on `Explosives::event(index into ExplosiveNames::events)` |
+| `Event("name")` | on `Explosives::event(index into Names::events)` |
 
 Errors: `E0560 explosive_file_unreadable`, `E0561 explosive_parse`, `E0562 explosive_unknown_name` (closest name in
 `sınır`), `E0563 explosive_value_invalid`.
@@ -101,7 +101,7 @@ Give the damage queue room for 8 blasts times the bodies in reach. Events withou
 ## Saves
 
 Between steps take `bodies.save()`, `fractures.save_with_bodies(&bodies)` and `explosives.save()` together. Restore in the
-same order: `bodies.restore`, `fractures.adopt`, `explosives.restore(&save, &bodies)`. It continues bit for bit, lit fuses
+same order: `bodies.restore`, `fractures.adopt`, `explosives.adopt(&save, &bodies)`. It continues bit for bit, lit fuses
 and waiting chains included. The blasts of the last step are not saved.
 
 What decides is names and structure, not balance: damage, radius, impulse and the other numbers may change and old
@@ -135,7 +135,8 @@ average 8 to 9 from other work, 0 allocations.
 ```rust
 //! A grenade sets off a row of barrels; a wall protects one of two targets.
 //! Run: cargo run -p story-engine --example explosives
-use story_engine::combat::{BlastScene, Damage, ExplosiveNames, ExplosiveSet, Explosives, NOBODY};
+use story_engine::core::names::Names;
+use story_engine::combat::{BlastScene, Damage, ExplosiveSet, Explosives, NOBODY};
 use story_engine::core::event::EventQueue;
 use story_engine::core::pool::WhenFull;
 use story_engine::fracture::Fractures;
@@ -144,14 +145,15 @@ use glam::Vec3;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Loading: the only part that allocates. The game lists what its files may name.
-    let names = ExplosiveNames {
+    let names = Names {
         kinds: &["bullet", "blast"],
         effects: &["flash"],
         sounds: &["boom", "crack"],
         events: &["alarm"],
-    };
+            ..Names::NONE
+        };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/explosives");
-    let set = ExplosiveSet::load_dir(dir, &names).map_err(|e| format!("{e:?}"))?;
+    let set = ExplosiveSet::load_dir(dir, &names)?;
     let (barrel, grenade) = (set.id("barrel").expect("barrel.ron"), set.id("grenade").expect("grenade.ron"));
     let mut explosives = Explosives::new(set, 32);
 

@@ -464,7 +464,7 @@ fn saving_in_the_middle_of_the_passport_story_gives_the_same_transcript() {
         tmp.store().save("mid", "counter", 0, first.save(), game(0)).unwrap();
         let loaded = tmp.store().load("mid").unwrap();
         let mut second = Story::load_dir(PASSPORT).unwrap();
-        second.load(&loaded.story).unwrap();
+        second.restore(&loaded.story).unwrap();
         // Loading re-emits what is on screen; those lines are already in the first half.
         let restored = second.events.len();
         // The script driver is new, so tell it again what the player is looking at.

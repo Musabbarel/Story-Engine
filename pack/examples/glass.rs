@@ -14,13 +14,13 @@ const SIZE: (u32, u32) = (1280, 720);
 fn load(r: &mut Renderer, draws: &DrawList, name: &str) -> Result<Level, Box<dyn std::error::Error>> {
     let input = format!("game/assets/{name}.glb");
     let output = std::env::temp_dir().join(format!("story-engine-glass-{}-{name}.pak", std::process::id()));
-    let report = pack(input.as_ref(), &output);
+    let report = pack(input.as_ref(), &output, None);
     assert!(report.ok(), "{report}");
     r.load_level(&output)?;
     let camera = Camera::perspective(Vec3::Y, Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.1, 10.0);
     let level = loop {
         // Levels arrive while frames are drawn.
-        r.draw(SIZE, &camera, &Environment::default(), draws, &mut Default::default())?;
+        r.draw(SIZE, &camera, &Environment::default(), draws, &Layers::default(), &mut Default::default())?;
         if let Some(level) = r.take_level() {
             break level?;
         }
@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all("target/shots")?;
     for (name, env) in [("day", &day), ("night", &night)] {
         let layers = Layers { particles: Some(ParticleLayer { batches: &batches, sprites }), ..Layers::default() };
-        r.draw_layers(SIZE, &camera, env, &draws, &layers, &mut Default::default())?;
+        r.draw(SIZE, &camera, env, &draws, &layers, &mut Default::default())?;
         let s = r.stats();
         println!("{name}: {} draws, {} of them see-through, {} rejected", s.draw_calls, s.glass, s.rejected);
         r.save_png(Path::new(&format!("target/shots/glass_{name}.png")))?;

@@ -39,15 +39,15 @@ impl SoundBank {
         Self(sounds.collect())
     }
 
-    pub fn get(&self, sound: usize) -> Option<&Sound> {
-        self.0.get(sound)
+    pub fn get(&self, sound: u16) -> Option<&Sound> {
+        self.0.get(usize::from(sound))
     }
 
     /// A 3D one-shot. A full queue or a bad value drops it; the mixer counts that.
-    pub fn play_at(&self, audio: &mut Audio, sound: usize, at: Vec3, volume: f32) {
+    pub fn play_at(&self, audio: &mut Audio, sound: u16, at: Vec3, volume: f32) {
         if let Some(s) = self.get(sound) {
             let options = PlayOptions { volume, ..Default::default() };
-            let _ = audio.play(s, options.at(at.to_array(), 1.5, 40.0));
+            let _ = audio.play(s, options.at(at, 1.5, 40.0));
         }
     }
 }
@@ -58,7 +58,7 @@ impl SoundBank {
 /// ```compile_fail,E0599
 /// story_engine::fps::Cues::default().extend([(0, glam::Vec3::ZERO)]);
 /// ```
-pub struct Cues(Vec<(usize, Vec3)>);
+pub struct Cues(Vec<(u16, Vec3)>);
 
 impl Default for Cues {
     fn default() -> Self {
@@ -73,7 +73,7 @@ impl std::fmt::Debug for Cues {
 }
 
 impl std::ops::Deref for Cues {
-    type Target = [(usize, Vec3)];
+    type Target = [(u16, Vec3)];
     fn deref(&self) -> &Self::Target {
         &self.0
     }
@@ -90,11 +90,11 @@ impl Cues {
     }
 
     /// Takes all of them out.
-    pub fn drain(&mut self) -> std::vec::Drain<'_, (usize, Vec3)> {
+    pub fn drain(&mut self) -> std::vec::Drain<'_, (u16, Vec3)> {
         self.0.drain(..)
     }
 
-    pub fn push(&mut self, sound: usize, at: Vec3) {
+    pub fn push(&mut self, sound: u16, at: Vec3) {
         if self.0.len() < 64 {
             self.0.push((sound, at));
         }
@@ -103,15 +103,11 @@ impl Cues {
 
 /// The ear at `eye`, turned by `view`.
 pub fn listen(audio: &mut Audio, eye: Vec3, view: Quat) {
-    let _ = audio.set_listener(eye.to_array(), (view * Vec3::NEG_Z).to_array(), (view * Vec3::Y).to_array());
+    let _ = audio.set_listener(eye, view * Vec3::NEG_Z, view * Vec3::Y);
 }
 
 /// Keeps a looped 3D voice at (sound, volume, pitch, position); stops it without one or when silent.
-pub fn keep_loop(
-    audio: &mut Audio,
-    handle: &mut Option<VoiceHandle>,
-    want: Option<(Option<&Sound>, f32, f32, [f32; 3])>,
-) {
+pub fn keep_loop(audio: &mut Audio, handle: &mut Option<VoiceHandle>, want: Option<(Option<&Sound>, f32, f32, Vec3)>) {
     let Some((Some(sound), volume, pitch, at)) = want.filter(|w| w.1 > 0.01) else {
         if let Some(h) = handle.take() {
             let _ = audio.stop(h);

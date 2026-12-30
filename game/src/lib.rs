@@ -15,7 +15,7 @@ use std::sync::Arc;
 use glam::{Mat4, Quat, Vec3};
 use story_engine::anim::Palette;
 use story_engine::audio::{Audio, VoiceHandle};
-use story_engine::core::error::EngineError;
+use story_engine::core::error::{EngineError, Errors};
 use story_engine::core::input::{ActionMap, StepInput};
 use story_engine::core::system::Scheduler;
 use story_engine::fps::draw::fractured;
@@ -48,7 +48,7 @@ pub struct Game {
 
 impl Game {
     /// `assets` holds `test_world.glb`, `person.glb` and `hands.glb`; `data` is `game/data`.
-    pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Vec<EngineError>> {
+    pub fn load(assets: impl AsRef<Path>, data: impl AsRef<Path>) -> Result<Game, Errors> {
         Self::load_level(assets, data, None)
     }
 
@@ -57,9 +57,9 @@ impl Game {
         assets: impl AsRef<Path>,
         data: impl AsRef<Path>,
         level: Option<Package>,
-    ) -> Result<Game, Vec<EngineError>> {
+    ) -> Result<Game, Errors> {
         let content = Arc::new(Content::load(assets.as_ref(), data.as_ref(), level)?);
-        let font = Font::load(DEFAULT_FONT, 1080, false).map_err(|e| vec![e])?;
+        let font = Font::load(DEFAULT_FONT, 1080, false)?;
         let mut ui = Ui::new(font, 1920, 4096);
         ui.clear();
         Ok(Game {
@@ -197,14 +197,14 @@ impl Game {
                 Ride::Boat(v) => v.sounds(),
             };
             let g = a.gauges(1.0);
-            let at = a.vehicle_pose(1.0).position().to_array();
+            let at = a.vehicle_pose(1.0).position();
             [(sounds.engine, g.engine_volume * 0.5, g.engine_pitch), (sounds.skid, g.slip * 0.35, 1.0)]
                 .map(|(sound, volume, pitch)| (sound, volume.clamp(0.0, 1.0), pitch.clamp(0.05, 8.0), at))
         });
         for (i, handle) in self.loops.iter_mut().enumerate() {
             let want = wanted
                 .map(|w| w[i])
-                .map(|(sound, volume, pitch, at)| (sound.and_then(|s| bank.get(usize::from(s))), volume, pitch, at));
+                .map(|(sound, volume, pitch, at)| (sound.and_then(|s| bank.get(s)), volume, pitch, at));
             keep_loop(audio, handle, want);
         }
     }
@@ -232,7 +232,7 @@ impl Game {
     /// Eye, yaw and pitch between the last two steps.
     pub fn eye(&self, alpha: f32) -> (Vec3, f32, f32) {
         let w = &self.world;
-        let eye = camera::eye(&w.walker, &w.booms, w.steps, alpha, self.camera_dip);
+        let eye = camera::eye(&w.walker, alpha, self.camera_dip.then_some((&w.booms, w.steps)));
         (eye, w.walker.yaw, w.walker.pitch)
     }
 
@@ -266,7 +266,7 @@ impl Game {
         let matrix = |p: story_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
         for p in props {
             if let Some(body) = p.body.and_then(|h| w.bodies.get(h)) {
-                let scale = node_pose(&self.content.level, p.node).2;
+                let scale = node_pose(&self.content.level, p.node).1;
                 emit(Draw::Node(p.node), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
             }
         }
@@ -275,14 +275,14 @@ impl Game {
         for (_, charge) in w.explosives.iter() {
             let thrown = charge.kind != self.barrel_kind();
             if let Some(body) = charge.body.filter(|_| thrown).and_then(|h| w.bodies.get(h)) {
-                let scale = node_pose(&self.content.level, grenade).2;
+                let scale = node_pose(&self.content.level, grenade).1;
                 emit(Draw::Node(grenade), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
             }
         }
         w.fractures.draw(&w.bodies, alpha, |mesh, pose| {
             let (what, whole) = fractured(&w.breakables, mesh);
             let scale = match what {
-                Draw::Node(node) if whole => node_pose(&self.content.level, node).2,
+                Draw::Node(node) if whole => node_pose(&self.content.level, node).1,
                 _ => Vec3::ONE,
             };
             emit(what, if whole { matrix(pose) * Mat4::from_scale(scale) } else { matrix(pose) });
@@ -290,7 +290,7 @@ impl Game {
     }
 
     fn barrel_kind(&self) -> u16 {
-        self.content.explosives.id("barrel").expect("checked by Content::load")
+        self.content.barrel
     }
 
     /// (NPC index as in `world().npcs`, model matrix, bone palette, dead) of every person.

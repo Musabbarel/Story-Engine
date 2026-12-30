@@ -107,7 +107,7 @@ fn character_bytes(g: &Glb) -> Vec<u8> {
 fn round_trip_keeps_every_record() {
     let path = write("round", &town().bytes());
     let out = path.with_extension("pak");
-    let report = pack(&path, &out);
+    let report = pack(&path, &out, None);
     assert!(report.ok(), "{report}");
     let (built, _) = build(&path, true);
     let built = built.unwrap();
@@ -422,7 +422,7 @@ fn file_errors_and_external_buffers() {
 
     assert_eq!(check(&dir.join("absent.glb")).errors[0].info.code, "E0700");
     let out = dir.join("no/such/folder/a.pak");
-    assert_eq!(pack(&dir.join("scene.gltf"), &out).errors[0].info.code, "E0713");
+    assert_eq!(pack(&dir.join("scene.gltf"), &out, None).errors[0].info.code, "E0713");
     let mut old = package.unwrap().to_bytes();
     old[8] = 9;
     assert_eq!(Package::from_bytes(&old).unwrap_err().info.code, "E0712");
@@ -441,7 +441,7 @@ fn profile_applies_to_nested_models_and_preview() {
     std::fs::write(&path, g.bytes()).unwrap();
     std::fs::write(&config, r#""detailed""#).unwrap();
     assert!(check(&path).ok());
-    assert!(pack(&path, &root.join("model.pak")).ok());
+    assert!(pack(&path, &root.join("model.pak"), None).ok());
     assert!(story_engine_pack::build_separate(&path).1.ok());
     let local = dir.join("asset-profile.ron");
     std::fs::write(&local, r#""retro""#).unwrap();

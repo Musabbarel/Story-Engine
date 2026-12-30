@@ -2,9 +2,10 @@
 use std::time::Instant;
 
 use glam::Vec3;
-use story_engine::combat::{Ballistics, ClipInfo, Damage, ItemSet, Markers, NOBODY, Names, SHOTS};
+use story_engine::combat::{Ballistics, ClipInfo, Damage, ItemSet, Markers, NOBODY, SHOTS};
 use story_engine::core::event::EventQueue;
 use story_engine::core::measure::{CountingAlloc, max, mean, percentile, section_begin, section_end};
+use story_engine::core::names::Names;
 use story_engine::core::pool::WhenFull;
 use story_engine::physics::{Collider, Pose, Scene, Shape, StaticWorld, Triangle};
 
@@ -44,7 +45,7 @@ fn main() {
     let scene = Scene { world: &world, moving: &moving };
 
     let clips = ["d", "i", "u", "r", "h"].map(|name| ClipInfo { name, seconds: 0.5, markers: Markers::NONE });
-    let names = Names { models: &["m"], sockets: &["s"], sounds: &[], clips: &clips, kinds: &["bullet"], events: &[] };
+    let names = Names { models: &["m"], sockets: &["s"], clips: &clips, kinds: &["bullet"], ..Names::NONE };
     let text = r#"(model: "m", socket: "s",
         clips: { "draw": "d", "idle": "i", "use": "u", "reload": "r", "holster": "h" },
         use: Shoot(damage: 1.0, kind: "bullet", speed: 300.0, gravity: 9.81, drag: 0.05, range: 500.0,

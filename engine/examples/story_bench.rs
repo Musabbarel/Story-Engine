@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
+use glam::Vec3;
 use story_engine::core::measure::{self, CountingAlloc};
 use story_engine::story::{Input, Space, Story};
 
@@ -52,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (n, t) in times.iter_mut().enumerate() {
         // The player walks in and out of 25 volumes and looks at a different object each second.
         let input = Input {
-            player: [(n % 240) as f32 / 60.0, 0.0, 0.0],
+            player: Vec3::new((n % 240) as f32 / 60.0, 0.0, 0.0),
             look: Some(((n / 60 % 200) as u16, 1.0)),
             use_held: n % 30 < 2,
             ..Input::default()

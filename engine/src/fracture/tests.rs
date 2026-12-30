@@ -109,7 +109,7 @@ fn save_restores_motion_and_delayed_spawns_deterministically() {
     assert_eq!(saved, run());
     let (mut b, mut f, _) = scene(Material::Wood, 0);
     let decoded: Vec<Saved> = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
-    f.restore(&mut b, &decoded).unwrap();
+    f.restore(&decoded, &mut b).unwrap();
     assert_eq!(f.step(&mut b), 3);
     assert_eq!(f.save(&b), saved);
     let p = b.iter().map(|(_, p)| p.velocity() * p.mass()).sum::<Vec3>();
@@ -249,7 +249,7 @@ fn restore_in_flight_preserves_handles_and_pending_spawns() {
     let (mut other, mut pieces, _) = scene(Material::Wood, 0);
     other.restore(&b.save(), &world).unwrap();
     let json = serde_json::to_string(&f.save_with_bodies(&b)).unwrap();
-    pieces.adopt(&other, &serde_json::from_str(&json).unwrap()).unwrap();
+    pieces.adopt(&serde_json::from_str(&json).unwrap(), &other).unwrap();
     for _ in 0..50 {
         assert_eq!(f.step(&mut b), pieces.step(&mut other));
         b.step(&world, &mut impacts);

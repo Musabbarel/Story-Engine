@@ -5,22 +5,23 @@ use std::sync::Arc;
 use glam::{Mat4, Quat, Vec3};
 use story_engine::anim::{AnimEvent, Palette, Player};
 use story_engine::combat::{Ballistics, Damage, Death, Explosives, Melee, Weapon};
-use story_engine::core::error::EngineError;
+use story_engine::core::error::Errors;
 use story_engine::core::event::EventQueue;
 use story_engine::core::input::StepInput;
+use story_engine::core::names::Names;
 use story_engine::core::pool::{Handle, WhenFull};
 use story_engine::fps::level::{self, fail, node_bounds, node_hull, node_pose, prop, spawn, spawn_pose};
 use story_engine::fps::{Booms, Cues, Walker, hands, hud, people};
 use story_engine::fracture::Fractures;
-use story_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
+use story_engine::npc::{CharacterNames, NpcSet, Npcs};
 use story_engine::particles::Particles;
 use story_engine::physics::{
-    Bodies, BodiesConfig, BodyDesc, Impact, Joint, Layers, Pose, Shape, StaticWorld, SurfaceId,
+    Bodies, BodiesConfig, BodyDesc, Impact, Joint, Layers, Pose, Radians, Shape, StaticWorld, SurfaceId,
 };
 use story_engine::story::{Space, Story, StoryEvent};
 use story_engine::ui::Choice;
 
-use crate::content::{Content, ITEMS};
+use crate::content::{Content, ITEMS, SWORD};
 
 pub use story_engine::fps::level::Prop;
 pub use story_engine::fps::{Boom, Person as NpcActor, Toss};
@@ -28,7 +29,7 @@ pub use story_engine::fps::{Boom, Person as NpcActor, Toss};
 pub const WALK_SPEED: f32 = 3.3;
 pub const RUN_SPEED: f32 = 5.5;
 pub const EYE: f32 = 1.65;
-pub const DOOR_ANGLE: f32 = 100.0;
+pub const DOOR_ANGLE: Radians = Radians::from_degrees(100.0);
 /// Moves the hands from where the model has them, in view space: closer to the eye the forearms fill
 /// the picture.
 pub const HANDS_AT: Vec3 = Vec3::new(0.0, -0.08, -0.16);
@@ -129,97 +130,95 @@ pub const INTERACTABLES: [&str; 9] =
     ["door", "pistol", "sword", "cup", "crate", "carried", "guard", "grenade", "barrel"];
 
 impl World {
-    pub fn new(content: Arc<Content>) -> Result<World, Vec<EngineError>> {
-        let one = |e: EngineError| vec![e];
+    pub fn new(content: Arc<Content>) -> Result<World, Errors> {
         let level = &content.level;
         let mut bodies = Bodies::new(BodiesConfig { bodies: 256, contacts: 2048, ..BodiesConfig::default() });
         let statics = level::statics(level, BARRIER)?;
 
-        let (feet, yaw) = spawn_pose(level, "player").map_err(one)?;
-        let mut walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies).map_err(one)?;
+        let (feet, yaw) = spawn_pose(level, "player")?;
+        let mut walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies)?;
         walker.yaw = yaw;
 
         bodies.set_material(GRENADE_SURFACE, story_engine::physics::Material { friction: 0.7, bounce: 0.45 });
         let mut crates = Vec::new();
         for i in 1..=CRATES {
-            crates.push(prop(level, &mut bodies, &format!("crate_{i:02}"), 100.0).map_err(one)?);
+            crates.push(prop(level, &mut bodies, &format!("crate_{i:02}"), 100.0)?);
         }
         let mut explosives = Explosives::new(content.explosives.clone(), CHARGES);
         // Blasts go through the barrier, as shots do.
         explosives.layers = STRIKABLE;
-        let barrel = content.explosives.id("barrel").expect("checked by Content::load");
         for i in 1..=BARRELS {
             // About 45 kg in the box around the mesh.
-            let prop = prop(level, &mut bodies, &format!("barrel_{i:02}"), 150.0).map_err(one)?;
+            let prop = prop(level, &mut bodies, &format!("barrel_{i:02}"), 150.0)?;
             if let Some(body) = prop.body {
-                explosives.place(barrel, &bodies, body).expect("room for every barrel");
+                explosives.place(content.barrel, &bodies, body).expect("room for every barrel");
             }
             crates.push(prop);
         }
-        let ball = prop(level, &mut bodies, "ball_01", 120.0).map_err(one)?;
-        let node = spawn(level, "ball_01").map_err(one)?.node;
-        let (min, max) = node_bounds(level, node).map_err(one)?;
+        let ball = prop(level, &mut bodies, "ball_01", 120.0)?;
+        let node = spawn(level, "ball_01")?.node;
+        let (min, max) = node_bounds(level, node)?;
         // A ball rolls, a box does not.
         let mut ball = ball;
         if let Some(h) = ball.body.take() {
             bodies.despawn(h);
         }
-        let shape = Shape::sphere((max - min).max_element() * 0.5).map_err(one)?;
-        ball.desc = BodyDesc::dynamic(shape, 120.0, node_pose(level, node).1).map_err(one)?;
+        let shape = Shape::sphere((max - min).max_element() * 0.5)?;
+        ball.desc = BodyDesc::dynamic(shape, 120.0, node_pose(level, node).0)?;
         ball.body = bodies.spawn(&ball.desc);
 
-        let (door, hinge) = level::door(level, &mut bodies, "door_01", DOOR_ANGLE).map_err(one)?;
+        let (door, hinge) = level::door(level, &mut bodies, "door_01", DOOR_ANGLE)?;
 
         let mut targets = Vec::new();
         for i in 1..=3 {
             let name = format!("target_{i:02}");
-            let node = spawn(level, &name).map_err(one)?.node;
-            let (min, _) = node_bounds(level, node).map_err(one)?;
-            let base = node_pose(level, node).1;
-            let desc = BodyDesc::kinematic(node_hull(level, node).map_err(one)?, base);
+            let node = spawn(level, &name)?.node;
+            let (min, _) = node_bounds(level, node)?;
+            let base = node_pose(level, node).0;
+            let desc = BodyDesc::kinematic(node_hull(level, node)?, base);
             let body = bodies.spawn(&desc);
             let pivot = base.position() + base.rotation() * Vec3::new(0.0, min.y, 0.0);
             targets.push(Target { prop: Prop { node, body, desc }, base, pivot, left: 0, hits: 0 });
         }
         let items = ITEMS
             .iter()
-            .map(|n| prop(level, &mut bodies, &format!("item_{n}"), 400.0).map_err(one))
+            .map(|n| prop(level, &mut bodies, &format!("item_{n}"), 400.0))
             .collect::<Result<Vec<_>, _>>()?;
-        let item_shapes = items.iter().map(|p| node_hull(level, p.node).map_err(one)).collect::<Result<Vec<_>, _>>()?;
+        let item_shapes = items.iter().map(|p| node_hull(level, p.node)).collect::<Result<Vec<_>, _>>()?;
 
         let (fractures, breakables) = level::breakables(level, &mut bodies, 64)?;
 
         let person = &content.person;
         let actions: Vec<(&str, f32)> = person.character.actions().iter().map(|a| (a.name(), a.seconds())).collect();
-        let names = Names { characters: &[CharacterNames { name: "person", actions: &actions }], noises: &["shot"] };
-        let spawns: Vec<(&str, Vec3)> =
-            level.volumes.iter().filter(|v| v.kind == 1).map(|v| (level.name(v.name), v.min.into())).collect();
-        let set = NpcSet::load_dir_with(content.data.join("npcs"), &names, &spawns)?;
-        let mut npcs = Npcs::new(set, &mut bodies).map_err(one)?;
+        let names = Names {
+            characters: &[CharacterNames { name: "person", actions: &actions }],
+            noises: &["shot"],
+            ..Names::NONE
+        };
+        let set = NpcSet::load_dir(content.data.join("npcs"), &names, &level::spawns(level))?;
+        let mut npcs = Npcs::new(set, &mut bodies)?;
         npcs.log = false;
-        let guard = npcs.id("npc_guard").ok_or_else(|| vec![fail("npcs", "no npc_guard", "npc_guard.ron")])?;
-        let actors = people::people(&npcs, person).map_err(one)?;
+        let guard = npcs.id("npc_guard").ok_or_else(|| fail("npcs", "no npc_guard", "npc_guard.ron"))?;
+        let actors = people::people(&npcs, person)?;
 
-        let story = Story::load_dir(content.data.join("story")).map_err(|e| e.0)?;
+        let story = Story::load_dir(content.data.join("story"))?;
         npcs.bind(&story)?;
         let mut interactables = [0; INTERACTABLES.len()];
         for (slot, name) in interactables.iter_mut().zip(INTERACTABLES) {
             *slot = story
                 .id(Space::Interactable, name)
-                .ok_or_else(|| vec![fail("story.ron", format!("no interactable `{name}`"), "one per thing")])?;
+                .ok_or_else(|| fail("story.ron", format!("no interactable `{name}`"), "one per thing"))?;
         }
 
-        let item = |n: &str| content.items.get(n).expect("checked by Content::load");
-        let weapons = ITEMS.iter().enumerate().map(|(i, n)| Weapon::new(item(n), 17 + i as u64)).collect();
-        let story_engine::combat::ActionDef::Melee(blade) = item("sword").action else {
-            return Err(vec![fail("items/sword.ron", "not Melee", "use: Melee(..)")]);
+        let weapons = (0..ITEMS.len()).map(|i| Weapon::new(content.item(i), 17 + i as u64)).collect();
+        let story_engine::combat::ActionDef::Melee(blade) = content.item(SWORD).action else {
+            return Err(fail("items/sword.ron", "not Melee", "use: Melee(..)").into());
         };
-        let mut melee = Melee::new(blade).map_err(one)?;
+        let mut melee = Melee::new(blade)?;
         melee.layers = STRIKABLE;
         let mut ballistics = Ballistics::new(5);
         ballistics.layers = STRIKABLE;
-        let hands_idle =
-            content.hands.character.action("idle").ok_or_else(|| vec![fail("hands.ron", "no idle", "idle")])?;
+        let hands_idle = content.hands.character.action("idle").ok_or_else(|| fail("hands.ron", "no idle", "idle"))?;
 
         Ok(World {
             input: StepInput::default(),
@@ -293,7 +292,7 @@ impl World {
         hud::choice(&self.story, i)
     }
 
-    pub fn sound(&mut self, sound: usize, at: Vec3) {
+    pub fn sound(&mut self, sound: u16, at: Vec3) {
         self.sounds.push(sound, at);
     }
 }

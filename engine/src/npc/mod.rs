@@ -8,7 +8,7 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 
-pub use data::{CharacterNames, Names, NpcSet, RouteMode};
+pub use data::{CharacterNames, NpcSet, RouteMode};
 pub use runtime::{Anim, NpcEvent, NpcInput, Npcs, NpcsBodiesSave, NpcsSave, State, Target};
 
 use crate::physics::Layers;

@@ -3,9 +3,9 @@ pub mod error;
 pub mod event;
 pub mod input;
 pub mod measure;
+pub mod names;
 pub mod pacing;
 pub mod pool;
-pub mod state;
 pub mod step;
 pub mod system;
 

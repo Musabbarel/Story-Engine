@@ -33,7 +33,7 @@ audio.play(&Sound, PlayOptions) -> Result<VoiceHandle, EngineError>
 audio.stream_file(&Path, PlayOptions) -> Result<VoiceHandle, EngineError>           // Ogg Vorbis
 audio.stream_source(Box<dyn PcmSource>, PlayOptions) -> Result<VoiceHandle, EngineError>
 audio.stop(h) / stop_all() / set_volume(h, v) / set_pitch(h, p) / set_pan(h, p)
-audio.set_position(h, [f32; 3]) / set_occlusion(h, 0..1)
+audio.set_position(h, Vec3) / set_occlusion(h, 0..1)
 audio.set_bus_volume(Bus, v) / set_listener(position, forward, up)
 audio.is_playing(h) -> bool            // queued, playing or fading; false when ended, rejected or stale
 audio.stats() -> AudioStats
@@ -139,6 +139,7 @@ voices by CPU time; not met when all 32 voices also use the occlusion low-pass (
 //! Audio example: offline render of a 3D sound, error format, and an optional quiet live check.
 //! Run: cargo run -p story-engine --example audio            (no sound device needed)
 //!      cargo run -p story-engine --example audio -- --live   (one 0.4 s tone at volume 0.05)
+use glam::Vec3;
 use story_engine::audio::{Audio, Bus, PlayOptions};
 
 fn tone(freq: f32, rate: u32, seconds: f32) -> Vec<f32> {
@@ -157,8 +158,8 @@ fn main() {
     let sound = audio.sound_from_mono(&tone(440.0, 44_100, 1.0), 44_100); // resampled to 48 kHz here, once
 
     // Listener at the origin looking down -Z. A source 4 m to the right and 2 m ahead.
-    audio.set_listener([0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).unwrap();
-    let opts = PlayOptions { volume: 0.8, bus: Bus::Effects, ..Default::default() }.at([4.0, 0.0, -2.0], 1.0, 30.0);
+    audio.set_listener(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y).unwrap();
+    let opts = PlayOptions { volume: 0.8, bus: Bus::Effects, ..Default::default() }.at(Vec3::new(4.0, 0.0, -2.0), 1.0, 30.0);
     let handle = audio.play(&sound, opts).unwrap();
 
     let out = audio.render(24_000).unwrap(); // 0.5 s of interleaved stereo

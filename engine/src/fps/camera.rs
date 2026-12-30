@@ -71,12 +71,12 @@ impl Booms {
     }
 }
 
-/// The eye between two steps. With `effects` (the player's "camera dip" setting) it sinks a little on
-/// landing and shakes with blasts.
-pub fn eye(walker: &Walker, booms: &Booms, now: u64, alpha: f32, effects: bool) -> Vec3 {
+/// The eye between the last two steps. With `effects`, the blasts and the step it is now, it sinks a little on landing
+/// and shakes with blasts; pass `None` when the player turned "camera dip" off.
+pub fn eye(walker: &Walker, alpha: f32, effects: Option<(&Booms, u64)>) -> Vec3 {
     let feet = walker.previous_feet.lerp(walker.player.position, alpha);
-    let dip = if effects { walker.player.landing_dip(alpha) } else { 0.0 };
-    let shake = if effects { booms.shake(walker.player.position, now, alpha) } else { Vec3::ZERO };
+    let dip = if effects.is_some() { walker.player.landing_dip(alpha) } else { 0.0 };
+    let shake = effects.map_or(Vec3::ZERO, |(booms, now)| booms.shake(walker.player.position, now, alpha));
     feet + Vec3::Y * (walker.player.eye_height(alpha) - dip) + shake
 }
 

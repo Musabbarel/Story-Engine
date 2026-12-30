@@ -83,7 +83,7 @@ fn main() -> Result<(), EngineError> {
         ui.subtitle(Some("Bekçi"), ["Işığı söndür, Çağrı."]);
         ui.check()?;
         let layers = Layers { ui: Some(&ui), ..Layers::default() };
-        r.draw_layers(SIZE, &camera, &env, &draws, &layers, &mut scopes)?;
+        r.draw(SIZE, &camera, &env, &draws, &layers, &mut scopes)?;
     }
     r.save_png("target/shots/example_layers.png".as_ref())
 }

@@ -112,7 +112,7 @@ fn main() -> Result<(), EngineError> {
         draws.push(DrawItem { baked, casts_shadow: true, ..DrawItem::new(cube, brass, turn) })?;
         let feet = Vec3::new(at.x, 0.0, at.z);
         draws.push_blob(BlobShadow { position: feet, normal: Vec3::Y, radius: 0.9, strength: 0.5 })?;
-        r.draw(SIZE, &camera, &env, &draws, &mut scopes)?;
+        r.draw(SIZE, &camera, &env, &draws, &Layers::default(), &mut scopes)?;
     }
     println!("{:?}", r.stats());
     r.save_png(Path::new("target/example_lighting.png"))

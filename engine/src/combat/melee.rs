@@ -55,14 +55,14 @@ impl Melee {
 
     /// Allocates the blade shape; build it while loading.
     pub fn new(def: MeleeDef) -> Result<Self, EngineError> {
-        let length = Vec3::from(def.base).distance(Vec3::from(def.tip));
+        let length = def.base.distance(def.tip);
         let shape = Shape::capsule(def.radius, length + 2.0 * def.radius)?;
         Ok(Self { def, shape, length, layers: Layers::ALL, previous: None, hit: [super::NOBODY; 32], count: 0 })
     }
 
     /// The blade ends in the world, from the hold socket matrix of this step.
     pub fn blade(&self, socket: glam::Mat4) -> (Vec3, Vec3) {
-        (socket.transform_point3(self.def.base.into()), socket.transform_point3(self.def.tip.into()))
+        (socket.transform_point3(self.def.base), socket.transform_point3(self.def.tip))
     }
 
     /// Call every step with the blade ends, also outside the hit window, so the first step of a
