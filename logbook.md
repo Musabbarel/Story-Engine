@@ -582,3 +582,13 @@
 - Ajan: bağımsız F7 test ajanı (Astra 6.3)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: 1d15ac1 temiz kopyasında genel API ile engine/tests/vehicle_stress.rs eklendi. Dev 17 geçti (3,51 sn, yük 23,53), 4 uzun test geçti, 11 kusur ayrı doğrulandı. Kayıt sayaçlarında iki taşma, eksik yol gövdesi, yabancı gövde, kayıp sürücü, bozuk gösterge, silinen araca biniş ve çıkamama, başkasını indirme, farklı karo boylarında boş başlangıç, kapasite hatasında sahipsiz gövdeler. 5 tohum × 3600 adım × 2 aynı sonuç. 2 saat simülasyon (555,49 sn, başlangıç yükü 19,75), 240942,01 m, 1203 kayma, 21 gövde, adım başına 0 tahsis. El freni 25 → 10,0496 m/s, hesap 10,04965. Araç birim testleri 19 geçti, 3 atlandı. fmt ve hedefli Clippy temiz. Motor değişmedi.
+
+## 2026-12-30 09:06
+- Ajan: F7 kusur düzeltme alt ajanı (Opus 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Bağımsız testin bulduğu 11 araç/yol kusuru engine/src/vehicle/ içinde düzeltildi; testlerden yalnızca ignore satırları kalktı. Kayıt kabulü artık gövdeyi şekil ve kütlesiyle, sürücüyü, yol karolarının gövde/yer/sırasını, sayaç sınırlarını ve gösterge aralıklarını denetliyor (araba, tekne, su, kayma dahil). Koltuk içindeki karaktere ait; aracı silinen sürücü inebiliyor. İki yeni birim testi. Temiz kopyada (44f9226): vehicle_stress 32, araç birim 24 (--include-ignored, release), engine + game dev testleri 0 hata, clippy ve fmt temiz. Adım süresi üç koşuda aynı (1 araba 4,5-4,7 us önce, 4,7-4,9 us sonra; yük 12-13), adım başına 0 tahsis.
+
+## 2026-12-30 09:24
+- Ajan: Elde taşınan modeller (Codex GPT-6.3 Astra)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: target/ajan/items.wYzuyU kopyasında tabanca 326, kılıç 240, kupa 228 üçgen. Bomba 244 kaldı. Kupa kullanımında sağ el kulpta. Çarpışma sınırları aynı, sürgü sabit. İki üretim birebir. Check ve pack 0 hata/uyarı, oyun release testi (LTO kapalı) 42 geçti, 19 atlandı, Clippy ve fmt geçti. 13 kare 1280×720, 60°, target/shots/items.png. Canlı game ve pack değişmedi.

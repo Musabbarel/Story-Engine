@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::data::{CameraDef, DriveDef, Parts, SeatDef, Sounds, VehicleDef};
 use super::water::Water;
-use super::{Boat, Gauges, ModelStep, VehicleInput, VehicleModel, Wheeled, bad_save};
+use super::{Boat, Gauges, ModelStep, VehicleInput, VehicleModel, Wheeled, bad_save, is_made_of};
 use crate::core::error::{AngineError, VEHICLE_LIMIT, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::core::step::FixedStep;
@@ -46,6 +46,9 @@ struct Shell {
     occupied: bool,
     /// Capsule of the character in the seat.
     driver: Option<Handle<Body>>,
+    /// Rotation of the vehicle when it last carried the driver, to let it out after the body is gone.
+    #[serde(default)]
+    carried: Quat,
     camera_mode: CameraMode,
     look_yaw: f32,
     look_pitch: f32,
@@ -68,6 +71,9 @@ pub struct Vehicle<M: VehicleModel> {
     probe: Shape,
     sounds: Sounds<u16>,
     parts: Parts<u16>,
+    /// Shapes and mass of the body, to recognise it in a save.
+    hull: Vec<Shape>,
+    mass: f32,
     now: Shell,
     pub model: M,
 }
@@ -114,6 +120,7 @@ impl<M: VehicleModel> Vehicle<M> {
             body,
             occupied: false,
             driver: None,
+            carried: Quat::IDENTITY,
             camera_mode: CameraMode::Cockpit,
             look_yaw: 0.0,
             look_pitch: 0.0,
@@ -126,6 +133,8 @@ impl<M: VehicleModel> Vehicle<M> {
             probe: Shape::sphere(camera.probe_radius)?,
             sounds: Sounds::default(),
             parts: Parts::default(),
+            hull: bodies.parts(body).map(|c| c.shape().clone()).collect(),
+            mass: bodies.get(body).map_or(0.0, Body::mass),
             now,
             model,
         })
@@ -178,7 +187,7 @@ impl<M: VehicleModel> Vehicle<M> {
     // -------------------------------------------------------------- seat
 
     pub fn is_occupied(&self) -> bool {
-        self.now.occupied
+        self.now.occupied || self.now.driver.is_some()
     }
 
     /// Starts or stops the engine without a character, for scenes and tests.
@@ -191,7 +200,8 @@ impl<M: VehicleModel> Vehicle<M> {
     }
 
     pub fn can_enter(&self, bodies: &Bodies, feet: Vec3) -> bool {
-        !self.now.occupied && self.seat_position(bodies).distance(feet) <= self.seat.enter_radius
+        let is_free = !self.is_occupied() && bodies.get(self.now.body).is_some();
+        is_free && self.seat_position(bodies).distance(feet) <= self.seat.enter_radius
     }
 
     /// Seats the character if it is near enough. While it sits, `step` carries it along and the game does
@@ -207,8 +217,9 @@ impl<M: VehicleModel> Vehicle<M> {
         true
     }
 
-    fn seat_player(&self, bodies: &mut Bodies, player: &mut Character) {
+    fn seat_player(&mut self, bodies: &mut Bodies, player: &mut Character) {
         let Some(car) = bodies.get(self.now.body) else { return };
+        self.now.carried = car.pose().rotation();
         let eyes = car.pose().then(Pose::at(self.seat.eye)).position();
         let feet = eyes - Vec3::Y * (EYES * player.height());
         player.velocity = car.velocity_at(eyes);
@@ -221,10 +232,23 @@ impl<M: VehicleModel> Vehicle<M> {
 
     /// Lets the character out at the first of `SeatDef::exits` with room to stand and a free way there,
     /// and returns where its feet are. Exits with ground go first; without any, it drops. `None` when all
-    /// are blocked: it stays seated.
+    /// are blocked: it stays seated. Only the character in the seat can leave. When the body of the vehicle is
+    /// gone, it leaves from where that was, and that place is one more exit.
     pub fn try_exit(&mut self, world: &StaticWorld, bodies: &mut Bodies, player: &mut Character) -> Option<Vec3> {
-        let car = bodies.get(self.now.body).filter(|_| self.now.occupied)?;
-        let (pose, velocity) = (car.pose(), car.velocity());
+        if self.now.driver != Some(player.body()) {
+            return None;
+        }
+        let car = bodies.get(self.now.body);
+        let (pose, velocity) = car.map_or_else(
+            || {
+                let eyes = player.position + Vec3::Y * (EYES * player.height());
+                (Pose::new(eyes - self.now.carried * self.seat.eye, self.now.carried), player.velocity)
+            },
+            |car| (car.pose(), car.velocity()),
+        );
+        // Another body can have the slot of one that is gone.
+        let exclude = car.map(|_| Bodies::object(self.now.body));
+        let own_place = car.is_none().then_some(Vec3::ZERO);
         let seated = bodies.get(player.body())?.pose();
         // The queries must not find the player.
         bodies.teleport(player.body(), Pose::at(pose.position() + Vec3::Y * 1.0e4));
@@ -232,10 +256,10 @@ impl<M: VehicleModel> Vehicle<M> {
         // Upright, also when the vehicle is not, so that no exit is underground.
         let turn = Quat::from_rotation_y(heading(pose.rotation()));
         let middle = Vec3::Y * (0.5 * player.height());
-        let from_cabin = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(self.now.body)) };
+        let from_cabin = Filter { layers: Layers::ALL, exclude };
         let scene = Scene { world, moving: bodies.colliders() };
         let find = |needs_ground: bool| {
-            self.seat.exits.iter().find_map(|&exit| {
+            self.seat.exits.iter().copied().chain(own_place).find_map(|exit| {
                 let feet = pose.position() + turn * exit;
                 // From the middle: the seat of an overturned car can be below the ground.
                 let way = feet + middle - pose.position();
@@ -279,9 +303,17 @@ impl<M: VehicleModel> Vehicle<M> {
         input: VehicleInput,
         player: Option<&mut Character>,
     ) -> Gauges {
+        if self.now.driver.is_some_and(|d| bodies.get(d).is_none()) {
+            // Nobody is left who could leave the seat.
+            (self.now.occupied, self.now.driver) = (false, None);
+        }
         let (body, occupied) = (self.now.body, self.now.occupied);
         let input = if occupied { input.clean() } else { VehicleInput { handbrake: true, ..Default::default() } };
-        let gauges = self.model.step(ModelStep { world, water, bodies, body, input, occupied });
+        let gauges = if bodies.get(body).is_some() {
+            self.model.step(ModelStep { world, water, bodies, body, input, occupied }).clean()
+        } else {
+            Gauges::default()
+        };
         self.now.gauges = [self.now.gauges[1], gauges];
         if let Some(player) = player.filter(|p| self.now.driver == Some(p.body())) {
             self.seat_player(bodies, player);
@@ -370,11 +402,18 @@ impl<M: VehicleModel> Vehicle<M> {
     pub fn adopt(&mut self, saved: &VehicleSave<M::Save>, bodies: &Bodies) -> Result<(), AngineError> {
         let s = &saved.shell;
         let looks = s.look_yaw.abs() <= PI + 1e-3 && s.look_pitch.abs() <= 1.2;
-        let boom = |b: &(f32, f32)| b.0.is_finite() && (0.0..=self.camera.chase_distance).contains(&b.1);
-        if !bodies.get(s.body).is_some_and(|b| b.motion() == Motion::Dynamic) {
+        let boom = |b: &(f32, f32)| b.0.abs() <= PI + 1e-3 && (0.0..=self.camera.chase_distance).contains(&b.1);
+        if !is_made_of(bodies, s.body, Motion::Dynamic, &self.hull)
+            || bodies.get(s.body).is_none_or(|b| b.mass() != self.mass)
+        {
             return Err(bad_save("Vehicle", "body"));
         }
-        if !looks || !s.boom.iter().all(boom) || !s.gauges.iter().all(Gauges::is_finite) {
+        if s.driver.is_some_and(|d| bodies.get(d).is_none_or(|b| b.motion() != Motion::Kinematic))
+            || !s.carried.is_normalized()
+        {
+            return Err(bad_save("Vehicle", "driver"));
+        }
+        if !looks || !s.boom.iter().all(boom) || !s.gauges.iter().all(|g| *g == g.clean()) {
             return Err(bad_save("Vehicle", "look, boom, gauges"));
         }
         self.model.restore(&saved.model)?;

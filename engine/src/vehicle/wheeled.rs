@@ -356,7 +356,10 @@ impl VehicleModel for Wheeled {
                 && (0.0..=1.0).contains(&w.slip)
                 && (0.0..=f32::MAX).contains(&w.load)
         };
+        // Nothing turns the rear wheels, so nothing would turn them back either.
+        let straight = [s.wheels, s.last_wheels].iter().all(|w| w[2..].iter().all(|w| w.steer == 0.0));
         let ok = s.wheels.iter().chain(&s.last_wheels).all(wheel)
+            && straight
             && s.steer.abs() <= steer
             && (0.0..=self.def.redline_rpm).contains(&s.rpm)
             && (-1..=self.def.gears.len() as i8).contains(&s.gear)

@@ -1,6 +1,6 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 08:55. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
+Son güncelleme: 2026-12-30 09:28. `/clear` sonrası önce bu dosyanın tamamını oku, sonra "İlk yapılacaklar"dan devam et.
 
 - Aktif modlar: gece modu + geniş mod. **Kullanıcı kararı (30 Aralık 01:52): aynı anda en fazla 3 alt ajan** ve token verimliliği en üstte; sabah kalktığında proje kota yüzünden durmuş olmasın. Kendiliğinden pencere açma, sabah düzeltilmiş oyunu göster.
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
@@ -12,7 +12,7 @@ Overseer 05:42'de kendini ikinci kez temizledi (context 300k, token tasarrufu; c
 
 1. `kota.py` ve `context.py` çalıştır. 400k sınırı Claude'da kanıtlandı: Opus-2 05:09'da 346k'den 84k'ye indi, sayaç `~/.agents/context-guard/` içinde. Gemini kancası 06:12'de Carbon-2 koşusunda çalışırken görüldü ve context boyunu doğru okudu (94k); durdurma anı (380k) henüz yaşanmadı.
 2. **Sabah (kullanıcı dönünce) sun:** düzeltilmiş oyunu pencerede aç, kısa gece özeti ver, gece modunu sor. Pencerede birlikte denenecek: tekerlek, 30 FPS, çömelme, gamepad, ses. Kalıcı kopyadan derle: `git archive HEAD` ile `target/oynanis/src` (yeni boş klasör), `cargo build --release -p angine-game`; `--record` ile başlat (`/tmp` içindeki kopya yolu ikiliye gömülür, yeniden başlatmada kaybolur). Kullanıcının istekleri: `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). FPS cevabı: kaydında oyundan gelen takılma bulunmadı, düşüş ajanların derlemesindendi; boş makinede oynayıp doğrulasın.
-3. (08:12) G3 + G4 (795975b), F7 motor (1d15ac1), F7 oyun (44f9226) commit. F8b düzeltmesi c77779e. F2b hız da commit (573 test). Çalışanlar 3/3: Sonnet-2 (G5 aşama 1), Opus-2 (araç kusurları), Astra-2 (eşya modelleri). Teslimde: `bash .tools/overseer/kopyala.sh <yollar>`, `bash .tools/overseer/dogrula.sh '<ek komutlar>'` (arka planda, `t3_background_wait`), sonra `python3 .tools/overseer/temizden.py <yollar>` + `yedek_sec.sh`. Sırada: G5 aşama 2 `angine new game` (Sonnet), F8 malzeme başına toz ve ses, `angine preview`, patlama parlaması kullanıcıyla ayar.
+3. (08:12) G3 + G4 (795975b), F7 motor (1d15ac1), F7 oyun (44f9226) commit. F8b düzeltmesi c77779e. F2b hız da commit (573 test). Çalışanlar 3/3: Sonnet-2 (G5 aşama 1), Opus-1 (`angine preview`), Astra-1 (F10 modelleri). Teslimde: `bash .tools/overseer/kopyala.sh <yollar>`, `bash .tools/overseer/dogrula.sh '<ek komutlar>'` (arka planda, `t3_background_wait`), sonra `python3 .tools/overseer/temizden.py <yollar>` + `yedek_sec.sh`. Sırada: namlu ateşi yanlış yerde (`game/src/systems.rs:144` sabit konum kullanıyor; tabancanın `muzzle` soketi kullanılmalı; Sonnet), G5 aşama 2 `angine new game` (Sonnet), F8 malzeme başına toz ve ses, patlama parlaması kullanıcıyla ayar.
 4. Gemini 4 Ocak'a kadar yok. Claude penceresi 07:33'te sıfırlandı, 12:33'e kadar sürer.
 5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
 
@@ -29,11 +29,11 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | Boşta. F2b hız kabul edildi, commit edildi |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (08:16, temiz bağlamla): 11 araç kusuru; `engine/src/vehicle/`, `engine/tests/vehicle_stress.rs` |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (09:11, temiz bağlamla): `angine preview` komutu, `cli/src/preview.rs` |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. 11 araç kusuru düzeltmesi commit edildi |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (07:38, temiz bağlamla): G5 aşama 1, birinci şahıs kodunu `game/`'den motora taşıma. Aşama 2: `angine new game`. Önceki teslimi (F7 oyun tarafı) `target/temiz_kopya.j7yp` içinde doğrulanıyor, resimler iyi (`target/f7/hepsi.png`) |
-| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | ÇALIŞIYOR (08:15, temiz bağlamla): tabanca, kılıç, fincan modelleri; canlıya yazmaz, dosyalar `target/ajan/` kopyasında. G5 aşama 1 commitinden sonra al |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. F7 bağımsız testi teslim (08:15): 17 geçti, 11 kusur; el freni kusur değil, hesapla aynı |
+| Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri teslim (09:24), resim iyi (`target/shots/items.png`). Dosyalar `target/ajan/items.wYzuyU/` içinde: `pack/examples/test_assets.rs`, `game/assets/{test_world.glb,hands.glb,README.md}`. G5 aşama 1 commitinden SONRA canlıya kopyala, temiz kopyada doğrula, commit |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (09:28, temiz bağlamla): F10 örnek oyunun modelleri, `pack/examples/story_assets.rs`, `sample/assets/` |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU: Gemini HAFTALIK kotası doldu, 4 Ocak 23:00 civarı açılır. İşi Opus-1 aldı |

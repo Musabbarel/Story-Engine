@@ -1,4 +1,8 @@
+use std::f32::consts::PI;
+
 use glam::{Quat, Vec3};
+use serde::de::DeserializeOwned;
+use serde_json::json;
 
 use super::*;
 use crate::core::event::EventQueue;
@@ -1098,4 +1102,114 @@ fn a_game_can_add_its_own_model() {
     push(&mut sledge, &mut bodies, &mut impacts);
     sledge.adopt(&saved, &bodies).unwrap();
     assert_eq!(serde_json::to_string(&saved).unwrap(), serde_json::to_string(&sledge.save()).unwrap());
+}
+
+/// `saved` with one field set, by its JSON pointer.
+fn with_field<T: Serialize + DeserializeOwned>(saved: &T, field: &str, value: serde_json::Value) -> T {
+    let mut json = serde_json::to_value(saved).unwrap();
+    *json.pointer_mut(field).unwrap_or_else(|| panic!("no {field}")) = value;
+    serde_json::from_value(json).unwrap()
+}
+
+#[test]
+fn damaged_saves_are_refused_and_change_nothing() {
+    let mut bodies = Bodies::new(BodiesConfig::default());
+    let at = |x: f32| Pose::at(Vec3::new(x, 1.0, 0.0));
+    let mut car = Vehicle::spawn_car(&VehicleDef::default_car(), at(0.0), &mut bodies).unwrap();
+    let mut boat = Vehicle::spawn_boat(&VehicleDef::default_boat(), at(30.0), &mut bodies).unwrap();
+    let mut road = Road::new(&road(), 3, Vec3::ZERO, &mut bodies).unwrap();
+    let mut shifter = OriginShifter::new(50.0).unwrap();
+    let mut water = water();
+    let hull = serde_json::to_value(boat.body()).unwrap();
+
+    let saved = car.save();
+    for (field, value) in [
+        ("/shell/body", hull.clone()),
+        ("/shell/driver", hull.clone()),
+        ("/shell/carried", json!([0.0, 0.0, 0.0, 2.0])),
+        ("/shell/boom/0/0", json!(1.0e9)),
+        ("/shell/gauges/0/rpm", json!(-1.0)),
+        ("/shell/gauges/1/rpm_norm", json!(1.5)),
+        ("/shell/gauges/1/gear", json!(-2)),
+        ("/shell/gauges/1/throttle", json!(-0.5)),
+        ("/shell/gauges/1/engine_pitch", json!(-1.0)),
+        ("/shell/gauges/1/engine_volume", json!(7.0)),
+        ("/model/wheels/2/steer", json!(0.1)),
+        ("/model/last_wheels/3/steer", json!(0.1)),
+    ] {
+        let error = car.adopt(&with_field(&saved, field, value), &bodies).expect_err(field);
+        assert_eq!(error.info.code, "E1105");
+        assert_eq!(car.save(), saved, "{field}");
+    }
+    car.adopt(&saved, &bodies).unwrap();
+
+    let saved = boat.save();
+    for (field, value) in [
+        ("/shell/body", serde_json::to_value(car.body()).unwrap()),
+        ("/shell/driver", hull),
+        ("/shell/gauges/1/slip", json!(2.0)),
+        ("/model/rudder", json!(9.0)),
+    ] {
+        boat.adopt(&with_field(&saved, field, value), &bodies).expect_err(field);
+        assert_eq!(boat.save(), saved, "{field}");
+    }
+    boat.adopt(&saved, &bodies).unwrap();
+
+    let saved = road.save();
+    let json = serde_json::to_value(&saved).unwrap();
+    for (field, value) in [
+        ("/next_sequence", json!(0)),
+        ("/next_sequence", json!(1000)),
+        ("/active/1/sequence", json!(0)),
+        ("/active/1/center", json!([0.0, 0.0, 500.0])),
+        ("/active/1/end_z", json!(500.0)),
+        ("/active/1/bodies", json["active"][2]["bodies"].clone()),
+        ("/active/1", json["active"][2].clone()),
+    ] {
+        road.adopt(&with_field(&saved, field, value), &bodies).expect_err(field);
+        assert_eq!(road.save(), saved, "{field}");
+    }
+    road.adopt(&saved, &bodies).unwrap();
+
+    for offset in [[0.5, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0e300]] {
+        shifter.restore(&with_field(&shifter.save(), "/offset", json!(offset))).unwrap_err();
+    }
+    water.restore(&with_field(&water.save(), "/offset", json!([1.0e308, 0.0]))).unwrap_err();
+}
+
+#[test]
+fn the_seat_belongs_to_the_character_in_it() {
+    let world = flat_world(100.0, 100.0);
+    let mut bodies = Bodies::new(BodiesConfig::default());
+    let upside_down = Pose::new(Vec3::Y * 0.6, Quat::from_rotation_z(PI));
+    let mut car = Vehicle::spawn_car(&VehicleDef::default_car(), upside_down, &mut bodies).unwrap();
+    let mut player = Character::new(CharacterConfig::default(), Vec3::X * 1.5, &mut bodies).unwrap();
+    let mut other = Character::new(CharacterConfig::default(), Vec3::X * -1.5, &mut bodies).unwrap();
+
+    // Stopping the engine does not free the seat.
+    assert!(car.try_enter(&mut bodies, &mut player));
+    car.set_occupied(false);
+    assert!(car.is_occupied() && !car.try_enter(&mut bodies, &mut other));
+    assert!(car.try_exit(&world, &mut bodies, &mut other).is_none());
+    assert!(car.try_exit(&world, &mut bodies, &mut player).is_some());
+
+    // The body of an overturned car goes, and a new body takes its slot.
+    player.position = Vec3::X * 1.5;
+    assert!(car.try_enter(&mut bodies, &mut player));
+    bodies.despawn(car.body());
+    let block = Shape::cuboid(Vec3::splat(0.2)).unwrap();
+    bodies.spawn(&BodyDesc::fixed(block, Pose::at(Vec3::Y * 50.0))).unwrap();
+    assert_eq!(car.step(&world, None, &mut bodies, FULL, Some(&mut player)), Gauges::default());
+    let feet = car.try_exit(&world, &mut bodies, &mut player).unwrap();
+    assert!((0.0..0.05).contains(&feet.y) && feet.length() < 3.0, "{feet}");
+    assert!(!car.is_occupied() && !car.try_enter(&mut bodies, &mut player));
+
+    // A driver whose body is gone leaves the seat free.
+    let mut car = Vehicle::spawn_car(&VehicleDef::default_car(), Pose::at(Vec3::Y * 0.7), &mut bodies).unwrap();
+    player.position = Vec3::X * 1.5;
+    assert!(car.try_enter(&mut bodies, &mut player));
+    bodies.despawn(player.body());
+    car.step(&world, None, &mut bodies, FULL, None);
+    assert!(!car.is_occupied());
+    car.adopt(&car.save(), &bodies).unwrap();
 }

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::core::error::{AngineError, VEHICLE_SAVE};
 use crate::core::pool::Handle;
-use crate::physics::{Bodies, Body, Scene, StaticWorld};
+use crate::physics::{Bodies, Body, Motion, Scene, Shape, StaticWorld};
 
 /// What the driver does. The same for every model; values out of range are clamped, NaN counts as 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -108,10 +108,22 @@ impl Gauges {
         }
     }
 
-    fn is_finite(&self) -> bool {
-        let moving = [self.speed_mps, self.rpm, self.rpm_norm, self.steer_angle, self.steering_wheel_angle];
-        let sound = [self.throttle, self.slip, self.engine_pitch, self.engine_volume];
-        moving.iter().chain(&sound).all(|v| v.is_finite())
+    /// Every value in the range its field promises, also from a game's own model. NaN counts as 0.
+    fn clean(self) -> Self {
+        let within = |v: f32, min: f32, max: f32| if v.is_finite() { v.clamp(min, max) } else { 0.0 };
+        let any = |v: f32| within(v, f32::MIN, f32::MAX);
+        Self {
+            speed_mps: any(self.speed_mps),
+            rpm: within(self.rpm, 0.0, f32::MAX),
+            rpm_norm: within(self.rpm_norm, 0.0, 1.0),
+            gear: self.gear.max(-1),
+            steer_angle: any(self.steer_angle),
+            steering_wheel_angle: any(self.steering_wheel_angle),
+            throttle: within(self.throttle, 0.0, 1.0),
+            slip: within(self.slip, 0.0, 1.0),
+            engine_pitch: within(self.engine_pitch, 0.0, f32::MAX),
+            engine_volume: within(self.engine_volume, 0.0, 1.0),
+        }
     }
 }
 
@@ -158,6 +170,14 @@ pub trait VehicleModel {
 
     /// Must leave the model as it was when it refuses.
     fn restore(&mut self, saved: &Self::Save) -> Result<(), AngineError>;
+}
+
+/// Highest count and distance a save may hold: far from overflow, and exact in `f64`.
+const SAVE_MAX: u64 = 1 << 52;
+
+/// Whether `body` is there and has exactly these shapes. A handle from another save can point to anything.
+fn is_made_of(bodies: &Bodies, body: Handle<Body>, motion: Motion, shapes: &[Shape]) -> bool {
+    bodies.get(body).is_some_and(|b| b.motion() == motion) && bodies.parts(body).map(|c| c.shape()).eq(shapes)
 }
 
 fn bad_save(what: &str, field: &str) -> AngineError {

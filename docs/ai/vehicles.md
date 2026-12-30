@@ -28,9 +28,13 @@ let view = car.camera_view(&bodies, &world, alpha);                          // 
 - `player` may always be passed; it is moved only while it sits in this vehicle. Its capsule sits in the cabin and
   does not collide with the vehicle.
 - An empty vehicle ignores the input and pulls its handbrake. `set_occupied(true)` drives without a character.
+  `set_occupied(false)` stops the engine; a character in the seat keeps it, and only that one can `try_exit`.
+- When the body of the vehicle is despawned, `can_enter` is false and the gauges are zero. A driver stays seated until
+  `try_exit`, which uses the last place of the vehicle. When the driver's body is gone, the next `step` frees the seat.
 - Several vehicles: step all of them, then `Bodies::step` once.
 - Exits are tried in the order of the file. Each needs room for the standing capsule and prefers ground in reach.
 - `set_camera_mode(Cockpit | Chase)`, `add_look(yaw, pitch)`, `reset_look()`. The chase camera stays out of walls.
+- The gauges of a game's own model are limited to the ranges in the docs of `Gauges`, NaN becomes 0.
 - `Gauges` holds speed, rpm, gear, throttle, slip, `engine_pitch` and `engine_volume`. Play the `engine` loop with the
   last two, and the `skid` loop as loud as `slip`. `sounds()` and `parts()` give indices into the lists in `Names`.
 - For drawing: `body_pose(alpha)`, `gauges_between(alpha)`, `steering_wheel_rotation(alpha)`,
@@ -77,6 +81,8 @@ road.step(at, &mut bodies);
 
 - The road runs along `-Z`. Tiles behind the car reappear ahead; `iter_active()` lists what to draw. Two bodies per tile.
 - `queue_story_tile("checkpoint")` makes that tile the next new one.
+- `origin` is the middle of the first tile that is not behind, also when tiles differ in length.
+- `Road::new` needs two free body slots per active tile. When they run out it returns E1104 and removes what it spawned.
 - `behind_tiles` is how far a player can drive back. Behind that the road ends.
 - Where a kerb or barrier stands closer than on the last tile, it starts with an invisible lead-in up to 4 m long.
 - A shift moves X or Z by whole metres when that axis is over the threshold. Add `moved` to everything the game keeps in
@@ -105,7 +111,11 @@ test `a_game_can_add_its_own_model` in `engine/src/vehicle/tests.rs`.
 
 `Bodies::save` holds the bodies. `Vehicle`, `Road`, `Water` and `OriginShifter` each have `save()`. To load, call
 `Bodies::restore` first, then `vehicle.adopt(..)`, `road.adopt(..)`, `water.restore(..)`, `shifter.restore(..)` and
-the character's `adopt`. The run continues bit for bit. Refused data leaves the object as it was.
+the character's `adopt`. The run continues bit for bit. Refused data (E1105) leaves the object as it was.
+
+`adopt` compares each body with the loaded data: a vehicle needs a dynamic body with its own shapes and mass, a seated
+driver needs a kinematic body, a road needs every slab and barrier in place and the tiles in order. Two vehicles from
+the same file look alike, so give each its own save. `Character::adopt` checks that the driver is the player.
 
 ## Cost
 

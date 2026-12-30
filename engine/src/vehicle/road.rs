@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use glam::{DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::bad_save;
 use super::data::{RoadDef, RoadTileDef, closest};
 use super::water::Water;
+use super::{SAVE_MAX, bad_save, is_made_of};
 use crate::core::error::{AngineError, VEHICLE_LIMIT, VEHICLE_UNKNOWN_NAME, VEHICLE_VALUE};
 use crate::core::pool::Handle;
 use crate::physics::{Bodies, Body, BodyDesc, Character, Motion, Pose, Shape};
@@ -45,11 +45,19 @@ pub struct RoadSave {
     active: VecDeque<ActiveTile>,
 }
 
+/// What one body of a tile is spawned from.
+#[derive(Clone, Debug)]
+struct TilePart {
+    desc: BodyDesc,
+    /// Those of `desc`, to recognise the body in a save.
+    shapes: Vec<Shape>,
+}
+
 /// Runs along -Z. Tiles that fall behind are used again in front.
 #[derive(Clone, Debug)]
 pub struct Road {
     def: RoadDef,
-    descs: Vec<[Option<BodyDesc>; 2]>,
+    parts: Vec<[Option<TilePart>; 2]>,
     /// Oldest first.
     now: RoadSave,
 }
@@ -67,18 +75,22 @@ impl Road {
             queue: VecDeque::with_capacity(MAX_STORY_QUEUE),
             active: VecDeque::with_capacity(MAX_ACTIVE_TILES),
         };
-        let descs = def.tiles.iter().map(shapes).collect::<Result<_, _>>()?;
-        let mut road = Self { def: def.clone(), descs, now };
-        let mut edge = None;
-        for _ in 0..def.active_tiles {
-            let kind = road.next_kind();
-            let start =
-                edge.unwrap_or(origin.z + (def.behind_tiles as f32 + 0.5) * def.tiles[usize::from(kind)].length);
-            if !road.add(kind, Vec3::new(origin.x, origin.y, start), bodies) {
+        let parts = def.tiles.iter().map(parts).collect::<Result<_, _>>()?;
+        let mut road = Self { def: def.clone(), parts, now };
+        let kinds: Vec<u16> = (0..def.active_tiles).map(|_| road.next_kind()).collect();
+        // `origin` is the middle of the first tile that is not behind. Tiles differ in length.
+        let length = |kind: u16| def.tiles[usize::from(kind)].length;
+        let behind: f32 = kinds[..def.behind_tiles].iter().map(|&k| length(k)).sum();
+        let mut start = origin + Vec3::Z * (behind + 0.5 * length(kinds[def.behind_tiles]));
+        for kind in kinds {
+            if !road.add(kind, start, bodies) {
+                for body in road.now.active.iter().flat_map(|t| t.bodies).flatten() {
+                    bodies.despawn(body);
+                }
                 let limit = "2 free bodies per active tile in BodiesConfig::bodies";
                 return Err(AngineError::new(VEHICLE_LIMIT, "Road", "no free body", limit));
             }
-            edge = road.now.active.back().map(|t| t.end_z);
+            start.z -= length(kind);
         }
         Ok(road)
     }
@@ -155,8 +167,8 @@ impl Road {
         let length = self.def.tiles[usize::from(kind)].length;
         let center = start - Vec3::Z * (0.5 * length);
         let mut spawned = [None; 2];
-        for (slot, desc) in spawned.iter_mut().zip(&mut self.descs[usize::from(kind)]) {
-            let Some(desc) = desc else { continue };
+        for (slot, part) in spawned.iter_mut().zip(&mut self.parts[usize::from(kind)]) {
+            let Some(TilePart { desc, .. }) = part else { continue };
             desc.pose = Pose::at(center);
             *slot = bodies.spawn(desc);
             if slot.is_none() {
@@ -186,12 +198,36 @@ impl Road {
     /// Takes over a save, after `Bodies::restore` of the same moment.
     pub fn adopt(&mut self, saved: &RoadSave, bodies: &Bodies) -> Result<(), AngineError> {
         let known = |kind: u16| usize::from(kind) < self.def.tiles.len();
+        // Rounding of coordinates, which grows with the distance from the origin.
+        let near = |a: Vec3, b: Vec3| a.distance(b) <= 0.1 + 1e-6 * a.length();
         let tile = |t: &ActiveTile| {
-            let is_there = |b: &Handle<Body>| bodies.get(*b).is_some_and(|b| b.motion() == Motion::Static);
-            known(t.kind) && t.center.is_finite() && t.end_z.is_finite() && t.bodies.iter().flatten().all(is_there)
+            let Some(def) = self.def.tiles.get(usize::from(t.kind)) else { return false };
+            let end = t.center - Vec3::Z * (0.5 * def.length);
+            let is_there = |(body, part): (&Option<Handle<Body>>, &Option<TilePart>)| match (body, part) {
+                (Some(body), Some(part)) => {
+                    is_made_of(bodies, *body, Motion::Static, &part.shapes)
+                        && bodies.get(*body).is_some_and(|b| near(t.center, b.pose().position()))
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            near(end, Vec3 { z: t.end_z, ..end }) && t.bodies.iter().zip(&self.parts[usize::from(t.kind)]).all(is_there)
         };
         if saved.active.len() != self.def.active_tiles || !saved.active.iter().all(tile) {
             return Err(bad_save("Road", "active tiles"));
+        }
+        // Each tile starts where the one before it ends. All kinds are known here.
+        let follows = |(a, b): (&ActiveTile, &ActiveTile)| {
+            let start = b.center + Vec3::Z * (0.5 * self.def.tiles[usize::from(b.kind)].length);
+            near(start, Vec3 { z: a.end_z, ..a.center })
+        };
+        let first = saved.next_sequence.checked_sub(saved.active.len() as u64);
+        let counted = |first: u64| saved.active.iter().zip(first..).all(|(t, n)| t.sequence == n);
+        if saved.next_sequence > SAVE_MAX
+            || !first.is_some_and(counted)
+            || !saved.active.iter().zip(saved.active.iter().skip(1)).all(follows)
+        {
+            return Err(bad_save("Road", "next_sequence, order of the active tiles"));
         }
         if saved.queue.len() > MAX_STORY_QUEUE || !saved.queue.iter().all(|&k| known(k)) {
             return Err(bad_save("Road", "queue"));
@@ -210,7 +246,7 @@ impl Road {
 ///
 /// No shape ends in an upright face: each reaches `TAPER` metres into the next tile, slanting away from the
 /// road. That leads a car past a barrier or kerb that stands closer than the last.
-fn shapes(t: &RoadTileDef) -> Result<[Option<BodyDesc>; 2], AngineError> {
+fn parts(t: &RoadTileDef) -> Result<[Option<TilePart>; 2], AngineError> {
     let edge = 0.5 * t.width + t.curb_width;
     let half = 0.5 * t.length;
     let near = |i: usize| if i & 1 == 0 { -half } else { half };
@@ -229,19 +265,24 @@ fn shapes(t: &RoadTileDef) -> Result<[Option<BodyDesc>; 2], AngineError> {
             _ => Vec3::new(right * (edge - BARRIER + THICK), side(i, y), far(i)),
         }))
     };
-    let middle = Pose::at(Vec3::ZERO);
-    let mut ground = BodyDesc::fixed(flat([-edge, edge], 0.0, THICK)?, middle);
+    let part = |shapes: Vec<Shape>| {
+        let middle = Pose::at(Vec3::ZERO);
+        let first = BodyDesc::fixed(shapes[0].clone(), middle);
+        let desc = shapes[1..].iter().try_fold(first, |desc, s| desc.with(s.clone(), middle))?;
+        Ok::<_, AngineError>(TilePart { desc, shapes })
+    };
+    let mut ground = vec![flat([-edge, edge], 0.0, THICK)?];
     if t.curb_height > 0.0 {
         for x in [[-edge, t.curb_width - edge], [edge - t.curb_width, edge]] {
             // Barely sunk in: where a kerb comes closer, it starts as a ramp of about 3 degrees.
-            ground = ground.with(flat(x, t.curb_height, 0.05)?, middle)?;
+            ground.push(flat(x, t.curb_height, 0.05)?);
         }
     }
     let mut walls = None;
     if t.wall_height > 0.0 {
-        walls = Some(BodyDesc::fixed(wall(-1.0)?, middle).with(wall(1.0)?, middle)?);
+        walls = Some(part(vec![wall(-1.0)?, wall(1.0)?])?);
     }
-    Ok([Some(ground), walls])
+    Ok([Some(part(ground)?), walls])
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -313,8 +354,10 @@ impl OriginShifter {
     }
 
     pub fn restore(&mut self, saved: &OriginSave) -> Result<(), AngineError> {
-        if !saved.offset.is_finite() {
-            return Err(bad_save("OriginShifter", "offset"));
+        let o = saved.offset;
+        // Shifts add whole metres along X and Z. NaN fails the first comparison.
+        if o != o.round() || o.y != 0.0 || o.abs().max_element() > SAVE_MAX as f64 || saved.shifts > SAVE_MAX {
+            return Err(bad_save("OriginShifter", "offset, shifts"));
         }
         self.now = *saved;
         Ok(())

@@ -6,8 +6,8 @@ use std::fmt::Write;
 use glam::{DVec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use super::bad_save;
 use super::data::WaterDef;
+use super::{SAVE_MAX, bad_save};
 use crate::core::error::AngineError;
 use crate::core::step::STEP_HZ;
 
@@ -113,7 +113,8 @@ impl Water {
     }
 
     pub fn restore(&mut self, saved: &WaterSave) -> Result<(), AngineError> {
-        if !saved.offset.is_finite() || saved.steps > 1 << 52 {
+        if !(saved.offset.abs().max_element() <= SAVE_MAX as f64 && saved.offset.is_finite()) || saved.steps > SAVE_MAX
+        {
             return Err(bad_save("Water", "steps, offset"));
         }
         self.clock = *saved;
