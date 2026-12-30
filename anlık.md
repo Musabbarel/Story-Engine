@@ -1,6 +1,12 @@
 # Anlık durum
 
-Son güncelleme: 2026-12-30 17:48. **Mola bitti**, kullanıcı döndü ve F13'ü istedi (keskin görüntü + ayna yansıması, ajan seçer). Çalışanlar: Göl sahnesi gösterildi, kullanıcı beğendi; Windows + GitHub Actions (Sonnet-2). Opus-1'in F13 render teslimi yayında (0c46fc6). Motor onarımları yayında. API dondurma yayında. Opus-1: fps::View, Stage, Game; Astra-1: başlangıç bölümü. İkisi bitince (Sonnet-2) `story-engine new game`. G7 cam ve model kusurları bitti. Opus-1 bitince: göl sahnesini yansımayla ve native çiz, boş makinede ölç (önceki ölçümde kare p99 18,99 ms, yük 7,47: sınırın üstünde, yeniden ölçülecek), pencerede kullanıcıya göster; sonra Opus-2 motor onarımları.
+Son güncelleme: 2026-12-30 21:55. Kullanıcı burada, gece modu sürüyor (işler `execute` beklemez). Overseer context'i 298k olunca kendini temizledi (compact sayısı 1).
+
+**Şu an:** Opus-1 `fps::View` / `Stage` / `Game` yazıyor (kopya `target/ajan/kit`, taban 954151a'nın içeriği). Teslim gelince: `python3 .tools/overseer/fark.py 954151a target/ajan/kit`, `git merge-file` ile canlıya birleştir (`game/src/main.rs` ve `.cargo` Windows işinde de değişmişti, ikisi de main'de), `kopyala.sh`, `dogrula_ayri.sh`, `kayit_dene.sh` (kullanıcının kayıtları açılıyor mu), sonra `temizden.py` + `index_sec.sh`.
+**Sıradaki:** Sonnet-2 `story-engine new game AD KLASÖR` komutunu yazar: `api-inceleme.md` bölüm F + Opus-1'in yeni API'si + `sample/starter` (yayında; bake 16 örnek, 1 yansıma, 2 texel/m, 3 iş parçacığı, 7,4 s). Oyun şablonunda "Made with Story Engine" bitiş ekranı ve lisans listesi (plan satırı "Lisans madde 4") de olsun. Sonra 5 dakikalık örnek oyun, sonra motoru bilmeyen ajanla deneme.
+**Windows:** kod düzeltmeleri main'de (df28062). `.github/workflows/test.yml` yalnızca canlıda ve `ci/windows` dalında, main'e konmadı. GitHub koşusu 52816448905 21:47'den beri makine bekliyor (ilki 44 dakika bekleyip iptal edildi; Actions 28 Aralık'ta `agent-office-app` deposunda çalışmış). Bak: `gh api repos/Musabbarel/Story-Engine/actions/runs/52816448905/jobs`. Başlamazsa `runs-on: windows-2025` dene ya da kullanıcıya hesabın Actions ayarına baktır. Hata çıkarsa logu Sonnet-2'ye ver (`target/ajan/windows`). Dal yüklemek için `dal.sh`.
+**Bugün bitenler (yayında):** G7 cam, F13 native + yansıma + bütçe profili + göl (`lake_walk`), motor onarımları, API dondurma, başlangıç bölümü. Kullanıcı göl sahnesini beğendi: "amacım teknik olarak orayı yakalamak". Önerildi, cevap yok: yüz ifadesi (isteğe bağlı seçenek).
+**Açık ölçüm:** boş makinede F13 tablosu ve gölge geçişi (plan F13).
 
 - Ad değişti: komut, crate'ler ve belgeler artık `story-engine` / Story Engine. Yerel klasör `ai-angine` ve T3 projesi aynı kaldı. Kayıt ve oyun kaydı (rec) biçiminin adı da değişti: kullanıcının üç kaydı yeni klasöre kopyalandı ve açıldığı denendi (`~/.local/share/story-engine-test-world`), eskiler yerinde. Eski `.rec` dosyaları yeni oyunda açılmaz; eski derleme `target/oynanis/yeni/test-dunyasi` açar.
 - Depo herkese açık: `Musabbarel/Story-Engine`. Her push görünür, kişisel bilgi yazma. README'ye oyun resmi koyma; amaç optimizasyon ve ajan kullanımı. İkon: kamp ateşi (`assets/icon.svg`, geçici). Lisans kullanıcının kendi metni + CC0 cümlesi (`licenses/CC0-1.0.txt`).
@@ -11,16 +17,12 @@ Son güncelleme: 2026-12-30 17:48. **Mola bitti**, kullanıcı döndü ve F13'ü
 - Tam yedek (yarım işler dahil): GitHub dalı `yedek/2026-12-29-gece`.
 - Proje alt-ajan limiti (`X`): 10 (dolu). Aynı anda en fazla 3 çalışır (kullanıcı kararı).
 
-## Dönünce
+## Bekleyenler
 
-1. Kullanıcının cevaplamadığı sorular: patlama ışığı fazla mı; el freni zayıf mı (25'ten 10 m/s'ye 5 s); gece modu sürsün mü.
-2. Yarım işler (iki ajan da mola için durduruldu, temiz bağlam + devir notu ile sürdür):
-   - Sonnet-2, G7: asılı cam, `muzzle` soketinden namlu ateşi, malzeme başına toz ve ses. Canlı klasörde commit edilmemiş: `engine/src/fracture/{mod,tests}.rs`, `pack/src/fracture/mod.rs`, `game/data/tables/materials.ron`, `game/data/effects/dust_concrete.ron`, `game/src/{content,sound,systems}.rs`, `game/tests/world.rs`. Eski adlarla yedek: `target/ajan/yarim/`. Cam hatasının nedeni: destek kuralı yalnızca bağlantıya bakıyor, büyük plaka tek ince kırığın üstünde duruyor (kayıt karesi 4600-5600).
-   - Opus-2, motor onarımları A1, A2, A3, A5, A6, A8, A12, A17, A18, A20, D: `target/ajan/` içindeki kendi kopyasında, ESKİ ADLARLA. Önce `python3 .tools/overseer/ad_degistir.py KOPYA` çalıştır. Liste: `target/ajan/api-inceleme.md`.
-3. Sonra sırayla: B1-B8, `fps::View`, `fps::Stage` + A7/A10/A13-A16, `fps::Game<R: Rules>` ve `game/`'in ona taşınması, `story-engine new game` (inceleme bölüm F). F10b zip ve depoyu ayırma.
-4. Boş makinede ölç (ajan ve oyun penceresi kapalıyken): `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
-5. Oyunu pencerede açmak: `systemd-run --user --unit=angine-oyun` (oturumla ölmez). Kullanıcı "durdur" düğmesine basınca bütün alt ajanlar ve arka plan komutları kesilir.
-6. `claudes-corner/` overseer'ın kendi köşesi: git dışında (`.git/info/exclude`), ASLA yükleme, ajanlara verme.
+1. Kullanıcının cevaplamadığı sorular: patlama ışığı fazla mı; el freni zayıf mı.
+2. Oyunu pencerede açmak: `systemd-run --user --unit=angine-oyun` (oturumla ölmez; `-E DISPLAY -E WAYLAND_DISPLAY -E XDG_RUNTIME_DIR`). Kullanıcı "durdur" düğmesine basınca alt ajanlar ve arka plan komutları kesilir.
+3. `claudes-corner/` overseer'ın kendi köşesi: git dışında (`.git/info/exclude`), ASLA yükleme, ajanlara verme.
+4. Biten işlerin derleme klasörünü `cargo clean --target-dir` ile temizle (`onarim`, `lake-play` temizlendi; `f13-render-target` Opus-1'de, `f13-asset-target` Astra-1'de kullanılıyor).
 
 ## Kota planı (gece)
 
@@ -37,9 +39,9 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 |---|---|---|---|
 | Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (21:15): `fps::View`, `Stage`, `Game` ve `game/` taşıması, kopya `target/ajan/kit`. API dondurma yayında (954151a) |
 | Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. Motor onarımları yayında |
-| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta. Windows işi canlıda, commit edilmedi; dal `ci/windows`, GitHub koşusu 52808528559. Kod düzeltmeleri main'de (df28062), yalnızca `.github/` canlıda commit edilmemiş. Hata çıkarsa logu ona ver (kopya `target/ajan/windows`); geçerse liste `target/ajan/windows.list` main'e (Linux doğrulamasından sonra) |
+| Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | Boşta. Windows işi canlıda, commit edilmedi; dal `ci/windows`, GitHub koşusu 52816448905 (ilki 44 dakika makine beklerken iptal edildi; hesap 10 Ekim 2026'da açılmış, GitHub yeni hesaba makine vermiyor olabilir). Kod düzeltmeleri main'de (df28062), yalnızca `.github/` canlıda commit edilmemiş. Hata çıkarsa logu ona ver (kopya `target/ajan/windows`); geçerse liste `target/ajan/windows.list` main'e (Linux doğrulamasından sonra) |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Eşya modelleri commit edildi |
-| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | ÇALIŞIYOR (21:25): `new game` için başlangıç bölümü modelleri, kopya `target/ajan/starter` |
+| Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. Başlangıç bölümü yayında |
 | Neon-1 | antigravity gemini-4-neon medium | `307594b8-f043-4538-b577-12e90285769e` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-1 | antigravity gemini-4-carbon medium | `7ee6eb53-c913-449e-bedf-40f8791fa0e4` | Boşta. Gemini 4 Ocak 23:00 civarına kadar kapalı |
 | Carbon-2 | antigravity gemini-4-carbon medium | `0b73d8b9-1504-40a8-9dd3-3067330f6a27` | DURDU: Gemini HAFTALIK kotası doldu, 4 Ocak 23:00 civarı açılır. İşi Opus-1 aldı |

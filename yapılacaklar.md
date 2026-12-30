@@ -384,7 +384,7 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 - [x] F5: yürüme, basamak, rampa, kutular, kapı, mermi hedefi. İlk oynanabilir sürüm. (Sonnet)
 - [x] F6: eşya masası, silah ve kılıç standı, konuşan NPC. (Sonnet)
-- [ ] F7: araba pisti, tekne havuzu. (Sonnet)
+- [x] F7: araba pisti, tekne havuzu. (Sonnet)
 - [~] F8: kırılabilir cam, sandık, duvar. (Sonnet)
 - [~] F9: ses alanı, kayıt noktası. (Sonnet)
 - [x] Ekranda FPS, sistem süreleri; tuşla sahneyi sıfırlama. (Sonnet)
@@ -546,7 +546,7 @@ Hedef: `target/shots/hedef-buz.png` tarzında bir oyun (donmuş göl, karlı orm
 
 - [x] Skinned mesh, klip oynatma, geçiş, eşya bağlama noktası. (Sonnet)
 - [ ] El katmanı, `use` eylemleri, bağlama noktası, animasyon olayı. (Sonnet)
-- [ ] `story-engine preview` komutu. (Sonnet)
+- [x] `story-engine preview` komutu. (Sonnet)
 - [x] Ateşli silah ve yakın dövüş kitleri, ortak `Damage` olayı, can. (Sonnet; süpürme testi Carbon)
 - [ ] Tabanca, tüfek ve kılıcı yalnızca RON + varlıkla ekleme testi. (Neon)
 - [~] Etkileşim: bakış ışını, ipucu yazısı, tut/incele/kullan. (Sonnet)

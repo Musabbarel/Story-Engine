@@ -677,3 +677,18 @@
 - Ajan: alt ajan (Opus 5.6)
 - Çalıştıran: overseer (Opus 5.6)
 - Yapılan iş: Sürüm 1 öncesi genel API sabitlendi, temiz kopyada (target/ajan/api; yama: target/ajan/api.patch): B1-B8 ve C. Tek `Errors`, tek `Names`, `restore`/`adopt` adları, dışarıda `Vec3` ve `Radians`, `set[id]`, tek `Renderer::draw`, `SystemSpec` üç alan, iç modüller gizlendi. Takma ad yok, kayıt biçimi aynı. cargo test 643 geçti, 0 hata, 37 atlandı; clippy ve fmt temiz. Eski sürümle 17 kayıt/sahne karşılaştırıldı: raporlar aynı, resimlerde yalnızca süre panelinin rakamları farklı. Bir test satırı ("2 story error(s)" başlığı) başlıkla birlikte kalktı. E ve F başlatılmadı.
+
+## 2026-12-30 21:32
+- Ajan: Starter varlıkları (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: target/ajan/starter temiz kopyasında ortak üreticiyle CC0 avlu, ev, eller ve kişi hazırlandı. 7.936 üçgen, 1.075.500 bayt. 27 sabit çarpıştırıcı, 2 kırılabilir, devriye ve kapı yürüyüşü doğrulandı. 350 adımda 0 tahsis. Paket testleri 39/39, örnek 1/1, check 0 hata 0 uyarı. Üç pişmiş görüntü target/shots/starter-*.png.
+
+## 2026-12-30 21:45
+- Ajan: Starter aydınlatma incelemesi (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Aynı odada gökyüzü örneklemesi, ışık kaynağı, yoğunluk ve renk basamakları karşılaştırıldı. 16 örnek, 1 yansıma, 2 texel/m seçildi. Release 3 iş parçacığında 7,376 sn (yük 5,68). Sağ duvar RMS 5,02’den 1,50’ye indi. Vulkan doğrulaması 0 mesaj. Örnek, README ve starter-room.png güncellendi.
+
+## 2026-12-30 21:54
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (F13 isteği, Windows denemesi)
+- Yapılan iş: G7, F13, motor onarımları, API dondurma, başlangıç bölümü temiz kopyada doğrulanıp yayınlandı (son koşu 643 geçti, 0 kaldı). GitHub Actions ile Windows denemesi iki kez kuyruğa kondu, makine verilmedi. Bağlam 298k olunca overseer kendini temizledi.
