@@ -9,20 +9,21 @@ use angine_engine::core::error::AngineError;
 use angine_engine::core::event::EventQueue;
 use angine_engine::core::input::StepInput;
 use angine_engine::core::pool::WhenFull;
+use angine_engine::fps::level::fail;
+use angine_engine::fps::{Cues, Pad, Walker};
 use angine_engine::physics::{
-    Bodies, BodiesConfig, BodiesSave, Character, CharacterConfig, CharacterInput, CharacterSave, Collider, Impact,
-    Pose, Shape, StaticWorld,
+    Bodies, BodiesConfig, BodiesSave, CharacterSave, Collider, Impact, Pose, Shape, StaticWorld,
 };
 use angine_engine::vehicle::{
     Boat, BoatSave, CameraMode, CameraView, Gauges, OriginSave, OriginShifter, Road, RoadSave, Vehicle, VehicleInput,
     VehicleSave, Water, WaterSave, Wheeled, WheeledSave,
 };
-use glam::{Quat, Vec2, Vec3};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Content, fail};
-use crate::systems::{LOOK, STEP, STICK};
-use crate::world::{RUN_SPEED, SOUND_QUEUE, WALK_SPEED};
+use crate::content::Content;
+use crate::systems::STEP;
+use crate::world::{RUN_SPEED, WALK_SPEED};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
@@ -76,12 +77,8 @@ pub struct Away {
     pub statics: StaticWorld,
     pub bodies: Bodies,
     impacts: EventQueue<Impact>,
-    pub player: Character,
-    pub previous_feet: Vec3,
-    /// Of the player on foot; in the seat the vehicle keeps the look.
-    pub yaw: f32,
-    pub pitch: f32,
-    walked: f32,
+    /// The player; the look is that on foot, in the seat the vehicle keeps its own.
+    pub walker: Walker,
     pub ride: Ride,
     pub road: Option<Road>,
     pub water: Option<Water>,
@@ -89,7 +86,7 @@ pub struct Away {
     /// Steps since the last getting in or out.
     pub since_door: u32,
     /// (sound, position) not yet played.
-    pub sounds: Vec<(usize, Vec3)>,
+    pub sounds: Cues,
     pub notice: (&'static str, u32),
 }
 
@@ -153,8 +150,7 @@ impl Away {
             let car = Vehicle::spawn_car(def, Pose::at(CAR_START), &mut bodies)?;
             (StaticWorld::build(&[], &[]), Vec3::new(0.0, 0.01, 3.0), Ride::Car(car))
         };
-        let config = CharacterConfig { walk_speed: WALK_SPEED, ..CharacterConfig::default() };
-        let player = Character::new(config, feet, &mut bodies)?;
+        let walker = Walker::new(feet, WALK_SPEED, RUN_SPEED, &mut bodies)?;
         Ok(Away {
             place,
             input: StepInput::default(),
@@ -162,17 +158,13 @@ impl Away {
             statics,
             bodies,
             impacts: EventQueue::new(64, WhenFull::RecycleOldest),
-            previous_feet: feet,
-            player,
-            yaw: 0.0,
-            pitch: 0.0,
-            walked: 0.0,
+            walker,
             ride,
             road,
             water,
             shifter,
             since_door: DOOR_STEPS,
-            sounds: Vec::with_capacity(SOUND_QUEUE),
+            sounds: Cues::default(),
             notice: ("", 0),
             content,
         })
@@ -184,7 +176,7 @@ impl Away {
         ride!(&self.ride, v => v.is_occupied())
     }
     pub fn can_enter(&self) -> bool {
-        ride!(&self.ride, v => v.can_enter(&self.bodies, self.player.position))
+        ride!(&self.ride, v => v.can_enter(&self.bodies, self.walker.player.position))
     }
     pub fn gauges(&self, alpha: f32) -> Gauges {
         ride!(&self.ride, v => v.gauges_between(alpha))
@@ -198,55 +190,43 @@ impl Away {
         if self.seated() {
             return ride!(&self.ride, v => v.camera_view(&self.bodies, &self.statics, alpha));
         }
-        let feet = self.previous_feet.lerp(self.player.position, alpha);
-        CameraView {
-            position: feet + Vec3::Y * self.player.eye_height(alpha),
-            rotation: Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.pitch),
-            fov_y: 1.2,
-        }
+        CameraView { position: self.walker.eye_between(alpha), rotation: self.walker.view(), fov_y: 1.2 }
     }
 
     // ------------------------------------------------------------ step
 
-    fn action(&self, name: &str) -> Option<angine_engine::core::input::ActionId> {
-        self.content.map.action(name)
-    }
-    fn held(&self, name: &str) -> bool {
-        self.action(name).is_some_and(|a| self.input.held(a))
-    }
-    fn pressed(&self, name: &str) -> bool {
-        self.action(name).is_some_and(|a| self.input.pressed(a))
-    }
-    fn axis(&self, name: &str) -> f32 {
-        self.content.map.axis(name).map_or(0.0, |a| self.input.axis(a))
-    }
-
     fn sound(&mut self, sound: Option<u16>, at: Vec3) {
-        if let Some(sound) = sound.filter(|_| self.sounds.len() < SOUND_QUEUE) {
-            self.sounds.push((usize::from(sound), at));
+        if let Some(sound) = sound {
+            self.sounds.push(usize::from(sound), at);
         }
     }
 
     pub(crate) fn step(&mut self, input: StepInput) {
         self.input = input;
+        let content = self.content.clone();
+        let pad = Pad { map: &content.map, input };
         if let Some(shifter) = &mut self.shifter {
             let body = ride!(&self.ride, v => v.body());
-            let moved =
-                shifter.step(body, &mut self.bodies, self.road.as_mut(), self.water.as_mut(), Some(&mut self.player));
-            self.previous_feet += moved;
-            for (_, at) in &mut self.sounds {
+            let moved = shifter.step(
+                body,
+                &mut self.bodies,
+                self.road.as_mut(),
+                self.water.as_mut(),
+                Some(&mut self.walker.player),
+            );
+            self.walker.previous_feet += moved;
+            for (_, at) in self.sounds.iter_mut() {
                 *at += moved;
             }
         }
-        if self.pressed("use") {
+        if pad.pressed("use") {
             self.board();
         }
-        let turn = -self.axis("look_x") * LOOK - self.axis("stick_x") * STICK / 60.0;
-        let tip = -self.axis("look_y") * LOOK + self.axis("stick_y") * STICK / 60.0;
+        let (turn, tip) = pad.look();
         let seated = self.seated();
         let mut drive = VehicleInput::default();
         if seated {
-            let toggle = self.pressed("camera") || self.pressed("reload");
+            let toggle = pad.pressed("camera") || pad.pressed("reload");
             ride!(&mut self.ride, v => {
                 if toggle {
                     let next = match v.camera_mode() {
@@ -258,28 +238,26 @@ impl Away {
                 }
                 v.add_look(turn, tip);
             });
-            let gas = f32::from(u8::from(self.held("fire"))) - f32::from(u8::from(self.held("reverse")));
+            let gas = f32::from(u8::from(pad.held("fire"))) - f32::from(u8::from(pad.held("reverse")));
             drive = VehicleInput {
-                throttle: (self.axis("move_y") + gas).clamp(-1.0, 1.0),
-                steer: -self.axis("move_x"),
+                throttle: (pad.axis("move_y") + gas).clamp(-1.0, 1.0),
+                steer: -pad.axis("move_x"),
                 brake: 0.0,
-                handbrake: self.held("jump"),
+                handbrake: pad.held("jump"),
             };
         } else {
-            self.yaw =
-                (self.yaw + turn + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-            self.pitch = (self.pitch + tip).clamp(-1.5, 1.5);
+            self.walker.turn(turn, tip);
         }
         if let Some(water) = &mut self.water {
             water.tick();
         }
         let (statics, water) = (&self.statics, self.water.as_ref());
         ride!(&mut self.ride, v => {
-            v.step(statics, water, &mut self.bodies, drive, Some(&mut self.player));
+            v.step(statics, water, &mut self.bodies, drive, Some(&mut self.walker.player));
         });
-        self.previous_feet = self.player.position;
-        if !seated {
-            self.walk();
+        self.walker.previous_feet = self.walker.player.position;
+        if !seated && self.walker.walk(pad, &self.statics, &mut self.bodies) {
+            self.sound(Some(STEP as u16), self.walker.player.position);
         }
         if let Some(road) = &mut self.road
             && let Some(car) = self.bodies.get(ride!(&self.ride, v => v.body()))
@@ -294,35 +272,13 @@ impl Away {
         self.steps += 1;
     }
 
-    fn walk(&mut self) {
-        let forward = Vec2::new(-self.yaw.sin(), -self.yaw.cos());
-        let right = Vec2::new(self.yaw.cos(), -self.yaw.sin());
-        let wish = (right * self.axis("move_x") + forward * self.axis("move_y")).clamp_length_max(1.0);
-        let speed = if self.held("run") { RUN_SPEED } else { WALK_SPEED };
-        self.player.set_walk_speed(speed);
-        let input = CharacterInput {
-            walk: wish,
-            jump: self.pressed("jump"),
-            jump_released: self.action("jump").is_some_and(|a| self.input.released(a)),
-            crouch: self.held("crouch"),
-        };
-        self.player.step(&self.statics, &mut self.bodies, input);
-        if self.player.ground().is_some() {
-            self.walked += self.previous_feet.distance(self.player.position);
-            if self.walked > 0.8 {
-                self.walked = 0.0;
-                self.sound(Some(STEP as u16), self.player.position);
-            }
-        }
-    }
-
     /// Gets in or out.
     fn board(&mut self) {
         let sounds = ride!(&self.ride, v => v.sounds());
         if !self.seated() {
-            if ride!(&mut self.ride, v => v.try_enter(&mut self.bodies, &mut self.player)) {
+            if ride!(&mut self.ride, v => v.try_enter(&mut self.bodies, &mut self.walker.player)) {
                 self.since_door = 0;
-                self.sound(sounds.enter, self.player.position);
+                self.sound(sounds.enter, self.walker.player.position);
             }
             return;
         }
@@ -339,12 +295,12 @@ impl Away {
             self.notice = ("hud.slow_down", 150);
             return;
         }
-        let left = ride!(&mut self.ride, v => v.try_exit(&self.statics, &mut self.bodies, &mut self.player));
+        let left = ride!(&mut self.ride, v => v.try_exit(&self.statics, &mut self.bodies, &mut self.walker.player));
         if let Some(feet) = left {
-            self.previous_feet = feet;
+            self.walker.previous_feet = feet;
             // Faces the way the vehicle did.
             let nose = self.vehicle_pose(1.0).rotation() * Vec3::NEG_Z;
-            (self.yaw, self.pitch) = ((-nose.x).atan2(-nose.z), 0.0);
+            (self.walker.yaw, self.walker.pitch) = ((-nose.x).atan2(-nose.z), 0.0);
             self.since_door = 0;
             self.sound(sounds.exit, feet);
         }
@@ -353,7 +309,7 @@ impl Away {
     /// Back to solid ground after a fall off the road or into the lake.
     fn rescue(&mut self) {
         let floor = if self.place == Place::Lake { -0.8 } else { -4.0 };
-        if self.seated() || self.player.position.y > floor {
+        if self.seated() || self.walker.player.position.y > floor {
             return;
         }
         let to = if self.place == Place::Lake {
@@ -362,10 +318,10 @@ impl Away {
             let car = self.vehicle_pose(1.0).position();
             Vec3::new(0.0, 1.5, car.z + 4.0)
         };
-        self.player.position = to;
-        self.player.velocity = Vec3::ZERO;
-        self.previous_feet = to;
-        self.bodies.teleport(self.player.body(), Pose::at(to));
+        self.walker.player.position = to;
+        self.walker.player.velocity = Vec3::ZERO;
+        self.walker.previous_feet = to;
+        self.bodies.teleport(self.walker.player.body(), Pose::at(to));
     }
 
     // ------------------------------------------------------------ saves
@@ -375,11 +331,11 @@ impl Away {
             place: self.place,
             steps: self.steps,
             bodies: self.bodies.save(),
-            player: self.player.save(),
-            previous_feet: self.previous_feet,
-            yaw: self.yaw,
-            pitch: self.pitch,
-            walked: self.walked,
+            player: self.walker.player.save(),
+            previous_feet: self.walker.previous_feet,
+            yaw: self.walker.yaw,
+            pitch: self.walker.pitch,
+            walked: self.walker.walked,
             ride: match &self.ride {
                 Ride::Car(v) => RideSave::Car(v.save()),
                 Ride::Boat(v) => RideSave::Boat(v.save()),
@@ -401,7 +357,7 @@ impl Away {
             return None;
         }
         self.bodies.restore(&s.bodies, &self.statics).ok()?;
-        self.player.adopt(&s.player, self.player.body(), &self.bodies).ok()?;
+        self.walker.player.adopt(&s.player, self.walker.player.body(), &self.bodies).ok()?;
         match (&mut self.ride, &s.ride) {
             (Ride::Car(v), RideSave::Car(saved)) => v.adopt(saved, &self.bodies).ok()?,
             (Ride::Boat(v), RideSave::Boat(saved)) => v.adopt(saved, &self.bodies).ok()?,
@@ -423,8 +379,8 @@ impl Away {
             _ => return None,
         }
         self.steps = s.steps;
-        self.previous_feet = s.previous_feet;
-        (self.yaw, self.pitch, self.walked) = (s.yaw, s.pitch, s.walked);
+        let w = &mut self.walker;
+        (w.previous_feet, w.yaw, w.pitch, w.walked) = (s.previous_feet, s.yaw, s.pitch, s.walked);
         self.since_door = s.since_door;
         Some(())
     }

@@ -7,25 +7,22 @@ use std::path::Path;
 use angine_engine::anim::Palette;
 use angine_engine::core::error::AngineError;
 use angine_engine::core::measure::Scopes;
+use angine_engine::fps::LevelView;
+use angine_engine::fps::draw::daylight;
+use angine_engine::fps::level::node_pose;
 use angine_engine::particles::{Batches, CAPACITY, Instance};
 use angine_engine::render::{
-    Baked, Bloom, DrawItem, DrawList, Environment, Fog, Layers, Level, Light, MAX_LIGHTS, MaterialDesc, MaterialHandle,
-    MeshHandle, Outcome, ParticleLayer, RenderConfig, Renderer, Shadow, Sky, Sun, TextureArrayDesc, TextureArrayHandle,
-    TextureData, Vertex,
+    Bloom, Camera, DrawItem, DrawList, Environment, Layers, Level, Light, MAX_LIGHTS, MaterialDesc, MaterialHandle,
+    MeshHandle, Outcome, ParticleLayer, RenderConfig, Renderer, TextureArrayDesc, TextureArrayHandle, TextureData,
+    Vertex,
 };
-use angine_engine::story::Space;
-use angine_engine::ui::{Align, Rect, Size, WHITE};
 use angine_engine::vehicle::Water;
-use angine_game::{Away, Draw, Game, Place, Ride};
-
-use crate::Session;
+use angine_game::{Away, Game, Place, Ride};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 
 pub const FOV: f32 = 1.2;
 /// The hands keep this field of view whatever the scene uses.
 const HAND_FOV: f32 = 1.2;
-/// Towards the sun.
-const SUN: Vec3 = Vec3::new(0.45, 0.8, 0.4);
 const SPRITE: u32 = 32;
 /// Water cells along one side of the basin, and its half width inside the walls. A cell of 1.5 m keeps
 /// three points on the shortest wave.
@@ -75,7 +72,7 @@ impl VehicleModel {
         let mut rest = [Mat4::IDENTITY; MOVING.len()];
         for (i, n) in p.nodes.iter().enumerate() {
             if let Some(m) = MOVING.iter().position(|&m| m == p.name(n.name)) {
-                rest[m] = angine_game::world::node_pose(p, i as u32).0;
+                rest[m] = node_pose(p, i as u32).0;
             }
         }
         VehicleModel { part, rest, level }
@@ -102,18 +99,15 @@ fn flat(renderer: &mut Renderer, corners: &[Vec2]) -> Result<MeshHandle, AngineE
 }
 
 struct Models {
-    world: Level,
+    world: LevelView,
     person: Level,
     hands: Level,
-    /// Instances of the world by node.
-    of_node: Vec<Vec<u32>>,
-    /// Items that never move, ready to push.
-    fixed: Vec<DrawItem>,
 }
 
 pub struct View {
-    pub renderer: Renderer,
     env: Environment,
+    /// Of the last `prepare`.
+    camera: Option<Camera>,
     sprites: TextureArrayHandle,
     draws: DrawList,
     models: Option<Models>,
@@ -126,7 +120,6 @@ pub struct View {
     /// Levels that have arrived, in the order asked.
     arrived: Vec<Level>,
     particles: (Vec<Instance>, Vec<Instance>),
-    scopes: Scopes,
     /// Height the UI font textures were uploaded for.
     ui_size: (u32, u32),
 }
@@ -163,40 +156,25 @@ fn sprites(renderer: &mut Renderer) -> Result<TextureArrayHandle, AngineError> {
 
 impl View {
     /// Asks for the packages; `ready` says when they are on the GPU.
-    pub fn new(mut renderer: Renderer, paths: [&Path; 7]) -> Result<View, AngineError> {
-        let env = Environment {
-            background: Vec3::new(0.35, 0.5, 0.75),
-            ambient_sky: Vec3::new(0.42, 0.48, 0.6),
-            ambient_ground: Vec3::new(0.22, 0.2, 0.17),
-            sun: Some(Sun { direction: SUN, color: Vec3::new(1.0, 0.92, 0.78) * 0.85 }),
-            shadow: Some(Shadow::Sun { radius: 14.0, strength: 0.75 }),
-            sky: Some(Sky {
-                zenith: Vec3::new(0.16, 0.34, 0.72),
-                horizon: Vec3::new(0.62, 0.72, 0.84),
-                texture: None,
-                stars: 0.0,
-                moon: None,
-            }),
-            fog: Some(Fog { density: 0.008, falloff: 0.1, height: 0.0 }),
-            ..Environment::default()
-        };
+    pub fn new(renderer: &mut Renderer, paths: [&Path; 7]) -> Result<View, AngineError> {
+        let env = daylight();
         renderer.post.bloom = Some(Bloom { threshold: 1.1, intensity: 0.3 });
         renderer.post.exposure = 0.85;
-        let sprites = sprites(&mut renderer)?;
+        let sprites = sprites(renderer)?;
         let v = |x: f32, z: f32| Vec2::new(x, z);
         let halves = [
-            flat(&mut renderer, &[v(0.0, 0.0), v(0.0, 1.0), v(1.0, 0.0)])?,
-            flat(&mut renderer, &[v(1.0, 1.0), v(1.0, 0.0), v(0.0, 1.0)])?,
+            flat(renderer, &[v(0.0, 0.0), v(0.0, 1.0), v(1.0, 0.0)])?,
+            flat(renderer, &[v(1.0, 1.0), v(1.0, 0.0), v(0.0, 1.0)])?,
         ];
-        let ground = flat(&mut renderer, &[v(-1.0, -1.0), v(-1.0, 1.0), v(1.0, 1.0), v(1.0, -1.0)])?;
+        let ground = flat(renderer, &[v(-1.0, -1.0), v(-1.0, 1.0), v(1.0, 1.0), v(1.0, -1.0)])?;
         let blue = renderer.create_material(&MaterialDesc { base_color: [0.04, 0.2, 0.3], ..Default::default() })?;
         let green = renderer.create_material(&MaterialDesc { base_color: [0.12, 0.2, 0.07], ..Default::default() })?;
         for path in paths {
             renderer.load_level(path)?;
         }
         Ok(View {
-            renderer,
             env,
+            camera: None,
             sprites,
             draws: DrawList::with_capacity(1024 + 2 * CELLS * CELLS),
             models: None,
@@ -206,7 +184,6 @@ impl View {
             flat: (ground, halves, blue, green),
             arrived: Vec::with_capacity(7),
             particles: (Vec::with_capacity(CAPACITY), Vec::with_capacity(CAPACITY)),
-            scopes: Scopes::default(),
             ui_size: (0, 0),
         })
     }
@@ -216,11 +193,11 @@ impl View {
     }
 
     /// Collects finished levels. Allocates once, when the last one arrives.
-    fn collect(&mut self, game: &Game) -> Result<(), AngineError> {
+    fn collect(&mut self, renderer: &mut Renderer, game: &Game) -> Result<(), AngineError> {
         if self.models.is_some() {
             return Ok(());
         }
-        while let Some(level) = self.renderer.take_level() {
+        while let Some(level) = renderer.take_level() {
             self.arrived.push(level?);
         }
         if self.arrived.len() < 7 {
@@ -240,35 +217,11 @@ impl View {
         self.outdoors = Some(Outdoors { car, boat, road, pool, water, ground, blue, green });
         drop(levels);
         // Particles keep their own copy of the probes; the level has one zone.
-        self.renderer.set_particle_probes(world.light.as_ref().map(|l| l.probes(Vec3::ZERO)));
-        if let Some(light) = &world.light {
-            // The sky stays the one above, not the flat one the light was baked under.
-            let sky = self.env.sky;
-            light.apply(&mut self.env, Vec3::ZERO);
-            self.env.sky = sky;
-        }
-        let mut of_node = vec![Vec::new(); world.package.nodes.len()];
-        let mut fixed = Vec::new();
-        for (i, instance) in world.package.instances.iter().enumerate() {
-            of_node[instance.node as usize].push(i as u32);
-            if game.is_dynamic(instance.node) {
-                continue;
-            }
-            // Flag 2: merged static geometry, the meshes the baker gave their own UV2.
-            let lit = world.light.is_some() && instance.flags & 2 != 0;
-            let baked = if lit {
-                Baked::Lightmap { page: 0, scale: Vec2::ONE, offset: Vec2::ZERO }
-            } else {
-                Self::moving(&world, world.items[i].transform.w_axis.truncate())
-            };
-            fixed.push(DrawItem { baked, casts_shadow: true, ..world.items[i] });
-        }
-        self.models = Some(Models { world, person, hands, of_node, fixed });
+        renderer.set_particle_probes(world.light.as_ref().map(|l| l.probes(Vec3::ZERO)));
+        let world = LevelView::new(world, |node| game.is_dynamic(node));
+        world.light(&mut self.env);
+        self.models = Some(Models { world, person, hands });
         Ok(())
-    }
-
-    fn moving(world: &Level, at: Vec3) -> Baked {
-        world.light.as_ref().map_or(Baked::None, |l| l.sample(at))
     }
 
     /// The road or the lake with its vehicle.
@@ -370,77 +323,33 @@ impl View {
         }
         let Some(m) = &self.models else { return Ok(()) };
         let draws = &mut self.draws;
-        for item in &m.fixed {
-            draws.push(*item)?;
-        }
+        m.world.fixed(draws)?;
         let mut failed = None;
         game.objects(alpha, |what, transform| {
-            let at = transform.w_axis.truncate();
-            let baked = Self::moving(&m.world, at + Vec3::Y * 0.3);
-            let mut push = |item: DrawItem| {
-                let item = DrawItem { transform, baked, casts_shadow: true, ..item };
-                failed = failed.take().or(draws.push(item).err());
-            };
-            match what {
-                Draw::Node(node) => {
-                    for &i in &m.of_node[node as usize] {
-                        push(m.world.items[i as usize]);
-                    }
-                }
-                Draw::Piece(piece) => {
-                    let p = &m.world.package.pieces[piece as usize];
-                    for mesh in p.first_mesh..p.first_mesh + p.mesh_count {
-                        let record = &m.world.package.meshes[mesh as usize];
-                        let material = (record.material as usize).min(m.world.materials.len() - 1);
-                        push(DrawItem::new(m.world.meshes[mesh as usize], m.world.materials[material], transform));
-                    }
-                }
-            }
+            failed = failed.take().or(m.world.moving(draws, what, transform).err());
         });
         game.characters(alpha, |_, transform, palette, _| {
-            let at = transform.w_axis.truncate();
-            let baked = Self::moving(&m.world, at + Vec3::Y);
-            match draws.push_pose(palette) {
-                Ok(pose) => {
-                    for item in &m.person.items {
-                        let item = DrawItem { transform, baked, casts_shadow: true, pose: Some(pose), ..*item };
-                        failed = failed.take().or(draws.push(item).err());
-                    }
-                }
-                Err(e) => failed = Some(e),
-            }
+            failed = failed.take().or(m.world.person(draws, &m.person, transform, palette).err());
         });
         let mut palette = Palette::default();
         let (hands, held) = game.hands(alpha, &mut palette);
-        let baked = Self::moving(&m.world, game.eye(alpha).0);
-        let pose = Some(draws.push_pose(&palette)?);
-        for item in &m.hands.items {
-            draws.push(DrawItem { transform: hands, baked, pose, held: true, ..*item })?;
-        }
-        if let Some((node, at)) = held {
-            let scale = Mat4::from_scale(angine_game::world::node_pose(game.level(), node).2);
-            for &i in &m.of_node[node as usize] {
-                draws.push(DrawItem { transform: at * scale, baked, held: true, ..m.world.items[i as usize] })?;
-            }
-        }
+        m.world.hands(draws, &m.hands, (hands, &palette), held, game.eye(alpha).0)?;
         failed.map_or(Ok(()), Err)
     }
 
-    /// One frame of `size` pixels: the world, then the HUD or the pause menu under `cursor`.
-    pub fn draw(
+    /// Fills the draw list, lights and particles of one frame of `size` pixels.
+    pub fn prepare(
         &mut self,
-        session: &mut Session,
+        renderer: &mut Renderer,
+        game: &mut Game,
         size: (u32, u32),
         alpha: f32,
-        fps: u32,
-        cursor: [f32; 2],
-    ) -> Result<Outcome, AngineError> {
-        let game = &mut session.game;
-        self.collect(game)?;
+    ) -> Result<(), AngineError> {
+        self.collect(renderer, game)?;
         if size != self.ui_size {
             game.resize_ui(size.0, size.1)?;
             let ui = game.ui_mut();
-            self.renderer.set_ui_textures(&ui.font, &[])?;
+            renderer.set_ui_textures(&ui.font, &[])?;
             self.ui_size = size;
         }
         self.draws.clear();
@@ -452,8 +361,7 @@ impl View {
         for (slot, (position, color)) in self.env.lights.iter_mut().zip(flashes) {
             *slot = Some(Light { position: position + Vec3::Y * 0.6, range: 14.0, color, spot: None });
         }
-        let camera = game.camera(alpha, FOV, self.renderer.aspect()).with_held_fov(HAND_FOV);
-        let env = if game.place() == Place::Yard { &self.env } else { &self.open };
+        self.camera = Some(game.camera(alpha, FOV, renderer.aspect()).with_held_fov(HAND_FOV));
         self.particles.0.clear();
         self.particles.1.clear();
         if game.place() == Place::Yard {
@@ -463,30 +371,24 @@ impl View {
                 mine.extend_from_slice(theirs);
             }
         }
-        if session.paused {
-            session.menu(cursor);
-        }
-        let game = &mut session.game;
-        if !session.paused {
-            game.draw_ui(fps);
-        }
-        if self.models.is_none() {
-            let text = game.world().story.id(Space::Line, "menu.loading").map(|id| game.world().story.text(id));
-            let text = text.unwrap_or("?").to_owned();
-            let ui = game.ui_mut();
-            ui.clear();
-            let screen = ui.screen();
-            ui.text(Rect(0.0, 500.0, screen.2, 80.0), &text, Size::Large, Align::Center, WHITE);
-        }
+        Ok(())
+    }
+
+    /// Draws what `prepare` built under the game's UI.
+    pub fn present(
+        &mut self,
+        renderer: &mut Renderer,
+        game: &mut Game,
+        size: (u32, u32),
+        scopes: &mut Scopes,
+    ) -> Result<Outcome, AngineError> {
+        let env = if game.place() == Place::Yard { &self.env } else { &self.open };
+        let Some(camera) = &self.camera else { return Ok(Outcome::Skipped) };
         let batches = Batches { alpha: &self.particles.0, additive: &self.particles.1 };
         let layers = Layers {
             ui: Some(game.ui_mut()),
             particles: Some(ParticleLayer { batches: &batches, sprites: self.sprites }),
         };
-        self.renderer.draw_layers(size, &camera, env, &self.draws, &layers, &mut self.scopes)
-    }
-
-    pub fn scopes(&self) -> &Scopes {
-        &self.scopes
+        renderer.draw_layers(size, camera, env, &self.draws, &layers, scopes)
     }
 }

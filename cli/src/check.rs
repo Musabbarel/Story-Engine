@@ -24,7 +24,7 @@ pub enum Bake {
     Final,
 }
 
-fn distance(a: &str, b: &str) -> usize {
+pub(super) fn distance(a: &str, b: &str) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for x in a.bytes() {
         let mut prev = row[0];
@@ -38,7 +38,7 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-fn unknown_flag(arg: &str, flags: &[&str], usage: &str) -> AngineError {
+pub(super) fn unknown_flag(arg: &str, flags: &[&str], usage: &str) -> AngineError {
     let near = flags.iter().map(|f| (distance(arg, f), *f)).min().filter(|&(d, _)| arg.starts_with('-') && d <= 3);
     let limit = match near {
         Some((_, f)) => format!("did you mean `{f}`? Accepted: {usage}"),
@@ -92,7 +92,7 @@ pub(super) fn parse_check(it: &mut std::slice::Iter<'_, String>) -> Result<Comma
 }
 
 /// Prints every error but the last; `main` prints the returned one, so all share one format.
-fn fail(mut errors: Vec<AngineError>) -> Result<(), AngineError> {
+pub(super) fn fail(mut errors: Vec<AngineError>) -> Result<(), AngineError> {
     let Some(last) = errors.pop() else { return Ok(()) };
     for e in errors {
         eprintln!("{e}");

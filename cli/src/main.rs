@@ -1,4 +1,4 @@
-//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `check`, `new`, `explain`, `help`.
+//! `angine`: the single command agents use. Commands: `run`, `bench`, `shader`, `pack`, `preview`, `check`, `new`, `explain`, `help`.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,6 +8,7 @@ mod baseline;
 mod check;
 mod doc;
 mod new;
+mod preview;
 
 use angine_engine::app::{self, BenchOptions, RunOptions, SceneKind};
 use angine_engine::core::error::{self, AngineError};
@@ -24,7 +25,7 @@ const DEFAULT_TRIANGLES: u32 = 100_000;
 const DEFAULT_DRAWS: u32 = 500;
 /// Sort keys hold 16 bits per material, and the stress scene makes one material per draw.
 const MAX_DRAWS: u32 = 65_536;
-const COMMANDS: &str = "run, bench, shader, pack, check, new, explain, help";
+const COMMANDS: &str = "run, bench, shader, pack, preview, check, new, explain, help";
 
 const HELP: &str = "\
 angine - engine command for agents
@@ -54,6 +55,11 @@ USAGE
   angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
       Build a package and report triangles, textures, size, time and warnings. On any
       error nothing is written. --bake adds static lighting and reuses OUT.pak's cache.
+  angine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N]
+                 [--size WxH] [--json]
+      Look at a model without a scene: one PNG with the model from 4 sides, or with
+      --clip N frames of an animation (default 8). Prints size, triangles, names,
+      clips and checks of the clip as JSON (docs/ai/assets.md, docs/ai/animation.md).
   angine check PATH... [--json]
       Check .glb/.gltf files and game data (story, items, npcs, effects, characters,
       input, budgets.ron) in files or folders. Layout: docs/ai/assets.md.
@@ -83,6 +89,7 @@ enum Command {
     Gate(baseline::Gate),
     Pack { input: PathBuf, out: PathBuf, bake: Option<check::Bake>, json: bool },
     Check { paths: Vec<PathBuf>, json: bool },
+    Preview(preview::Options),
 }
 
 fn arg_err(
@@ -258,6 +265,7 @@ fn parse(args: &[String]) -> Result<Command, AngineError> {
         }
         "pack" => check::parse_pack(&mut it),
         "check" => check::parse_check(&mut it),
+        "preview" => preview::parse(&mut it),
         "new" => {
             let words: Vec<&String> = it.collect();
             match words[..] {
@@ -316,6 +324,7 @@ fn run(args: &[String], out: &mut impl Write) -> Result<(), AngineError> {
         Command::Gate(gate) => baseline::run(&gate, &mut say)?,
         Command::Pack { input, out, bake, json } => check::pack(&input, &out, bake, json, &mut say)?,
         Command::Check { paths, json } => check::check(&paths, json, &mut say)?,
+        Command::Preview(options) => preview::run(&options, &mut say)?,
         Command::Shader { source, out } => {
             CustomShader::compile(&source)?.save(&out)?;
             say(&format!("compiled {}", out.display()));

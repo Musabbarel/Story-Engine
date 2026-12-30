@@ -71,11 +71,11 @@ impl SaveData {
             steps: w.steps,
             checkpoints: w.checkpoints,
             bodies: w.bodies.save(),
-            player: w.player.save(),
-            previous_feet: w.previous_feet,
-            yaw: w.yaw,
-            pitch: w.pitch,
-            walked: w.walked,
+            player: w.walker.player.save(),
+            previous_feet: w.walker.previous_feet,
+            yaw: w.walker.yaw,
+            pitch: w.walker.pitch,
+            walked: w.walker.walked,
             door_open: w.door_open,
             targets: w.targets.iter().map(|t| (t.left, t.hits)).collect(),
             items: w.items.iter().map(|p| p.body).collect(),
@@ -122,7 +122,7 @@ impl SaveData {
             return None;
         }
         w.bodies.restore(&self.bodies, &w.statics).ok()?;
-        w.player.adopt(&self.player, w.player.body(), &w.bodies).ok()?;
+        w.walker.player.adopt(&self.player, w.walker.player.body(), &w.bodies).ok()?;
         w.bodies.hinge_angle(w.hinge)?;
         // Barrels may be gone; the explosives check theirs.
         for p in w.crates[..CRATES].iter().chain([&w.ball, &w.door]).chain(w.targets.iter().map(|t| &t.prop)) {
@@ -143,10 +143,10 @@ impl SaveData {
         }
         w.steps = self.steps;
         w.checkpoints = self.checkpoints;
-        w.previous_feet = self.previous_feet;
-        w.yaw = self.yaw;
-        w.pitch = self.pitch;
-        w.walked = self.walked;
+        w.walker.previous_feet = self.previous_feet;
+        w.walker.yaw = self.yaw;
+        w.walker.pitch = self.pitch;
+        w.walker.walked = self.walked;
         w.door_open = self.door_open;
         for (t, &(left, hits)) in w.targets.iter_mut().zip(&self.targets) {
             t.left = left;

@@ -58,7 +58,7 @@ impl Out for Driver {
             if d.length() < 0.25 {
                 break;
             }
-            let yaw = self.game.away().unwrap().yaw;
+            let yaw = self.game.away().unwrap().walker.yaw;
             let (sin, cos) = yaw.sin_cos();
             let side = d.dot(Vec2::new(cos, -sin));
             let ahead = d.dot(Vec2::new(-sin, -cos));
@@ -305,7 +305,7 @@ fn write_drive_recordings() {
     d.walk_away(-2.0, -5.0);
     let at = vehicle(&d).0;
     let to = at - d.feet_away() - Vec3::Y * 1.6;
-    let yaw = (-to.x).atan2(-to.z) - d.game.away().unwrap().yaw;
+    let yaw = (-to.x).atan2(-to.z) - d.game.away().unwrap().walker.yaw;
     look(&mut d, yaw, to.y.atan2(Vec2::new(to.x, to.z).length()));
     d.wait(5);
     record(&d, "car_outside");

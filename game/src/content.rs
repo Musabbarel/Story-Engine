@@ -3,14 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use angine_engine::anim::{Character, Clip, Skeleton};
 use angine_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, ItemSet, Names};
-use angine_engine::core::error::{self, AngineError};
+use angine_engine::core::error::AngineError;
 use angine_engine::core::input::ActionMap;
+pub use angine_engine::fps::Rig;
+use angine_engine::fps::level::{fail, rig};
 use angine_engine::particles::Effect;
 use angine_engine::vehicle::VehicleSet;
 use angine_pack::Package;
-use glam::Mat4;
 use serde::Deserialize;
 
 /// Item names, in slot order.
@@ -50,15 +50,6 @@ pub const EVENTS: [&str; 6] = ["hit_start", "hit_end", "eject", "reload_done", "
 pub const EFFECTS: [&str; 9] =
     ["muzzle", "spark", "dust_glass", "dust_wood", "dust_brick", "dust_ceramic", "explosion", "smoke", "blast_dust"];
 
-/// One model with a skeleton and its actions.
-pub struct Rig {
-    pub package: Package,
-    pub skeleton: Skeleton,
-    pub character: Character,
-    /// Transform of the nodes above the skeleton's root; draw with `model * armature`.
-    pub armature: Mat4,
-}
-
 #[derive(Deserialize)]
 struct MaterialFx {
     effect: String,
@@ -90,10 +81,6 @@ pub struct Content {
     pub vehicles: VehicleSet,
 }
 
-pub(crate) fn fail(subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> AngineError {
-    AngineError::new(error::GAME_LOAD, subject.into(), measured.into(), limit.into())
-}
-
 fn package(path: &Path) -> Result<Package, Vec<AngineError>> {
     let (package, report) = angine_pack::build(path, true);
     package.filter(|_| report.ok()).ok_or(report.errors)
@@ -107,23 +94,6 @@ fn parse_ron<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Vec<Angin
     ron::from_str(&read(path)?).map_err(|e| vec![fail(path.display().to_string(), e.to_string(), "valid RON")])
 }
 
-/// Skeleton, clips and actions of the first skin of a package.
-fn rig(path: &Path, actions: &Path) -> Result<Rig, Vec<AngineError>> {
-    let package = package(path)?;
-    let one = |e| vec![e];
-    let skin = package.skin(0).map_err(one)?;
-    let clips = package
-        .clip_names()
-        .enumerate()
-        .map(|(i, name)| Ok((name, package.clip(i, &skin)?)))
-        .collect::<Result<Vec<(&str, Clip)>, _>>()
-        .map_err(one)?;
-    let named: Vec<(&str, &Clip)> = clips.iter().map(|(name, clip)| (*name, clip)).collect();
-    let character = Character::load(actions, &named, &EVENTS)?;
-    drop(clips);
-    Ok(Rig { package, skeleton: skin.skeleton, character, armature: skin.root })
-}
-
 impl Content {
     /// `level` is the packed `test_world.glb` when the caller has one (with baked light, say).
     pub fn load(assets: &Path, data: &Path, level: Option<Package>) -> Result<Content, Vec<AngineError>> {
@@ -131,8 +101,9 @@ impl Content {
             Some(level) => level,
             None => package(&assets.join("test_world.glb"))?,
         };
-        let person = rig(&assets.join("person.glb"), &data.join("characters/person.ron"))?;
-        let hands = rig(&assets.join("hands.glb"), &data.join("characters/hands.ron"))?;
+        let rig_of = |model: &str, actions: &str| rig(package(&assets.join(model))?, &data.join(actions), &EVENTS);
+        let person = rig_of("person.glb", "characters/person.ron")?;
+        let hands = rig_of("hands.glb", "characters/hands.ron")?;
 
         let clips: Vec<ClipInfo> =
             hands.character.actions().iter().filter_map(|a| hands.character.clip_info(a.name(), &EVENTS)).collect();

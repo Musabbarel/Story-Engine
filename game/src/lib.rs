@@ -13,31 +13,24 @@ use std::path::Path;
 use std::sync::Arc;
 
 use angine_engine::anim::Palette;
-use angine_engine::audio::{Audio, PlayOptions, VoiceHandle};
+use angine_engine::audio::{Audio, VoiceHandle};
 use angine_engine::core::error::AngineError;
 use angine_engine::core::input::{ActionMap, StepInput};
 use angine_engine::core::system::Scheduler;
+use angine_engine::fps::draw::fractured;
+use angine_engine::fps::level::node_pose;
+use angine_engine::fps::{camera, hands, hud, people, sound::keep_loop, sound::listen};
 use angine_engine::particles::Batches;
 use angine_engine::render::Camera;
-use angine_engine::story::Space;
-use angine_engine::ui::{Align, Choice, DEFAULT_FONT, Font, Rect, Size, Ui, WHITE};
+use angine_engine::ui::{DEFAULT_FONT, Font, Ui};
 use angine_pack::Package;
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 
+pub use angine_engine::fps::{Draw, LOOK};
 pub use content::{Content, ITEMS, SOUNDS};
 pub use drive::{Away, Place, Ride};
 pub use sound::SoundBank;
-pub use systems::LOOK;
 pub use world::World;
-
-/// Something of the level to draw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Draw {
-    /// Every instance of this node of the level package, placed by the given matrix.
-    Node(u32),
-    /// `level().pieces[i]`: draw its meshes with the given matrix.
-    Piece(u32),
-}
 
 pub struct Game {
     content: Arc<Content>,
@@ -155,7 +148,7 @@ impl Game {
 
     /// Feet of the player, wherever they are.
     pub fn player_position(&self) -> Vec3 {
-        self.away.as_ref().map_or(self.world.player.position, |a| a.player.position)
+        self.away.as_ref().map_or(self.world.walker.player.position, |a| a.walker.player.position)
     }
 
     /// The place as it started.
@@ -179,29 +172,19 @@ impl Game {
         self.vehicle_loops(audio, bank);
         if let Some(away) = &mut self.away {
             let view = away.camera_view(1.0);
-            let (forward, up) = (view.rotation * Vec3::NEG_Z, view.rotation * Vec3::Y);
-            let _ = audio.set_listener(view.position.to_array(), forward.to_array(), up.to_array());
+            listen(audio, view.position, view.rotation);
             for (sound, at) in away.sounds.drain(..) {
-                if let Some(s) = bank.get(sound) {
-                    let options = PlayOptions { volume: 0.6, ..Default::default() };
-                    let _ = audio.play(s, options.at(at.to_array(), 1.5, 40.0));
-                }
+                bank.0.play_at(audio, sound, at, 0.6);
             }
             audio.update();
             return;
         }
-        let eye = self.world.eye();
-        let view = self.world.view();
-        // A full queue or a bad value drops the sound; it is counted by the mixer.
-        let _ = audio.set_listener(eye.to_array(), (view * Vec3::NEG_Z).to_array(), (view * Vec3::Y).to_array());
-        let player = &self.world.player;
+        listen(audio, self.world.eye(), self.world.view());
+        let player = &self.world.walker.player;
         for (sound, at) in self.world.sounds.drain(..) {
-            if let Some(s) = bank.get(sound) {
-                // The player's own steps are soft while crouched.
-                let soft = sound == systems::STEP && at == player.position && player.is_crouching();
-                let volume = if soft { 0.2 } else { 0.6 };
-                let _ = audio.play(s, PlayOptions { volume, ..Default::default() }.at(at.to_array(), 1.5, 40.0));
-            }
+            // The player's own steps are soft while crouched.
+            let soft = sound == systems::STEP && at == player.position && player.is_crouching();
+            bank.0.play_at(audio, sound, at, if soft { 0.2 } else { 0.6 });
         }
         audio.update();
     }
@@ -219,24 +202,10 @@ impl Game {
                 .map(|(sound, volume, pitch)| (sound, volume.clamp(0.0, 1.0), pitch.clamp(0.05, 8.0), at))
         });
         for (i, handle) in self.loops.iter_mut().enumerate() {
-            let now = wanted.map(|w| w[i]).filter(|w| w.1 > 0.01);
-            let Some((Some(sound), volume, pitch, at)) = now else {
-                if let Some(h) = handle.take() {
-                    let _ = audio.stop(h);
-                }
-                continue;
-            };
-            match handle.filter(|&h| audio.is_playing(h)) {
-                Some(h) => {
-                    let _ = audio.set_volume(h, volume);
-                    let _ = audio.set_pitch(h, pitch);
-                    let _ = audio.set_position(h, at);
-                }
-                None => {
-                    let options = PlayOptions { volume, pitch, looping: true, priority: 200, ..Default::default() };
-                    *handle = bank.get(usize::from(sound)).and_then(|s| audio.play(s, options.at(at, 4.0, 60.0)).ok());
-                }
-            }
+            let want = wanted
+                .map(|w| w[i])
+                .map(|(sound, volume, pitch, at)| (sound.and_then(|s| bank.get(usize::from(s))), volume, pitch, at));
+            keep_loop(audio, handle, want);
         }
     }
 
@@ -263,35 +232,13 @@ impl Game {
     /// Eye, yaw and pitch between the last two steps.
     pub fn eye(&self, alpha: f32) -> (Vec3, f32, f32) {
         let w = &self.world;
-        let feet = w.previous_feet.lerp(w.player.position, alpha);
-        let dip = if self.camera_dip { w.player.landing_dip(alpha) } else { 0.0 };
-        let shake = if self.camera_dip { self.shake(alpha) } else { Vec3::ZERO };
-        (feet + Vec3::Y * (w.player.eye_height(alpha) - dip) + shake, w.yaw, w.pitch)
-    }
-
-    /// Metres the camera is off its place because of blasts: less with distance, gone with time.
-    fn shake(&self, alpha: f32) -> Vec3 {
-        let w = &self.world;
-        let mut out = Vec3::ZERO;
-        for b in &w.booms {
-            let t = ((w.steps - b.step) as f32 + alpha - 1.0).max(0.0) / 60.0;
-            if t >= b.shake.seconds {
-                continue;
-            }
-            let near = 1.0 / (1.0 + w.player.position.distance(b.position) / 5.0).powi(2);
-            let strength = b.shake.strength * near * (1.0 - t / b.shake.seconds);
-            out += Vec3::new((t * 83.0).sin(), (t * 109.0).cos(), (t * 71.0).sin()) * strength;
-        }
-        out.clamp_length_max(0.12)
+        let eye = camera::eye(&w.walker, &w.booms, w.steps, alpha, self.camera_dip);
+        (eye, w.walker.yaw, w.walker.pitch)
     }
 
     /// (position, colour) of the light of each blast still burning.
     pub fn flashes(&self) -> impl Iterator<Item = (Vec3, Vec3)> {
-        let w = &self.world;
-        w.booms.iter().filter_map(move |b| {
-            let left = 1.0 - (w.steps - b.step) as f32 / 60.0 / b.flash.seconds;
-            (left > 0.0).then(|| (b.position, Vec3::from(b.flash.color) * b.flash.intensity * left))
-        })
+        self.world.booms.flashes(self.world.steps)
     }
 
     /// `fov_y` is that of the player on foot; a vehicle's cameras have their own.
@@ -302,9 +249,7 @@ impl Game {
             let (forward, up) = (v.rotation * Vec3::NEG_Z, v.rotation * Vec3::Y);
             return Camera::perspective(v.position, v.position + forward, up, fov_y, aspect, 0.05, 250.0);
         }
-        let (eye, _, _) = self.eye(alpha);
-        let view = self.world.view();
-        Camera::perspective(eye, eye + view * Vec3::NEG_Z, view * Vec3::Y, fov_y, aspect, 0.05, 200.0)
+        camera::camera(self.eye(alpha).0, self.world.view(), fov_y, aspect, 200.0)
     }
 
     /// True for a level node the game places itself: skip its instances in the static pass.
@@ -321,7 +266,7 @@ impl Game {
         let matrix = |p: angine_engine::physics::Pose| Mat4::from_rotation_translation(p.rotation(), p.position());
         for p in props {
             if let Some(body) = p.body.and_then(|h| w.bodies.get(h)) {
-                let scale = world::node_pose(&self.content.level, p.node).2;
+                let scale = node_pose(&self.content.level, p.node).2;
                 emit(Draw::Node(p.node), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
             }
         }
@@ -330,18 +275,17 @@ impl Game {
         for (_, charge) in w.explosives.iter() {
             let thrown = charge.kind != self.barrel_kind();
             if let Some(body) = charge.body.filter(|_| thrown).and_then(|h| w.bodies.get(h)) {
-                let scale = world::node_pose(&self.content.level, grenade).2;
+                let scale = node_pose(&self.content.level, grenade).2;
                 emit(Draw::Node(grenade), matrix(body.pose_between(alpha)) * Mat4::from_scale(scale));
             }
         }
         w.fractures.draw(&w.bodies, alpha, |mesh, pose| {
-            if mesh & world::INTACT != 0 {
-                let node = w.breakables[(mesh ^ world::INTACT) as usize];
-                let scale = world::node_pose(&self.content.level, node).2;
-                emit(Draw::Node(node), matrix(pose) * Mat4::from_scale(scale));
-            } else {
-                emit(Draw::Piece(mesh), matrix(pose));
-            }
+            let (what, whole) = fractured(&w.breakables, mesh);
+            let scale = match what {
+                Draw::Node(node) if whole => node_pose(&self.content.level, node).2,
+                _ => Vec3::ONE,
+            };
+            emit(what, if whole { matrix(pose) * Mat4::from_scale(scale) } else { matrix(pose) });
         });
     }
 
@@ -350,20 +294,9 @@ impl Game {
     }
 
     /// (NPC index as in `world().npcs`, model matrix, bone palette, dead) of every person.
-    pub fn characters(&self, alpha: f32, mut emit: impl FnMut(usize, Mat4, &Palette, bool)) {
+    pub fn characters(&self, alpha: f32, emit: impl FnMut(usize, Mat4, &Palette, bool)) {
         let w = &self.world;
-        let mut palette = Palette::default();
-        for (i, a) in w.actors.iter().enumerate() {
-            let (from, from_yaw) = a.previous;
-            let turn = (w.npcs.anim(i).yaw - from_yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
-                - std::f32::consts::PI;
-            let model = Mat4::from_rotation_translation(
-                Quat::from_rotation_y(from_yaw + turn * alpha),
-                from.lerp(w.npcs.position(i), alpha),
-            );
-            a.player.render(alpha, &mut palette);
-            emit(i, model * self.content.person.armature, &palette, a.dead);
-        }
+        people::poses(&w.actors, &w.npcs, self.content.person.armature, alpha, emit);
     }
 
     /// The hands' model matrix (their palette goes into `palette`), and the level node of the held item
@@ -374,10 +307,11 @@ impl Game {
         self.world.hands.render(alpha, palette);
         // Between the release and the next one, the hand is empty.
         let thrown = matches!(self.world.toss, world::Toss::Recover(_));
-        let held = self.world.current.filter(|&i| !(i == content::GRENADE && thrown)).and_then(|i| {
-            let socket = self.content.hands.skeleton.socket("hand_r")?;
-            Some((self.world.items[i].node, palette.socket_world(model, socket)))
-        });
+        let held = self
+            .world
+            .current
+            .filter(|&i| !(i == content::GRENADE && thrown))
+            .map(|i| (self.world.items[i].node, hands::socket(&self.content.hands.skeleton, palette, model)));
         (model, held)
     }
 
@@ -405,73 +339,37 @@ impl Game {
             return self.draw_away_ui(fps);
         }
         let (w, ui) = (&self.world, &mut self.ui);
-        let line = |key: &str| w.story.id(Space::Line, key).map_or("?", |id| w.story.text(id));
         ui.clear();
         ui.crosshair();
         // Not over a running dialogue, which the prompt would overlap.
         if let Some((prompt, _)) = w.prompt.filter(|_| w.story.idle()) {
             ui.prompt(w.story.text(prompt), w.story.hold_progress());
         }
-        if let Some((speaker, lines)) = w.story.subtitle() {
-            ui.subtitle(speaker.map(|a| w.story.actor_name(a)), lines);
-        }
-        let mut choices: [Choice; 3] = std::array::from_fn(|_| Choice { label: "", disabled: None });
-        let mut count = 0;
-        while count < choices.len()
-            && let Some(c) = w.choice(count)
-        {
-            choices[count] = c;
-            count += 1;
-        }
-        ui.choices(&choices[..count], w.choice_focus);
-        let mut times = [("", 0.0); 7];
-        let mut rows = 0;
-        for (slot, t) in times.iter_mut().zip(self.scheduler.timings()) {
-            *slot = (t.name, (t.last_us / 1000.0) as f32);
-            rows += 1;
-        }
-        ui.timings(fps, &times[..rows]);
-        let rows = KEYS.map(|(label, bound)| (line(label), line(bound)));
+        let choices = hud::dialogue(ui, &w.story, w.choice_focus);
+        hud::timings(ui, fps, &self.scheduler);
         // The dialogue's choices stand where the key list does.
-        if count == 0 {
-            ui.keys(line("keys.title"), &rows);
+        if choices == 0 {
+            hud::keys(ui, &w.story, &KEYS);
         }
         // A blade has nothing to count.
         let counted =
             |i: usize| i == content::GRENADE || w.weapons[i].ammo() > 0 || w.weapons[i].reserve() > 0 || i != 1;
         if let Some(i) = w.current.filter(|&i| counted(i)) {
-            let mut buffer = [0u8; 32];
-            let mut out = &mut buffer[..];
             let weapon = &w.weapons[i];
-            let written = {
-                use std::io::Write as _;
-                let _ = if i == content::GRENADE {
-                    write!(out, "{}", w.grenades)
-                } else {
-                    write!(out, "{} / {}", weapon.ammo(), weapon.reserve())
-                };
-                32 - out.len()
-            };
-            let safe = ui.safe();
-            let corner = Rect(safe.0 + safe.2 - 300.0, safe.1 + safe.3 - 60.0, 300.0, 60.0);
-            ui.text(corner, std::str::from_utf8(&buffer[..written]).unwrap_or(""), Size::Subtitle, Align::Right, WHITE);
+            if i == content::GRENADE {
+                hud::counter(ui, format_args!("{}", w.grenades));
+            } else {
+                hud::counter(ui, format_args!("{} / {}", weapon.ammo(), weapon.reserve()));
+            }
         }
         if w.notice.1 > 0 {
-            let safe = ui.safe();
-            ui.text(
-                Rect(safe.0, safe.1 + safe.3 - 60.0, 600.0, 60.0),
-                line(w.notice.0),
-                Size::Body,
-                Align::Left,
-                WHITE,
-            );
+            hud::notice(ui, hud::line(&w.story, w.notice.0));
         }
         ui
     }
 
     fn draw_away_ui(&mut self, fps: u32) -> &Ui<'static> {
         let (story, ui) = (&self.world.story, &mut self.ui);
-        let line = |key: &str| story.id(Space::Line, key).map_or("?", |id| story.text(id));
         ui.clear();
         let Some(a) = &self.away else { return ui };
         let seated = a.seated();
@@ -479,31 +377,16 @@ impl Game {
             ui.crosshair();
             if a.can_enter() {
                 let key = if a.place == Place::Road { "prompt.car_in" } else { "prompt.boat_in" };
-                ui.prompt(line(key), 0.0);
+                ui.prompt(hud::line(story, key), 0.0);
             }
         }
         ui.timings(fps, &[]);
-        let keys = if seated { &DRIVE_KEYS[..] } else { &FOOT_KEYS[..] };
-        let mut rows = [("", ""); 10];
-        for (row, &(label, bound)) in rows.iter_mut().zip(keys) {
-            *row = (line(label), line(bound));
-        }
-        ui.keys(line("keys.title"), &rows[..keys.len()]);
-        let safe = ui.safe();
+        hud::keys(ui, story, if seated { &DRIVE_KEYS } else { &FOOT_KEYS });
         if seated {
-            let mut buffer = [0u8; 32];
-            let mut out = &mut buffer[..];
-            let written = {
-                use std::io::Write as _;
-                let _ = write!(out, "{:.0} km/h", a.gauges(1.0).speed_kmh());
-                32 - out.len()
-            };
-            let corner = Rect(safe.0 + safe.2 - 300.0, safe.1 + safe.3 - 60.0, 300.0, 60.0);
-            ui.text(corner, std::str::from_utf8(&buffer[..written]).unwrap_or(""), Size::Subtitle, Align::Right, WHITE);
+            hud::counter(ui, format_args!("{:.0} km/h", a.gauges(1.0).speed_kmh()));
         }
         if a.notice.1 > 0 {
-            let left = Rect(safe.0, safe.1 + safe.3 - 60.0, 600.0, 60.0);
-            ui.text(left, line(a.notice.0), Size::Body, Align::Left, WHITE);
+            hud::notice(ui, hud::line(story, a.notice.0));
         }
         ui
     }
@@ -515,8 +398,8 @@ impl Game {
         }
         let mut out = String::new();
         let w = &self.world;
-        let _ = writeln!(out, "step {} yaw {:?} pitch {:?}", w.steps, w.yaw, w.pitch);
-        let _ = writeln!(out, "player {:?} {:?}", w.player.position, w.player.velocity);
+        let _ = writeln!(out, "step {} yaw {:?} pitch {:?}", w.steps, w.walker.yaw, w.walker.pitch);
+        let _ = writeln!(out, "player {:?} {:?}", w.walker.player.position, w.walker.player.velocity);
         for (h, b) in w.bodies.iter() {
             let _ = writeln!(out, "body {h:?} {:?} {:?} {:?} {}", b.pose(), b.velocity(), b.spin(), b.is_asleep());
         }

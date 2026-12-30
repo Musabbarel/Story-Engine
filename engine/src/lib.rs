@@ -5,6 +5,7 @@ pub mod app;
 pub mod audio;
 pub mod combat;
 pub mod core;
+pub mod fps;
 pub mod fracture;
 pub mod npc;
 pub mod package;

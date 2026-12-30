@@ -1,25 +1,22 @@
 //! One fixed step, as scheduler systems in the order they run.
 
-use angine_engine::anim::{LookAt, Update};
-use angine_engine::combat::{BlastScene, ClipName, Item, Marker, SoundName, WeaponInput, WeaponState};
+use angine_engine::anim::Update;
+use angine_engine::combat::{BlastScene, Item, WeaponInput, WeaponState};
 use angine_engine::core::pool::WhenFull;
 use angine_engine::core::system::{Rate, Scheduler, StepContext, System, SystemSpec};
-use angine_engine::npc::{NpcEvent, NpcInput};
-use angine_engine::physics::{Bodies, CharacterInput, Filter, Layers, ObjectId, Pose, Scene, Shape};
+use angine_engine::fps::hands::{self, ThrowKeys, ThrowParts};
+use angine_engine::fps::level::drive_door;
+use angine_engine::fps::{Pad, Throw, people};
+use angine_engine::npc::NpcInput;
+use angine_engine::physics::{Bodies, Filter, Layers, ObjectId, Pose, Scene, Shape};
 use angine_engine::render::Camera;
 use angine_engine::story::{Input, StoryEvent};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
-use crate::content::{BLAST, EVENTS, GRENADE, ITEMS};
-use crate::world::{BOOMS, Boom, CRATES, GRENADE_SURFACE, RUN_SPEED, TARGET_STEPS, Thing, Toss, WALK_SPEED, World};
+use crate::content::{BLAST, Content, EVENTS, GRENADE, ITEMS};
+use crate::world::{CRATES, GRENADE_SURFACE, TARGET_STEPS, Thing, Toss, World};
 
-/// Radians per look unit (a mouse pixel).
-pub const LOOK: f32 = 0.0025;
-/// Radians per second with the look stick all the way.
-pub(crate) const STICK: f32 = 2.8;
 const REACH: f32 = 2.6;
-/// Newton metres that hold the shut door. A carried crate brings about 12 000.
-const LATCH: f32 = 1e6;
 pub const STEP: usize = 1;
 const HIT: usize = 2;
 const DOOR: usize = 7;
@@ -27,26 +24,10 @@ const CLICK: usize = 8;
 /// Effect indices started with every blast, besides the explosive's own.
 const SMOKE: usize = 7;
 const BLAST_DUST: usize = 8;
-/// Metres per second along the view, and the lift on top.
-const THROW: f32 = 11.0;
-const LOFT: f32 = 1.5;
-/// Steps from the release to the next grenade: the rest of the clip.
-const RECOVER: u8 = 18;
 
-fn held(w: &World, name: &str) -> bool {
-    w.content.map.action(name).is_some_and(|a| w.input.held(a))
-}
-
-fn pressed(w: &World, name: &str) -> bool {
-    w.content.map.action(name).is_some_and(|a| w.input.pressed(a))
-}
-
-fn released(w: &World, name: &str) -> bool {
-    w.content.map.action(name).is_some_and(|a| w.input.released(a))
-}
-
-fn axis(w: &World, name: &str) -> f32 {
-    w.content.map.axis(name).map_or(0.0, |a| w.input.axis(a))
+/// The step's input; `content` is a clone of the world's, so that the world stays free to change.
+fn pad<'a>(content: &'a Content, w: &World) -> Pad<'a> {
+    Pad { map: &content.map, input: w.input }
 }
 
 /// The camera particles are culled, sorted and faded by. A fixed 16:9, so the simulation does not depend on
@@ -65,9 +46,9 @@ impl System<World> for PhysicsSystem {
         when_full: WhenFull::Reject,
     };
     fn run(&mut self, w: &mut World, _: StepContext) {
-        w.yaw -= axis(w, "look_x") * LOOK + axis(w, "stick_x") * STICK / 60.0;
-        w.yaw = (w.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        w.pitch = (w.pitch - axis(w, "look_y") * LOOK + axis(w, "stick_y") * STICK / 60.0).clamp(-1.5, 1.5);
+        let content = w.content.clone();
+        let pad = pad(&content, w);
+        w.walker.look(pad);
 
         for t in &mut w.targets {
             if t.left > 0 {
@@ -85,49 +66,17 @@ impl System<World> for PhysicsSystem {
             }
         }
         if let Some(h) = w.carried.and_then(|i| w.crates[i].body) {
-            // Never into the floor or behind the head, however far the player looks down or up.
-            let look = Quat::from_rotation_y(w.yaw) * Quat::from_rotation_x(w.pitch.clamp(-0.4, 0.6));
-            let hold = w.eye() + look * Vec3::new(0.0, -0.25, -1.3);
-            if let Some(b) = w.bodies.get(h) {
-                let velocity = ((hold - b.center()) * 12.0).clamp_length_max(8.0);
-                w.bodies.set_velocity(h, velocity, Vec3::ZERO);
-            }
+            hands::carry(&mut w.bodies, h, w.walker.eye(), w.walker.yaw, w.walker.pitch);
         }
-        // Shut means latched: only the use key opens it, not a crate rammed into it.
-        let angle = w.bodies.hinge_angle(w.hinge).unwrap_or(0.0);
-        let (speed, torque) = match w.door_open {
-            true => (1.5, 600.0),
-            // Pulled back to zero: standing still alone would creep under a steady push.
-            false if angle < 0.02 => (-30.0 * angle, LATCH),
-            false => (-1.5, 600.0),
-        };
-        w.bodies.set_motor(w.hinge, speed, torque);
+        drive_door(&mut w.bodies, w.hinge, w.door_open);
         w.bodies.step(&w.statics, &mut w.impacts);
 
-        let forward = Vec2::new(-w.yaw.sin(), -w.yaw.cos());
-        let right = Vec2::new(w.yaw.cos(), -w.yaw.sin());
-        let wish = (right * axis(w, "move_x") + forward * axis(w, "move_y")).clamp_length_max(1.0);
-        w.player.set_walk_speed(if held(w, "run") { RUN_SPEED } else { WALK_SPEED });
-        let input = CharacterInput {
-            walk: wish,
-            jump: pressed(w, "jump"),
-            jump_released: released(w, "jump"),
-            crouch: held(w, "crouch"),
-        };
-        w.previous_feet = w.player.position;
-        w.player.step(&w.statics, &mut w.bodies, input);
-        if w.player.ground().is_some() {
-            w.walked += w.previous_feet.distance(w.player.position);
-            if w.walked > 0.8 {
-                w.walked = 0.0;
-                w.sound(STEP, w.player.position);
-            }
+        if w.walker.walk(pad, &w.statics, &mut w.bodies) {
+            w.sound(STEP, w.walker.player.position);
         }
 
-        for (i, a) in w.actors.iter_mut().enumerate() {
-            a.previous = (w.npcs.position(i), w.npcs.anim(i).yaw);
-        }
-        let view = NpcInput { player: w.player.position, view: w.eye(), view_dir: w.view() * Vec3::NEG_Z };
+        people::remember(&mut w.actors, &w.npcs);
+        let view = NpcInput { player: w.walker.player.position, view: w.eye(), view_dir: w.view() * Vec3::NEG_Z };
         w.npcs.step(&w.statics, &mut w.bodies, &view);
     }
 }
@@ -135,38 +84,28 @@ impl System<World> for PhysicsSystem {
 struct CombatSystem;
 impl CombatSystem {
     fn weapons(w: &mut World) {
+        // A handle of its own: the items stay borrowed while the world changes.
+        let content = w.content.clone();
+        let pad = pad(&content, w);
         // Slot keys answer a dialogue while one offers choices.
-        let slot = ["slot1", "slot2", "slot3", "slot4"].iter().position(|n| pressed(w, n));
+        let slot = hands::slot_key(pad, &["slot1", "slot2", "slot3", "slot4"]);
         if let Some(i) = slot.filter(|&i| w.choices == 0 && w.owned[i]) {
             w.wanted = Some(i);
         }
         // The wheel walks the choices of a dialogue, else the items carried.
-        let turn = i32::from(pressed(w, "next_item")) - i32::from(pressed(w, "previous_item"));
+        let turn = hands::wheel(pad);
         if turn != 0 {
             if w.choices > 0 {
                 w.choice_focus = (w.choice_focus as i32 + turn).rem_euclid(w.choices as i32) as usize;
-            } else {
-                next_item(w, turn);
+            } else if let Some(i) = hands::next_owned(&w.owned, w.wanted, turn) {
+                w.wanted = Some(i);
             }
         }
-        if pressed(w, "drop") {
+        if pad.pressed("drop") {
             drop_item(w);
         }
-        // A handle of its own: the items stay borrowed while the world changes.
-        let content = w.content.clone();
-        let mut markers = angine_engine::combat::Markers::NONE;
-        let mut release = false;
-        for e in w.anim_events.drain() {
-            release |= EVENTS.get(e.event) == Some(&"release");
-            if let Some(m) = EVENTS.get(e.event).and_then(|n| Marker::from_name(n)) {
-                markers.insert(m);
-            }
-        }
-        // A new weapon is drawn once the old one is away, and one taken back once its cut-off use is over.
-        let away = |i: Option<usize>| i.is_none_or(|i| w.weapons[i].state() == WeaponState::Holstered);
-        if w.wanted != w.current && away(w.current) && away(w.wanted) {
-            w.current = w.wanted;
-        }
+        let (markers, release) = hands::markers(&mut w.anim_events, &EVENTS);
+        hands::switch(&mut w.current, w.wanted, &w.weapons);
         let armed = w.carried.is_none();
         for i in 0..ITEMS.len() {
             let item: &Item = content.items.get(ITEMS[i]).expect("checked by Content::load");
@@ -176,49 +115,29 @@ impl CombatSystem {
                 draw: keep && w.weapons[i].state() == WeaponState::Holstered,
                 holster: !keep && w.weapons[i].state() != WeaponState::Holstered,
                 // The grenade's use is `toss`, not the weapon's.
-                use_pressed: keep && armed && i != GRENADE && pressed(w, "fire"),
-                use_held: keep && armed && i != GRENADE && held(w, "fire"),
-                reload: keep && pressed(w, "reload"),
+                use_pressed: keep && armed && i != GRENADE && pad.pressed("fire"),
+                use_held: keep && armed && i != GRENADE && pad.held("fire"),
+                reload: keep && pad.pressed("reload"),
                 markers: if mine { markers } else { Default::default() },
             };
             let out = w.weapons[i].step(item, input);
             let eye = w.eye();
-            if let Some(state) = out.entered.filter(|_| mine) {
-                let (clip, sound) = match state {
-                    WeaponState::Drawing => (Some(ClipName::Draw), Some(SoundName::Draw)),
-                    WeaponState::Idle => (Some(ClipName::Idle), None),
-                    WeaponState::Using => (Some(ClipName::Use), Some(SoundName::Use)),
-                    WeaponState::Reloading => (Some(ClipName::Reload), Some(SoundName::Reload)),
-                    WeaponState::Holstering => (Some(ClipName::Holster), Some(SoundName::Holster)),
-                    WeaponState::Holstered => (None, None),
-                };
-                let actions = content.hands.character.actions();
-                // No draw or holster clip: blend to the item's idle, or to empty hands.
-                let clip = clip.and_then(|c| match c {
-                    ClipName::Draw => item.clip(c).or_else(|| item.clip(ClipName::Idle)),
-                    _ => item.clip(c),
-                });
-                let action = match clip {
-                    Some(a) => actions.get(usize::from(a)),
-                    None => content.hands.character.action("idle"),
-                };
-                if let Some(a) = action {
-                    w.hands.play(a);
-                }
-                if let Some(s) = sound.and_then(|s| item.sound(s)) {
-                    w.sound(usize::from(s), eye);
-                }
+            if let Some(state) = out.entered.filter(|_| mine)
+                && let Some(sound) = hands::enter(&mut w.hands, &content.hands.character, item, state)
+            {
+                w.sound(usize::from(sound), eye);
             }
             if out.dry
-                && let Some(s) = item.sound(SoundName::Dry)
+                && let Some(s) = item.sound(angine_engine::combat::SoundName::Dry)
             {
                 w.sound(usize::from(s), eye);
             }
             if out.fire {
                 let kick = w.weapons[i].recoil();
-                let aim = Quat::from_rotation_y(w.yaw + kick.yaw) * Quat::from_rotation_x(w.pitch + kick.pitch);
+                let aim =
+                    Quat::from_rotation_y(w.walker.yaw + kick.yaw) * Quat::from_rotation_x(w.walker.pitch + kick.pitch);
                 let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
-                let me = Bodies::object(w.player.body());
+                let me = Bodies::object(w.walker.player.body());
                 w.ballistics.fire(scene, item, eye, aim * Vec3::NEG_Z, me, &mut w.damage);
                 w.npcs.noise(0, eye, 20.0);
                 // The end of the barrel, in the space of the hand socket.
@@ -228,7 +147,7 @@ impl CombatSystem {
             if i == 1 {
                 let blade = w.melee.blade(hand(w, eye));
                 let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
-                let me = Bodies::object(w.player.body());
+                let me = Bodies::object(w.walker.player.body());
                 w.melee.step(scene, blade, mine && out.swing_started, mine && out.swinging, me, &mut w.damage);
             }
         }
@@ -288,17 +207,14 @@ fn blasts(w: &mut World) {
         bodies: &mut w.bodies,
         fractures: &mut w.fractures,
         damage: &mut w.damage,
-        player: Bodies::object(w.player.body()),
+        player: Bodies::object(w.walker.player.body()),
     });
-    w.player.knock(push);
+    w.walker.player.knock(push);
     let now = w.steps;
-    w.booms.retain(|b| ((now - b.step) as f32) < b.flash.seconds.max(b.shake.seconds) * 60.0);
+    w.booms.expire(now);
     for n in 0..w.explosives.blasts().len() {
         let b = w.explosives.blasts()[n];
-        if w.booms.len() == BOOMS {
-            w.booms.remove(0);
-        }
-        w.booms.push(Boom { position: b.position, flash: b.flash, shake: b.shake, step: now });
+        w.booms.add(&b, now);
         w.sound(usize::from(b.sound), b.position);
         w.npcs.noise(0, b.position, 40.0);
         for (k, effect) in [usize::from(b.effect), SMOKE, BLAST_DUST].into_iter().enumerate() {
@@ -313,83 +229,46 @@ fn blasts(w: &mut World) {
     }
 }
 
-/// The hand's place for a held or leaving grenade: ahead of the eye by the yaw alone, outside the player's
-/// capsule wherever the view points, and short of a wall.
-fn throw_from(w: &World) -> Vec3 {
-    let ahead = Quat::from_rotation_y(w.yaw) * Vec3::NEG_Z;
-    let from = w.eye() - Vec3::Y * 0.1;
-    let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
-    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
-    let ball = Shape::sphere(0.06).expect("a positive radius");
-    let reach = scene.sweep(&ball, Pose::at(from), ahead, 0.45, me).map_or(0.45, |h| (h.distance - 0.02).max(0.0));
-    from + ahead * reach
-}
-
-/// Hold `fire` to draw back, let go to throw.
 fn toss(w: &mut World, release: bool) {
-    let in_hand = w.current == Some(GRENADE) && w.wanted == Some(GRENADE) && w.carried.is_none();
-    let ready = w.weapons[GRENADE].state() == WeaponState::Idle;
-    let play = |w: &mut World, name: &str| {
-        if let Some(a) = w.content.hands.character.action(name) {
-            w.hands.play(a);
-        }
+    let content = w.content.clone();
+    let pad = pad(&content, w);
+    let keys = ThrowKeys {
+        in_hand: w.current == Some(GRENADE) && w.wanted == Some(GRENADE) && w.carried.is_none(),
+        ready: w.weapons[GRENADE].state() == WeaponState::Idle,
+        pressed: pad.pressed("fire"),
+        held: pad.held("fire"),
+        release,
     };
-    w.toss = match w.toss {
-        Toss::Ready if in_hand && ready && w.grenades > 0 && pressed(w, "fire") => {
-            let kind = w.explosives.set().id("grenade").expect("checked by Content::load");
-            match w.explosives.hold(kind, Bodies::object(w.player.body()), throw_from(w)) {
-                Some(charge) => {
-                    play(w, "grenade_hold");
-                    Toss::Drawn(charge)
-                }
-                None => Toss::Ready,
-            }
-        }
-        // Put away before it left the hand: the pin is still in.
-        Toss::Drawn(charge) | Toss::Swinging(charge) if !in_hand => {
-            w.explosives.remove(charge, &mut w.bodies);
-            Toss::Ready
-        }
-        Toss::Drawn(charge) if !held(w, "fire") => {
-            play(w, "grenade_throw");
-            Toss::Swinging(charge)
-        }
-        Toss::Swinging(charge) if release => {
-            let from = throw_from(w);
-            let view = w.view();
-            let mut desc = w.items[GRENADE].desc.clone();
-            desc.pose = Pose::new(from, view);
-            desc.velocity = view * Vec3::NEG_Z * THROW + Vec3::Y * LOFT;
-            desc.spin = view * Vec3::X * -8.0;
-            desc.spin_damping = 0.6;
-            desc.surface = GRENADE_SURFACE;
-            if w.explosives.throw(charge, &mut w.bodies, &desc) {
-                w.grenades -= 1;
-                Toss::Recover(RECOVER)
-            } else {
-                // No free body: the grenade stays.
-                w.explosives.remove(charge, &mut w.bodies);
-                play(w, "grenade_idle");
-                Toss::Ready
-            }
-        }
-        Toss::Recover(_) if !in_hand => Toss::Ready,
-        Toss::Recover(0) => {
-            play(w, "grenade_idle");
-            Toss::Ready
-        }
-        Toss::Recover(n) => Toss::Recover(n - 1),
-        other => other,
+    let grenade = Throw {
+        kind: content.explosives.id("grenade").expect("checked by Content::load"),
+        speed: 11.0,
+        loft: 1.5,
+        recover: 18,
+        surface: GRENADE_SURFACE,
+        hold_clip: "grenade_hold",
+        throw_clip: "grenade_throw",
+        idle_clip: "grenade_idle",
     };
-    if let Toss::Drawn(charge) | Toss::Swinging(charge) = w.toss {
-        w.explosives.carry(charge, throw_from(w));
-    }
+    let (eye, view) = (w.eye(), w.view());
+    let parts = ThrowParts {
+        statics: &w.statics,
+        explosives: &mut w.explosives,
+        bodies: &mut w.bodies,
+        hands: &mut w.hands,
+        character: &content.hands.character,
+        owner: Bodies::object(w.walker.player.body()),
+        eye,
+        yaw: w.walker.yaw,
+        view,
+        body: &w.items[GRENADE].desc,
+    };
+    w.toss = grenade.step(w.toss, keys, &mut w.grenades, parts);
     // The last one is gone: an empty hand.
     if w.grenades == 0 && w.toss == Toss::Ready && w.owned[GRENADE] {
         w.owned[GRENADE] = false;
         if w.current == Some(GRENADE) {
             (w.current, w.wanted) = (None, None);
-            play(w, "idle");
+            hands::play(&mut w.hands, &content.hands.character, "idle");
         }
     }
 }
@@ -414,19 +293,7 @@ impl System<World> for CombatSystem {
 
 /// World matrix of the right hand's socket, as of the last step's pose.
 fn hand(w: &World, eye: Vec3) -> Mat4 {
-    let socket = w.content.hands.skeleton.socket("hand_r").expect("checked by Content::load");
-    w.palette.socket_world(w.hands_matrix(eye), socket)
-}
-
-/// Wants the next owned item up (`turn` 1) or down (-1) the slots, around the ends. Draw and holster follow
-/// as with a slot key.
-fn next_item(w: &mut World, turn: i32) {
-    let count = ITEMS.len() as i32;
-    let from = w.wanted.map_or(if turn > 0 { count - 1 } else { 0 }, |i| i as i32);
-    let found = (1..=count).map(|k| (from + turn * k).rem_euclid(count) as usize).find(|&i| w.owned[i]);
-    if found.is_some() {
-        w.wanted = found;
-    }
+    hands::socket(&w.content.hands.skeleton, &w.palette, w.hands_matrix(eye))
 }
 
 fn drop_item(w: &mut World) {
@@ -435,12 +302,10 @@ fn drop_item(w: &mut World) {
     let mut desc = w.items[i].desc.clone();
     // Pointing down, even a sword fits inside the player's own capsule. From there the whole item moves
     // out and stops short of the first thing in the way.
-    let turn = Quat::from_rotation_y(w.yaw) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    let turn = Quat::from_rotation_y(w.walker.yaw) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
     let from = w.eye() - Vec3::Y * 0.2;
-    let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
-    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
-    let hit = scene.sweep(&w.item_shapes[i], Pose::new(from, turn), ahead, 0.7, me);
-    let reach = hit.map_or(0.7, |h| (h.distance - 0.02).max(0.0));
+    let me = Bodies::object(w.walker.player.body());
+    let reach = hands::reach(&w.statics, &w.bodies, me, &w.item_shapes[i], Pose::new(from, turn), ahead, 0.7);
     desc.pose = Pose::new(from + ahead * reach, turn);
     desc.velocity = ahead * 2.0;
     desc.fast = true;
@@ -448,16 +313,14 @@ fn drop_item(w: &mut World) {
     if w.items[i].body.is_some() {
         w.owned[i] = false;
         (w.current, w.wanted) = (None, None);
-        if let Some(a) = w.content.hands.character.action("idle") {
-            w.hands.play(a);
-        }
+        hands::play(&mut w.hands, &w.content.hands.character, "idle");
     }
 }
 
 /// What the player looks at and can use.
 fn focus(w: &World) -> Option<(Thing, f32)> {
     let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
-    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
+    let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.walker.player.body())) };
     let ball = Shape::sphere(0.08).expect("a positive radius");
     let hit = scene.sweep(&ball, Pose::at(w.eye()), w.view() * Vec3::NEG_Z, REACH, me)?;
     let o = hit.object;
@@ -480,6 +343,8 @@ impl System<World> for StorySystem {
     const SPEC: SystemSpec =
         SystemSpec { name: "story", budget_us: 500, rate: Rate::EveryStep, capacity: 256, when_full: WhenFull::Reject };
     fn run(&mut self, w: &mut World, _: StepContext) {
+        let content = w.content.clone();
+        let pad = pad(&content, w);
         let ids = w.interactables;
         let seen = if w.carried.is_some() { None } else { focus(w) };
         let look = if w.carried.is_some() {
@@ -495,10 +360,11 @@ impl System<World> for StorySystem {
                 (ids[slot], distance)
             })
         };
-        let key = ["slot1", "slot2", "slot3"].iter().position(|n| pressed(w, n));
-        let focused = (w.choices > 0 && pressed(w, "use")).then_some(w.choice_focus);
+        let key = hands::slot_key(pad, &["slot1", "slot2", "slot3"]);
+        let focused = (w.choices > 0 && pad.pressed("use")).then_some(w.choice_focus);
         let choose = key.or(focused).filter(|&i| i < w.choices);
-        let input = Input { player: w.player.position.to_array(), look, use_held: held(w, "use"), choose, skip: false };
+        let input =
+            Input { player: w.walker.player.position.to_array(), look, use_held: pad.held("use"), choose, skip: false };
         w.npcs.report(&mut w.story);
         w.story.step(&input);
         w.story_events.clear();
@@ -579,52 +445,11 @@ impl System<World> for AnimSystem {
     const SPEC: SystemSpec =
         SystemSpec { name: "anim", budget_us: 300, rate: Rate::EveryStep, capacity: 64, when_full: WhenFull::Reject };
     fn run(&mut self, w: &mut World, _: StepContext) {
-        while let Some(e) = w.npcs.events.drain().next() {
-            if let NpcEvent::Died { npc } = e {
-                let actor = &mut w.actors[usize::from(npc)];
-                actor.dead = true;
-                if let Some(a) = w.content.person.character.action("death") {
-                    actor.player.play(a);
-                    actor.player.set_speed(1.0);
-                }
-            }
-        }
         // Hand markers are read by the weapons in the next step; people's markers are not used.
         w.hands.step(Update::Full, &mut w.anim_events);
         w.hands.render(1.0, &mut w.palette);
-        let bones = (w.content.person.skeleton.bone("neck"), w.content.person.skeleton.bone("head"));
-        for (i, actor) in w.actors.iter_mut().enumerate() {
-            if !actor.dead {
-                let anim = w.npcs.anim(i);
-                if anim.action != actor.action {
-                    actor.action = anim.action;
-                    let name = w.npcs.action_name(i, anim.action);
-                    if let Some(a) = w.content.person.character.action(name) {
-                        actor.player.play(a);
-                    }
-                }
-                actor.player.set_speed(f64::from(anim.rate));
-                actor.player.look = match bones {
-                    (Some(neck), Some(head)) => Some(LookAt {
-                        neck,
-                        head,
-                        // Character space: undo the body's yaw.
-                        direction: anim.look.map_or(Vec3::ZERO, |d| Quat::from_rotation_y(-anim.yaw) * d),
-                        yaw_limit: 1.2,
-                        pitch_limit: 0.6,
-                        response: 8.0,
-                    }),
-                    _ => None,
-                };
-            }
-            actor.player.step(Update::Full, &mut w.people_events);
-            let at = w.npcs.position(i);
-            // Markers of a clip blended out after a stop are still steps; a corpse makes none.
-            let feet = w.people_events.drain().filter(|e| EVENTS.get(e.event) == Some(&"foot")).count();
-            if feet > 0 && !actor.dead && w.sounds.len() < crate::world::SOUND_QUEUE {
-                w.sounds.push((STEP, at));
-            }
-        }
+        let foot = EVENTS.iter().position(|&e| e == "foot");
+        people::animate(&mut w.actors, &mut w.npcs, &w.content.person, &mut w.people_events, foot, STEP, &mut w.sounds);
     }
 }
 

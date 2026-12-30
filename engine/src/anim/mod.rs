@@ -102,6 +102,9 @@ impl Skeleton {
     pub fn bones(&self) -> &[Bone] {
         &self.bones
     }
+    pub fn sockets(&self) -> &[Socket] {
+        &self.sockets
+    }
     fn globals(&self, pose: &Pose, out: &mut [Mat4; MAX_BONES]) {
         for (i, b) in self.bones.iter().enumerate() {
             let m = pose[i].matrix();

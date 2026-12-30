@@ -76,14 +76,14 @@ impl Driver {
     }
 
     pub fn feet(&self) -> Vec3 {
-        self.game.world().player.position
+        self.game.world().walker.player.position
     }
 
     fn turn_to(&mut self, yaw: f32, pitch: f32) {
         let w = self.game.world();
-        let turn = (w.yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let turn = (w.walker.yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         // The script's mouse: relative motion, like the window's.
-        self.sampler.apply(RawEvent::MouseMotion { dx: turn / LOOK, dy: (w.pitch - pitch) / LOOK });
+        self.sampler.apply(RawEvent::MouseMotion { dx: turn / LOOK, dy: (w.walker.pitch - pitch) / LOOK });
     }
 
     /// Looks at a point and takes one step.

@@ -10,6 +10,24 @@ It builds three clips and measures 12 players with 48 bones each, a moving cross
 a 24-bone layer, marker delivery, render interpolation, palette output and a hand socket.
 It checks allocations with `core::measure`. The first 120 steps warm up the benchmark.
 
+## Look at a clip
+
+    angine preview FILE.glb --clip walk --out walk.png [--frames N] [--node NAME] [--size WxH] [--json]
+
+Writes one PNG with N pictures (default 8, at most 64) spread over the clip, first and last pose included, the time below
+each. One camera for all of them, from the front right, that sees the whole motion. Played by `Player`, drawn by the engine's
+renderer. More about the command: `docs/ai/assets.md`. `clip` in the JSON is measured at 60 samples per second:
+
+| Field | Meaning |
+|---|---|
+| `motion_min`, `motion_max`, `lowest_point` | bounds of the whole motion; a character with `lowest_point` below 0 sinks into the floor (at most about 100 samples) |
+| `skins[].loop_seam` | largest distance and turn of a bone between first and last pose. Near 0 in a clip that loops; no fault in a one-shot |
+| `skins[].bad_bones` | bones that are not finite, scaled to nothing or pulled into their parent, since when and in how many samples |
+| `skins[].feet` | from `foot_l` and `foot_r`, else null. A foot stands while it is within 5 mm of its lowest point. `ground_speed_m_s` is the median speed of standing feet: move the character that fast, the other way. `largest_slide_mm` is how far a foot leaves that motion. Only for walking and standing clips |
+| `not_played` | animated nodes that are no bones of the shown mesh: the engine does not play them |
+
+A mesh squashed at a joint that turns too far is not a bad bone. Only the picture shows it.
+
 ## Load once
 
 1. Build one `Skeleton::new(bones, sockets)` for the shared humanoid rig. Use metres,

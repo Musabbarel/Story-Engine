@@ -1,10 +1,9 @@
 //! The game's sounds, generated: decaying noise and tones. No files.
 
 use angine_engine::audio::{Audio, Sound};
+use angine_engine::fps;
 
 use crate::content::SOUNDS;
-
-const RATE: u32 = 22_050;
 
 /// (seconds, decay per second, tone Hz, noise share 0..1) in the order of `SOUNDS`.
 const SHAPES: [(f32, f32, f32, f32); SOUNDS.len()] = [
@@ -29,32 +28,12 @@ const SHAPES: [(f32, f32, f32, f32); SOUNDS.len()] = [
     (0.20, 20.0, 80.0, 0.6),   // boat_step
 ];
 
-pub struct SoundBank(Vec<Sound>);
+/// The sounds of this game, in the order of `SOUNDS`.
+pub struct SoundBank(pub(crate) fps::SoundBank);
 
 impl SoundBank {
     pub fn new(audio: &Audio) -> Self {
-        let mut seed = 0x2545_F491u32;
-        let sounds = SHAPES.iter().map(|&(seconds, decay, hz, noise)| {
-            let samples: Vec<f32> = (0..(seconds * RATE as f32) as usize)
-                .map(|i| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    let t = i as f32 / RATE as f32;
-                    let hiss = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
-                    let phase = std::f32::consts::TAU * hz * t;
-                    // A loop is an engine or a wheel: overtones make it buzz, not hum.
-                    let tone = if decay == 0.0 {
-                        0.6 * phase.sin() + 0.3 * (2.0 * phase).sin() + 0.2 * (3.0 * phase).sin()
-                    } else {
-                        phase.sin()
-                    };
-                    (hiss * noise + tone * (1.0 - noise)) * (-decay * t).exp() * 0.5
-                })
-                .collect();
-            audio.sound_from_mono(&samples, RATE)
-        });
-        Self(sounds.collect())
+        Self(fps::SoundBank::synth(audio, &SHAPES))
     }
 
     pub fn get(&self, sound: usize) -> Option<&Sound> {

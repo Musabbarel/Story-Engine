@@ -48,6 +48,9 @@ catalog! {
     BENCH_REGRESSION = "E0010", "bench_regression",
         "Values of this bench run are worse than the baseline by more than allowed.",
         "Find the change that did it. If it is intended, save a new baseline.";
+    PREVIEW_NAME = "E0011", "preview_name",
+        "`angine preview` was given a node or clip that the file does not have, or that has nothing to show.",
+        "Use a name shown in sınır. `angine preview` without --node and --clip lists all names.";
     VULKAN_LOADER_MISSING = "E0100", "vulkan_loader_missing",
         "The Vulkan loader library (libvulkan.so.1) could not be loaded.",
         "Install the Vulkan loader and a GPU driver (Linux: vulkan-icd-loader plus vulkan-intel, vulkan-radeon or nvidia-utils).";

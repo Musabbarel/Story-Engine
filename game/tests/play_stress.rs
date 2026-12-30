@@ -203,7 +203,7 @@ fn random_walk() {
             d.game.step(&input);
             allocs += measure::section_end();
             let w = d.game.world();
-            assert!(w.player.velocity.is_finite() && w.view().is_finite() && d.feet().is_finite(), "{seed}/{n}");
+            assert!(w.walker.player.velocity.is_finite() && w.view().is_finite() && d.feet().is_finite(), "{seed}/{n}");
             let mut count = 0;
             for (h, b) in w.bodies.iter() {
                 count += 1;

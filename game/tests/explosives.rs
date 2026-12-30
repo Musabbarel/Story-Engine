@@ -141,11 +141,11 @@ fn lob(d: &mut Driver, x: f32, z: f32) -> (f32, Vec3) {
     let mut speed: f32 = 0.0;
     for _ in 0..240 {
         d.step();
-        speed = speed.max(d.game.world().player.velocity.length());
+        speed = speed.max(d.game.world().walker.player.velocity.length());
         if let Some(b) = d.game.world().booms.last() {
             let at = b.position;
             d.step();
-            return (speed.max(d.game.world().player.velocity.length()), at);
+            return (speed.max(d.game.world().walker.player.velocity.length()), at);
         }
     }
     panic!("no blast");

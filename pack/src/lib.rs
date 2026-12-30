@@ -140,10 +140,28 @@ impl fmt::Display for Report {
 
 /// Reads and builds everything in memory. `None` when the report has errors.
 pub fn build(input: &Path, encode_textures: bool) -> (Option<Package>, Report) {
+    build_with(input, encode_textures, false)
+}
+
+/// For looking at a file: every node keeps a mesh of its own, and breakables are not cut. Only mirrored static nodes
+/// are still merged, because a mesh cannot be placed with a negative scale.
+pub fn build_separate(input: &Path) -> (Option<Package>, Report) {
+    build_with(input, true, true)
+}
+
+fn build_with(input: &Path, encode_textures: bool, separate: bool) -> (Option<Package>, Report) {
     let mut report = Report { file: input.display().to_string(), ..Report::default() };
     let Some(mut model) = source::read(input, &mut report) else { return (None, report) };
     dress::apply(&mut model, &mut report);
     checks::run(&model, &mut report);
+    if separate {
+        for n in &mut model.nodes {
+            n.extras.insert("breakable".into(), false.into());
+            if n.world.determinant() > 0.0 {
+                n.extras.insert("light_static".into(), false.into());
+            }
+        }
+    }
     let mut package = Package::default();
     geom::build(&model, &mut package, &mut report);
     if encode_textures {

@@ -181,12 +181,12 @@ fn only_a_crouched_player_gets_through_the_low_passage() {
     d.walk(-13.0, 6.0, 300);
     d.key(Key::ControlLeft, false);
     d.wait(30);
-    let player = &d.game.world().player;
+    let player = &d.game.world().walker.player;
     assert!(player.is_crouching() && (d.feet().z - 6.0).abs() < 0.3, "stood up under the beam: {}", d.feet());
     assert!((d.game.world().eye().y - d.feet().y - 0.85).abs() < 1e-4);
     d.go(-13.0, 8.5);
     d.wait(15);
-    assert!(!d.game.world().player.is_crouching(), "still down outside");
+    assert!(!d.game.world().walker.player.is_crouching(), "still down outside");
 }
 
 #[test]

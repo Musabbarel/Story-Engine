@@ -28,6 +28,7 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     angine bench --frames N [--warmup W] [--headless] [--size WxH] [--scene empty|stress|night] [--json]
     angine shader FILE.glsl --out FILE.spv
     angine pack INPUT.glb --out OUT.pak [--bake preview|final] [--json]
+    angine preview FILE.glb --out OUT.png [--clip NAME] [--node NAME] [--frames N] [--size WxH] [--json]
     angine check PATH... [--json]
     angine explain <code> [--json]
     angine explain --markdown > docs/ai/errors.md     # after adding an error code; a test checks it
@@ -53,6 +54,8 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
   monitor refresh (null when unknown). `--scene stress` takes `--triangles T` and `--draws D`; `--scene night` takes `--features LIST`. `--headless` uses no window.
 - `shader` compiles a custom material shader (`docs/ai/materials.md`).
 - `pack` turns a glTF into a package, `check` validates models and game data; see `docs/ai/assets.md`.
+- `preview` shows a model from 4 sides, or the frames of an animation, as one PNG, and prints its numbers and names as JSON.
+  Look at every model and clip you make this way; see `docs/ai/assets.md` and `docs/ai/animation.md`.
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
 
@@ -73,7 +76,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/core/event.rs    fixed-capacity typed event queues   docs/ai/systems.md
     engine/src/core/system.rs   system spec, scheduler, budgets.ron docs/ai/systems.md
     engine/src/physics/         rigid bodies, joints, queries, character  docs/ai/physics.md
-    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics|drive)
+    engine/examples/            compiled examples quoted by docs/ai (cargo run -p angine-engine --example pools|core|input|systems|render|lighting|physics|drive|fps)
     engine/src/audio/           mixer, 3D, streaming, offline render  docs/ai/audio.md
     engine/src/story/            story: flags, triggers, dialogue, saves    docs/ai/story.md
     engine/src/combat/           items, weapons, damage (RON)      docs/ai/items.md
@@ -82,6 +85,7 @@ No other commands exist. `new scene`, `new prop` and the like are planned, not b
     engine/src/fracture/         breaking objects at run time     docs/ai/fracture.md
     engine/src/npc/              NPCs: routes, states, story moves docs/ai/npc.md
     engine/src/save/             save slots, player settings       docs/ai/saves.md
+    engine/src/fps/             first-person kit: walk, hands, HUD, menu, runner  docs/ai/fps.md
     engine/src/app.rs           what `bench` and `run` do, winit loop, `run_program` for a game's own loop
     cli/src/main.rs             `angine` binary, argument parsing
     pack/                       glTF -> package library             docs/ai/assets.md
@@ -137,6 +141,7 @@ The report shows `"validation": "enabled"` when the layer loaded; messages go to
 - `docs/ai/input.md`: bindings RON, per-step sampling, record and replay.
 - `docs/ai/audio.md`: 32-voice mixer, buses, 3D, streaming, offline render, device fallback.
 - `docs/ai/systems.md`: `SystemSpec`, `Scheduler`, `EventQueue`, rates, `budgets.ron`, timing report.
+- `docs/ai/fps.md`: first-person kit (`angine_engine::fps`): what a new game gets and writes; example `--example fps`.
 - `docs/ai/physics.md`: `Bodies`, joints, impacts, `StaticWorld`, `Scene` queries, `Character`, defined edge cases. Run `--example bodies_save` for checkpoints.
 - `docs/ai/animation.md`: CPU skeletal animation, character actions, sockets and events. Run `--example animation`.
 - `docs/ai/story.md`: story data format, dialogue, triggers, sequences, saves; example `--example passport`.
