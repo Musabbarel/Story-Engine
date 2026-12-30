@@ -1,0 +1,14 @@
+(actions: [
+    (name: "idle", clip: "idle", fade: 0.1, loop: true),
+    (name: "pistol_idle", clip: "pistol_idle", fade: 0.1, loop: true),
+    (name: "pistol_fire", clip: "pistol_fire", events: [(time: 0.05, event: "eject")]),
+    (name: "pistol_reload", clip: "pistol_reload", fade: 0.1, events: [(time: 1.2, event: "reload_done")]),
+    (name: "sword_idle", clip: "sword_idle", fade: 0.1, loop: true),
+    (name: "sword_swing", clip: "sword_swing",
+     events: [(time: 0.18, event: "hit_start"), (time: 0.36, event: "hit_end")]),
+    (name: "use", clip: "use", fade: 0.1),
+    (name: "grenade_idle", clip: "grenade_idle", fade: 0.1, loop: true),
+    (name: "grenade_hold", clip: "grenade_hold", fade: 0.1, loop: true),
+    (name: "grenade_throw", clip: "grenade_throw", events: [(time: 0.2, event: "release")]),
+    (name: "cup_idle", clip: "cup_idle", fade: 0.1, loop: true),
+])

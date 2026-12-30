@@ -65,6 +65,8 @@ USAGE
   story-engine check PATH... [--json]
       Check .glb/.gltf files and game data (story, items, npcs, effects, characters,
       input, budgets.ron) in files or folders. Layout: docs/ai/assets.md.
+  story-engine new game NAME DIR
+      a small whole game in DIR (empty or absent); read DIR/AGENTS.md then.
   story-engine new system NAME DIR
       Write DIR/NAME.rs, a working gameplay system with its test, and print the
       lines that register it.
@@ -87,6 +89,7 @@ enum Command {
     Bench { frames: u32, warmup: u32, scene: SceneKind, picture: Picture, headless: bool, size: (u32, u32), json: bool },
     Explain { code: String, json: bool },
     ErrorsDoc,
+    NewGame { name: String, dir: PathBuf },
     NewSystem { name: String, dir: PathBuf },
     Gate(baseline::Gate),
     Pack { input: PathBuf, out: PathBuf, bake: Option<check::Bake>, json: bool },
@@ -297,13 +300,18 @@ fn parse(args: &[String]) -> Result<Command, EngineError> {
         "new" => {
             let words: Vec<&String> = it.collect();
             match words[..] {
+                [kind, name, dir] if kind == "game" => {
+                    Ok(Command::NewGame { name: name.clone(), dir: PathBuf::from(dir) })
+                }
                 [kind, name, dir] if kind == "system" => {
                     Ok(Command::NewSystem { name: name.clone(), dir: PathBuf::from(dir) })
                 }
-                [kind, ..] if kind != "system" => {
-                    Err(arg_err(error::BAD_VALUE, "new", format!("`{kind}`"), "system (no scene or prop yet)"))
+                [kind, ..] if kind != "system" && kind != "game" => {
+                    Err(arg_err(error::BAD_VALUE, "new", format!("`{kind}`"), "game or system (no scene or prop yet)"))
                 }
-                _ => Err(arg_err(error::MISSING_VALUE, "new", format!("{} words", words.len()), "system NAME DIR")),
+                _ => {
+                    Err(arg_err(error::MISSING_VALUE, "new", format!("{} words", words.len()), "game|system NAME DIR"))
+                }
             }
         }
         "explain" => {
@@ -348,6 +356,7 @@ fn run(args: &[String], out: &mut impl Write) -> Result<(), Errors> {
             }
         }
         Command::ErrorsDoc => say(doc::errors_markdown().trim_end()),
+        Command::NewGame { name, dir } => say(&new::game(&name, &dir)?),
         Command::NewSystem { name, dir } => say(&new::system(&name, &dir)?),
         Command::Gate(gate) => baseline::run(&gate, &mut say)?,
         Command::Pack { input, out, bake, json } => check::pack(&input, &out, bake, json, &mut say)?,

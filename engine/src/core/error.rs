@@ -472,6 +472,9 @@ catalog! {
     CHECK_PATH = "E1201", "check_path_unreadable",
         "A path given to `story-engine check` does not exist or cannot be read.",
         "Check the path and permissions.";
+    CHECK_NO_CREDITS = "E1202", "check_no_credits",
+        "The game's stage.ron names no game or author, so its Credits screen only says \"Made with Story Engine\".",
+        "Add `credits` with both names to data/stage.ron (docs/ai/fps.md).";
     SAVED_STATE_INVALID = "E1302", "saved_state_invalid",
         "A saved weapon, animation player or character state is damaged or was made with other data.",
         "Restore it with the items and characters it was saved with; the named fields are wrong.";

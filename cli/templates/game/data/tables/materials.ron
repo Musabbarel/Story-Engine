@@ -1,0 +1,5 @@
+// What a breaking object of each material shows and sounds like.
+(
+    glass: (effect: "dust_glass", sound: "glass"),
+    wood: (effect: "dust_wood", sound: "wood"),
+)

@@ -17,7 +17,9 @@ Keep one folder per game:
 ~~~text
 mygame/
   plan/            brief, parts, map, chapters, regions, characters, assets, progress, evidence
-  art/             model sources and exported .gltf/.glb
+  art/             model sources and intermediate exports
+  assets/          runtime .glb files
+  src/             generated runner, rules and route test
   data/story/      story.ron, lang/en.ron, play/*.ron
   data/npcs/       points.ron, one file per NPC
   data/characters/ one file per rig
@@ -32,11 +34,11 @@ The names that must match across files:
 | NPC file name | story actor id, speaker |
 | character | NPC `character`, `characters/<name>.ron` stem |
 | clip | model animation, action `clip` |
-| interactable id | story, game code that reports the looked-at thing |
-| item id | story `items`, item file, level spawn `item_<name>` in the test game |
+| interactable id | story and matching stage prop, item or NPC |
+| item id | item file and stage slots, with level spawn `item_<model>` |
 | text key | story, `lang/*.ron` |
 
-Run `story-engine check data art` after every change. It checks names across files and lists what it could
+Run `story-engine check assets data` after every change. It checks names across files and lists what it could
 not check under `not checked`.
 
 ## Story wiring
@@ -53,6 +55,6 @@ not check under `not checked`.
 1. Mark fixed geometry `light_static`.
 2. Add point, spot or sun lights as glTF `KHR_lights_punctual` nodes; in Blender, export lights.
    An intensity of 30 with range 8 lit the worked example's room.
-3. Bake: `story-engine pack art/level.gltf --out art/level.pak --bake preview`. Use `final` before release.
-4. Set sky, fog and sun direction in game code ([lighting](../../../docs/guide/lighting.md)): TODO(game-api).
+3. Bake: `story-engine pack art/level.gltf --out art/level.pak --bake preview`. This checks the source only. The game bakes its own copy from `assets/level.glb` using the settings in `src/main.rs`.
+4. Set sky, fog and sun direction in game code ([lighting](../../../docs/guide/lighting.md)) in `Rules::loaded` on `view.env`.
 5. Delete the package after changing bake settings; a newer package skips the bake.

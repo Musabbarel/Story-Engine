@@ -1,0 +1,2 @@
+(emission: Burst(10), shape: Sphere(0.03), life: (0.1,0.35), speed: (1.0,3.0), gravity: -9.81,
+ size: [(0.,0.04),(1.,0.01)], colour: [(0.,(1.,0.9,0.5,1.)),(1.,(1.,0.4,0.,0.))], blend: Additive, layer: 1)

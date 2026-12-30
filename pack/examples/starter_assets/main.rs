@@ -118,6 +118,9 @@ fn house(g: &mut Glb) {
             json!({"spawn":name,"kind":"prop","breakable":true,"break_material":kind,"break_anchor":kind=="glass","break_threshold":t,"break_event":format!("{kind}_broken")}),
         );
     }
+    // A crate that does not break, to carry about: a game lists it as a prop in `stage.ron`.
+    let mesh = parts(g, "crate_01", &[(WOOD, [0.; 3], [0.7; 3])]);
+    place(g, "crate_01", [-2.0, 0.36, 3.0], mesh, json!({"spawn":"crate_01","kind":"prop"}));
 }
 fn room(g: &mut Glb) {
     fixed(g, "table", [2.55, 0.84, -4.3], [2.32, 0.12, 1.7], WOOD);
@@ -131,7 +134,9 @@ fn room(g: &mut Glb) {
         ("grenade", grenade(g), [1.86, 0.951, -4.62]),
         ("cup", cup(g, mat), [1.8, 0.971, -3.85]),
     ] {
-        let n = place(g, name, p, mesh, json!({"spawn":name,"kind":"prop"}));
+        // The kit finds what it can hand to the player by `item_<model>`.
+        let item = format!("item_{name}");
+        let n = place(g, &item, p, mesh, json!({"spawn":item,"kind":"prop"}));
         if name == "pistol" {
             g.nodes[n]["children"] = json!([g.nodes.len()]);
             g.nodes.push(json!({"name":"muzzle","translation":[0.,0.05,-0.185]}))

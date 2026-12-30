@@ -21,22 +21,15 @@ The included test game is the working example. Paths in the tables are relative 
 
 | To change | File | Read by |
 |---|---|---|
-| Walls, floors, spawns, pickups | `assets/test_world.glb` | `src/world.rs`, `src/view.rs` |
-| A person's shape and clips | `assets/person.glb`, `data/characters/person.ron` | `src/view.rs`, `src/content.rs` |
-| Hands and held clips | `assets/hands.glb`, `data/characters/hands.ron` | `src/content.rs` |
-| Car, boat, road, pool | `assets/car.glb`, `boat.glb`, `road.glb`, `pool.glb`, `data/vehicles/` | `src/drive.rs` |
-| Flags, triggers, dialogue | `data/story/story.ron` | `src/world.rs` |
-| Every text on screen | `data/story/lang/tr.ron` | `src/content.rs` |
-| NPC routes and states | `data/npcs/` | `src/world.rs` |
-| Items and explosives | `data/items/`, `data/explosives/` | `src/content.rs` |
-| Particles | `data/effects/` | `src/content.rs` |
-| Surface hit feedback | `data/tables/materials.ron` | the game itself; `check` does not validate it |
-| Keys and pad buttons | `data/input.ron` | `src/main.rs` |
-| Sounds | `src/sound.rs`, names in `src/content.rs` | the test game generates them; it has no sound files |
-| Camera, lights, sky | `src/view.rs` | the game |
-| Rules of play | `src/systems.rs`, `src/world.rs` | the game |
-| What a save holds | `src/save.rs` | the game |
-| Title, game id, version | `src/main.rs`, `Cargo.toml` | the FPS runner |
+| Level, prop kinds, movement, credits, ending | `data/stage.ron`, `assets/test_world.glb` | `Stage::load` |
+| People, hands and clips | `assets/*.glb`, `data/characters/` | stage |
+| Dialogue, triggers, translations | `data/story/` | stage |
+| NPCs, items, explosives | `data/npcs/`, `data/items/`, `data/explosives/` | stage |
+| Effects and surfaces | `data/effects/`, `data/tables/materials.ron` | stage |
+| Sounds and keys | `data/sounds.ron`, `data/sounds/`, `data/input.ron` | stage |
+| Vehicles and extra locations | `data/vehicles/`, `src/drive.rs`, `src/view.rs` | test world |
+| Rules, HUD, extra save data | `src/lib.rs` (generated game uses `src/rules.rs`) | [Rules](game-loop.md) |
+| Title, game id, version | `src/main.rs`, `Cargo.toml` | runner |
 
 ## Generated files and player files
 
@@ -53,6 +46,7 @@ Do not edit a `.pak` file. Delete it to force a rebuild.
 
 | Name or folder | Checked as |
 |---|---|
+| `stage.ron`, `sounds.ron` | stage settings and sounds |
 | `story.ron`, or a folder with `lang/` | story; scripts in `play/` are played |
 | `items/`, `explosives/`, `vehicles/`, `npcs/` | that kind |
 | `effects/` | particle effect |
@@ -79,9 +73,7 @@ grep -rn '"door"' game/data game/src
 ~~~
 
 2. Change the name in every file the search shows.
-3. Run the check above, then start the game. `check` cannot verify names that only the game knows (sounds,
-   models, sockets, damage kinds, events); it lists them under `not checked` and the game verifies them
-   when it loads.
+3. Run the check above, then start the game to exercise the names looked up by Rust rules.
 
 ## What goes wrong
 

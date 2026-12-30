@@ -29,8 +29,7 @@ shadow.
 
 ## Add an effect
 
-Save a new `.ron` in `data/effects/`, then add its name to the game's effect list in `game/src/content.rs`
-and use it where needed (an explosive's `effect:`, `tables/materials.ron`, or code). TODO(game-api)
+Save the file in `data/effects/`. Use its stem in an explosive, `tables/materials.ron` or `stage.content.effects.id`.
 
 ## To change this, edit that
 

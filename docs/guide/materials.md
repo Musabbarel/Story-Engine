@@ -73,7 +73,7 @@ story-engine shader game/shaders/stripes.glsl --out target/stripes.spv
 ~~~
 
 3. Load it in `RenderConfig::custom_shaders` and make a material with `custom:`
-   ([full steps](../ai/materials.md#custom-material-shader)). TODO(game-api)
+   ([full steps](../ai/materials.md#custom-material-shader)).
 
 At most 8 shaders, 8 texture reads per pixel, no loops. Compile again after an engine update.
 

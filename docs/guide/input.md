@@ -10,7 +10,7 @@ One key or button can belong to one action only. There is no in-game key rebindi
 |---|---|
 | Bindings of the test game | `game/data/input.ron` |
 | On-screen key list | `keys.*` lines in `game/data/story/lang/tr.ron` |
-| Actions the FPS runner reads | [names](../ai/fps.md#names-the-engine-reads) |
+| Actions the FPS runner reads | [names](../ai/fps.md#names-that-tie-the-files-together) |
 | Pause menu keys | built into the engine: arrows, Enter, D-pad, South, mouse click |
 | Reference | [bindings file](../ai/input.md#bindings-file-ron) |
 
@@ -36,21 +36,23 @@ Add one more entry to the list: `"jump": [Key(Space), Key(KeyJ), Pad(South)],`.
 1. Add it to `actions`, on a free key.
 
 ~~~ron
-        "whistle": [Key(KeyH), Pad(DPadDown)],
+        "whistle": [Key(KeyH)],
 ~~~
 
-`Pad(DPadDown)` is taken by `drop` in the test game, so this line fails with E0205. Use a free button, or
+`Pad(DPadDown)` is taken by `drop` in the test game, so adding it here would fail with E0205. Use a free button, or
 leave the pad entry out.
 
-2. Read it in the game's step. This line fits `Game::step` in `game/src/lib.rs`, after `pressed` is defined:
+2. Name the input argument `pad` in `Rules::step`. For example, request a checkpoint on H.
 
 ~~~rust
-if pressed("whistle") {
-    println!("whistle");
+if pad.pressed("whistle") {
+    stage.checkpoint = true;
 }
 ~~~
 
-3. Run `story-engine check game/data/input.ron`, build, press H. TODO(game-api)
+Use `stage: &mut Stage` for the first argument after `self`.
+
+3. Run `story-engine check game/data/input.ron`, build, press H.
 
 ## Change the mouse and the sticks
 

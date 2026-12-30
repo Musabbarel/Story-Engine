@@ -638,7 +638,15 @@ pub(super) fn check(paths: &[PathBuf], json: bool, say: &mut impl FnMut(&str)) -
     }
     for path in run.of(Kind::Stage) {
         run.not_checked.insert("stage.ron names of models, items, spawns and materials (the game loads them)".into());
-        run.errors.extend(StageDef::load(&path).err().into_iter().flatten());
+        match StageDef::load(&path) {
+            Ok(def) if def.credits.author.trim().is_empty() || def.credits.game.trim().is_empty() => {
+                let at = path.display().to_string();
+                let need = "credits: (game: \"..\", author: \"..\")";
+                run.warnings.push(EngineError::new(error::CHECK_NO_CREDITS, at, "no game or author", need));
+            }
+            Ok(_) => {}
+            Err(errors) => run.errors.extend(errors),
+        }
     }
     // With the recordings in `sounds/` beside it.
     for path in run.of(Kind::Sounds) {

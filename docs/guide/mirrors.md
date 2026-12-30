@@ -14,7 +14,7 @@ particles, bloom or another mirror.
 
 ## Add a mirror
 
-1. In the game's `RenderConfig` set `mirror_scale: 0.5`. TODO(game-api)
+1. In the game's `RenderConfig` set `mirror_scale: 0.5`.
 2. Make the material.
 
 ~~~rust

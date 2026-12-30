@@ -95,3 +95,19 @@ pub fn notice(ui: &mut Ui, text: &str) {
     let safe = ui.safe();
     ui.text(Rect(safe.0, safe.1 + safe.3 - 60.0, 600.0, 60.0), text, Size::Body, Align::Left, WHITE);
 }
+
+/// The licence's line, as it must read.
+pub const MADE_WITH: &str = "Made with Story Engine";
+
+/// The credits and end screen: the whole picture darkened, the game, its author, [`MADE_WITH`] and a hint.
+/// An empty text is left out.
+pub fn credits(ui: &mut Ui, game: &str, author: &str, hint: &str) {
+    let screen = ui.screen();
+    ui.rect(screen, 0.0, [0, 0, 0, 235]);
+    let rows = [(game, Size::Large, 340.0), (author, Size::Subtitle, 450.0), (MADE_WITH, Size::Subtitle, 560.0)];
+    for (text, size, y) in rows.into_iter().chain([(hint, Size::Body, 760.0)]) {
+        if !text.is_empty() {
+            ui.text(Rect(0.0, y, screen.2, 90.0), text, size, Align::Center, WHITE);
+        }
+    }
+}

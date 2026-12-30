@@ -4,8 +4,7 @@ Story Engine makes short, story-driven, low-poly first-person games in Rust and 
 you write data files and glTF models and check them with the `story-engine` command. Start with
 [install](install.md). Given only a story, follow the [game skill](../../skill/story-engine-game/SKILL.md).
 
-Commands assume `story-engine` is on PATH and are written for Linux. `TODO(game-api)` marks steps that depend
-on the first-person game API, which is still changing.
+Commands assume `story-engine` is on PATH and are written for Linux. Examples using `game/` run from the engine checkout. In a generated game use its own `data/`, `assets/` and `src/`.
 
 ## Start
 
@@ -17,7 +16,7 @@ on the first-person game API, which is still changing.
 | Plan a game from a story | [planning.md](planning.md#plan-the-route) |
 | Test the story before making art | [planning.md](planning.md#test-the-beats-before-making-art) |
 | Make a whole game from a story | [SKILL.md](../../skill/story-engine-game/SKILL.md) |
-| Start a game from the test game | [game-loop.md](game-loop.md) |
+| Create a game and write rules | [game-loop.md](game-loop.md) |
 
 ## Level
 
@@ -134,7 +133,7 @@ on the first-person game API, which is still changing.
 | Save one more value | [saves.md](saves.md#add-a-value-to-the-save) |
 | Know which player settings work | [settings.md](settings.md#what-works) |
 | Change a pause menu text | [settings.md](settings.md#change-a-menu-text) |
-| Add a game rule | [systems.md](systems.md#add-a-system) |
+| Add a scheduled system | [systems.md](systems.md#add-a-system) |
 | Change the player's speed or jump | [physics.md](physics.md#change-the-players-movement) |
 | Give an object collision | [physics.md](physics.md#give-a-level-object-collision) |
 | Test a game without a window | [testing.md](testing.md#run-the-layers) |

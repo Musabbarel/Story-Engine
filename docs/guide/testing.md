@@ -15,6 +15,8 @@ that sound is audible or that text is readable: look and listen once.
 
 ## Run the layers
 
+For a [generated game](game-loop.md), run `story-engine check .` and `cargo test --release` from its root. The route in `src/play.rs` asserts the ending. Use `cargo run --release --` in place of `test-dunyasi` below.
+
 1. Data.
 
 ~~~sh

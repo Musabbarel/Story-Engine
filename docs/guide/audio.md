@@ -8,9 +8,9 @@ every cue from four numbers.
 
 | What | File |
 |---|---|
-| Cue names | `SOUNDS` in `game/src/content.rs` |
-| Cue shapes | `SHAPES` in `game/src/sound.rs`, same order |
-| When a cue plays | game code, for example `w.sound(DOOR, ..)` in `game/src/systems.rs` |
+| Generated cues | `game/data/sounds.ron` |
+| Recorded cues | `game/data/sounds/`, named by file stem |
+| When a cue plays | story actions or `stage.sound(id, position)` |
 | Item and explosive sounds | `sounds:` in `game/data/items/`, `explosives/` |
 | Surface hit sounds | `game/data/tables/materials.ron` |
 | Reference | [API](../ai/audio.md#api), [3D](../ai/audio.md#3d) |
@@ -19,7 +19,7 @@ every cue from four numbers.
 
 A shape is `(seconds, decay per second, tone in Hz, noise share 0 to 1)`.
 
-1. In `game/src/sound.rs` find the row by its comment, for example `// door`: `(0.40, 6.0, 140.0, 0.2)`.
+1. In `game/data/sounds.ron` find `"door"`: `(0.40, 6.0, 140.0, 0.2)`.
 2. Lower the tone: `(0.40, 6.0, 100.0, 0.2)`.
 3. Build and open the door in the game.
 
@@ -32,16 +32,14 @@ A shape is `(seconds, decay per second, tone in Hz, noise share 0 to 1)`.
 
 ## Add a new cue
 
-1. Add the name to the end of `SOUNDS` in `content.rs` and raise the number in `[&str; 19]` to 20.
-2. Add one row at the end of `SHAPES`. The order must match.
-3. Use the name in an item file, or play it in code: `w.sound(19, position)` (the index in `SOUNDS`).
-4. Run `cargo test -p story-engine-game`, then play it once. TODO(game-api)
-
-Story `PlaySound` events are not played by the test game. Play story sounds in your own code. TODO(game-api)
+1. Add `"bell": (0.6, 4.0, 880.0, 0.05),` inside the sound map.
+2. Declare `bell` in the story sound list and use it in a sound action. For a positional cue
+   resolve `stage.content.sounds.id("bell")?` in `Rules::start` and keep the ID for `stage.sound`.
+3. Check the game folder and listen to the interaction.
 
 ## Play a sound file
 
-Load it once, then play it where it happens.
+Put `bell.wav` or `bell.ogg` in `data/sounds/` and use `bell` as above. For direct mixer access, load it once, then play it where it happens.
 
 ~~~rust
 let bell = audio.load(std::path::Path::new("game/assets/bell.wav"))?;

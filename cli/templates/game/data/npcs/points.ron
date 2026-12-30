@@ -1,0 +1,2 @@
+// No positions: each point stands at the level spawn of its name.
+(points: [(name: "guard")], links: [])

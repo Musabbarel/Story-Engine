@@ -1,0 +1,34 @@
+(
+    config: (fallback: "en"),
+    flags: [Bool("has_cup", false)],
+    // `got_cup` and `served_*` come from src/rules.rs, the two `*_broken` from breaking things of the level.
+    events: ["got_cup", "served", "served_hot", "served_cold", "the_end", "glass_broken", "wood_broken"],
+    actors: [(id: "guard", name: "name.guard")],
+    sounds: [(id: "bell")],
+    // An interactable with the name of a prop, item or NPC belongs to it; `carried` is what the player holds.
+    interactables: [
+        (id: "door", prompt: "prompt.door", distance: 2.5, kind: Press),
+        (id: "crate_01", prompt: "prompt.crate", distance: 2.0, kind: Press),
+        (id: "carried", prompt: "prompt.put_down", distance: 3.0, kind: Press),
+        (id: "pistol", prompt: "prompt.pistol", distance: 2.5, kind: Press),
+        (id: "sword", prompt: "prompt.sword", distance: 2.5, kind: Press),
+        (id: "cup", prompt: "prompt.cup", distance: 2.5, kind: Press),
+        (id: "grenade", prompt: "prompt.grenade", distance: 2.5, kind: Press),
+        (id: "guard", prompt: "prompt.talk", distance: 2.5, kind: Press, do: [StartDialogue("guard")]),
+    ],
+    triggers: [
+        (id: "begin", on: Timer(1.0), do: [Bark("guard", "guard.call")]),
+        (id: "got", on: Event("got_cup"), do: [Set("has_cup", true), Bark("guard", "guard.seat"), Checkpoint("cup")]),
+        (id: "hot", on: Event("served_hot"), do: [PlaySound("bell"), Bark("guard", "guard.hot"), Emit("the_end")]),
+        (id: "cold", on: Event("served_cold"), do: [Bark("guard", "guard.cold"), Emit("the_end")]),
+    ],
+    dialogues: [(id: "guard", on_interrupt: Drop, nodes: [
+        (id: "hello", speaker: "guard", line: "guard.hello", choices: [
+            (line: "choice.here", when: Flag("has_cup"), next: "serve"),
+            (line: "choice.where", when: Not(Flag("has_cup")), next: "where"),
+            (line: "choice.bye"),
+        ]),
+        (id: "where", speaker: "guard", line: "guard.where"),
+        (id: "serve", do: [Emit("served")]),
+    ])],
+)

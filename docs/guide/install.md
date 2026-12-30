@@ -42,6 +42,8 @@ export PATH="$PWD/target/release:$PATH"
 story-engine help
 ~~~
 
+For your own project follow [create a game](game-loop.md#create-a-game).
+
 4. Draw a built-in scene without a window.
 
 ~~~sh

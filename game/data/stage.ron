@@ -1,5 +1,6 @@
 // The yard. Every field has a default; see docs/ai/fps.md.
 (
+    credits: (game: "Story Engine test dünyası", author: "Story Engine"),
     level: "test_world",
     models: ["car", "boat", "road", "pool"],
     slots: ["pistol", "sword", "cup", "grenade"],

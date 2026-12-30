@@ -9,7 +9,7 @@ has no widgets beyond these, no layout files and no right-to-left or complex scr
 | What | File |
 |---|---|
 | Every text | `game/data/story/lang/tr.ron` |
-| What the HUD shows | `Game::draw_ui` in `game/src/lib.rs` |
+| What the HUD shows | `TestWorld::hud` in `game/src/lib.rs` |
 | Ready HUD pieces | `story_engine::fps::hud` |
 | Pause menu | built into `fps::run` ([settings](settings.md)) |
 | Reference | [setup](../ai/ui.md#setup-and-frame), [layout](../ai/ui.md#layout), [menu](../ai/ui.md#menu) |
@@ -57,7 +57,7 @@ In a game, put the same calls in `draw_ui` after `ui.clear()`.
 | Colour | the colour argument | `[r, g, b, a]`, 0 to 255 |
 | Subtitle width and lines | story `config` ([story](story.md#to-change-this-edit-that)) | 40 characters, 2 lines |
 | Prompt fill | second argument of `prompt` | 0 to 1 |
-| Key list | the `KEYS` tables in `game/src/lib.rs` and `keys.*` texts | 28 rows at most |
+| Key list | `keys.title`, `keys.<name>`, `keys.<name>.key` in the language file | 28 rows at most |
 | Cyrillic letters | third argument of `Font::load` | bool |
 | Other font | bytes of a TTF or OTF instead of `DEFAULT_FONT` | keep its licence with the game |
 

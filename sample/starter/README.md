@@ -47,11 +47,12 @@ deleting an interactive node. Update the walk test if the layout changes.
 | `door` | 1.38 × 2.26 × 0.15 | low-X hinge, opens inward 95° | opening stays clear |
 | `window` | 1.86 × 1.34 × 0.045 | anchored glass, 0.5 N·s, `glass_broken` | opening may stay empty |
 | `crate` | 0.84 cube | loose wood, 3.5 N·s, `wood_broken` | break event unused |
-| `cup` | 0.136 × 0.143 × 0.10 | coffee on table | pickup removed |
-| `pistol` | 0.045 × 0.153 × 0.24 | pistol on table | item removed |
+| `crate_01` | 0.7 cube | loose crate in the yard, a `Carry` prop | nothing lists it |
+| `item_cup` | 0.136 × 0.143 × 0.10 | coffee on table | pickup removed |
+| `item_pistol` | 0.045 × 0.153 × 0.24 | pistol on table | item removed |
 | `muzzle` | (0, 0.05, −0.185) local | pistol child for flash, no spawn | pistol removed |
-| `sword` | 0.32 × 0.06 × 1.36 | blade along −Z | item removed |
-| `grenade` | 0.062 × 0.10 × 0.06 | throwable | item removed |
+| `item_sword` | 0.32 × 0.06 × 1.36 | blade along −Z | item removed |
+| `item_grenade` | 0.062 × 0.10 × 0.06 | throwable | item removed |
 | `garden` | 25 × 0.32 × 25 | ground under yard and room | replacement floor collides |
 | `north_boundary`, `south_boundary`, `east_boundary`, `west_boundary` | 25 or 24.2 long, 1.64 high | perimeter walls | yard may open |
 | `north_posts`, `south_posts`, `east_posts`, `west_posts` | 1.88 high | brick piers and caps | anytime |

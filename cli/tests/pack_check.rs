@@ -257,6 +257,27 @@ fn unknown_asset_profile_fails_every_reader() {
 }
 
 #[test]
+fn new_game_is_ready_to_check_and_warns_about_missing_credits() {
+    let t = Tmp::new("new-game");
+    let dir = t.0.to_str().unwrap();
+    let (code, out, err) = story_engine(&["new", "game", "night_shift", dir]);
+    assert_eq!(code, 0, "{out}{err}");
+    for file in ["STORY-ENGINE.txt", "CC0-1.0.txt", "THIRD-PARTY.txt"] {
+        assert!(t.0.join("licenses").join(file).is_file());
+    }
+    let (code, out, err) = story_engine(&["check", "--json", dir]);
+    assert_eq!((code, json(&out)["warnings"].as_array().unwrap().len()), (0, 0), "{out}{err}");
+    // Only loading the level checks interactable names against its actual props.
+    let paks = t.0.join("target/paks");
+    story_engine_pack::cached_dir(&t.0.join("assets"), &paks, None).unwrap();
+    story_engine::fps::Stage::load(&t.0.join("data"), &paks).unwrap_or_else(|e| panic!("{e}"));
+    t.write("data/stage.ron", r#"(credits: (game: "Night Shift", author: " "))"#);
+    let (code, out, err) = story_engine(&["check", dir]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_fixed_format(&format!("{out}{err}"), "E1202");
+}
+
+#[test]
 fn a_game_folder_is_clean_and_its_stage_and_sounds_are_read() {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../game/data");
     let (code, out, err) = story_engine(&["check", "--json", example.to_str().unwrap()]);

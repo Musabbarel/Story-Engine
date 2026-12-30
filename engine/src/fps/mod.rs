@@ -38,7 +38,7 @@ pub use level::{Prop, Rig};
 pub use people::Person;
 pub use run::{About, FirstPerson, MenuChoice, run, run_with};
 pub use sound::{Cues, SoundBank, SoundSet};
-pub use stage::{Content, Happened, Saved, Stage, StageDef, Thing};
+pub use stage::{Content, CreditsDef, Happened, Saved, Stage, StageDef, Thing};
 pub use view::{ModelPaths, Models, View};
 pub use walk::{LOOK, Pad, STICK, Walker};
 

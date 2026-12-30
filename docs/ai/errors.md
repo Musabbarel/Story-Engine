@@ -161,5 +161,6 @@ Source: `engine/src/core/error.rs`. `story-engine explain <code>` prints one ent
 | E1105 | vehicle_save_mismatch | Saved vehicle, water or road state does not match the loaded definitions or contains non-finite values. | Load the save with the vehicle and road data it was made with. |
 | E1200 | check_unrecognised | `story-engine check` cannot tell what a .ron file is from its name and folder, so nothing checked it. | Put it in the folder or give it the name listed in docs/ai/assets.md under `story-engine check`. |
 | E1201 | check_path_unreadable | A path given to `story-engine check` does not exist or cannot be read. | Check the path and permissions. |
+| E1202 | check_no_credits | The game's stage.ron names no game or author, so its Credits screen only says "Made with Story Engine". | Add `credits` with both names to data/stage.ron (docs/ai/fps.md). |
 | E1300 | game_load_failed | The game's level, character models or data lack something the game needs. | Add what the message names; see game/assets/README.md for the level contract. |
 | E1302 | saved_state_invalid | A saved weapon, animation player or character state is damaged or was made with other data. | Restore it with the items and characters it was saved with; the named fields are wrong. |

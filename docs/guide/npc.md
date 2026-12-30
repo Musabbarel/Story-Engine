@@ -12,7 +12,7 @@ points. At most 16 NPCs, 128 points and 256 stops per route. The module draws no
 | One file per NPC; file name = NPC name = story actor id | `game/data/npcs/<name>.ron` |
 | Animation actions | `game/data/characters/person.ron` |
 | Start spawns in the level | spawn `npc_guard` etc. in `game/assets/test_world.glb` |
-| Code that runs NPCs | `game/src/world.rs`, `game/src/systems.rs` |
+| Code that runs NPCs | `engine/src/fps/stage/mod.rs`, `engine/src/fps/stage/step.rs` |
 | Reference | [NPC files](../ai/npc.md#folder), [states](../ai/npc.md#states), [story link](../ai/npc.md#story) |
 
 ## Add a new NPC
@@ -49,8 +49,7 @@ A porter who walks between a gate and a shed. This folder passed `check`.
    `points.ron`, and add an actor to the story: `(id: "porter", name: "name.porter")` plus the text.
 3. Run `story-engine check game/assets game/data`. Start the game and walk to the porter.
 
-Steps 2 and 3 were not run for this page. The test game looks up `npc_guard` and `npc_walker` by name in places;
-a new name may need code: TODO(game-api).
+Match the NPC definition, level spawn and character model. Check the route in a running game.
 
 ## Change an NPC
 

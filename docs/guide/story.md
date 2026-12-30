@@ -12,7 +12,7 @@ You can play a whole story in text, without a window.
 | Story of the test game | `game/data/story/story.ron` |
 | Text, one file per language | `game/data/story/lang/tr.ron` (the test game's fallback is `tr`) |
 | Test scripts | `<story folder>/play/*.ron` |
-| Code that runs the story | `game/src/systems.rs` |
+| Code that runs the story | `engine/src/fps/stage/step.rs` |
 | Data format, all actions | [story reference](../ai/story.md#data-format) |
 | Bigger example | `engine/examples/passport/` |
 
@@ -187,9 +187,7 @@ player's pocket at the start. Give with `GiveItem`, take with `TakeItem`, test w
 (id: "lamp", prompt: "prompt.lamp", distance: 2.0, kind: Press, do: [Add("knocks", 1)]),
 ~~~
 
-`kind`: `Press`, `Hold(seconds)`, or `Inspect("text.key")` (opens a text). The game must report which id the
-player looks at and how far; a new id needs game code that knows the object. In the test game this is
-`game/src/world.rs` (search `"barrel"`): TODO(game-api).
+`kind`: `Press`, `Hold(seconds)`, or `Inspect("text.key")` (opens a text). Match the id to a stage prop, item or NPC. For a lamp, add a `Still` prop and a matching spawn.
 
 ### Add a scene
 
@@ -205,8 +203,7 @@ Start it with `StartSequence("goodbye")`. Always put `Unlock` at the end. [Steps
 
 Each 60 Hz step the game gives the story the player position and the looked-at id, then handles the events
 (sound, NPC orders, checkpoints) and draws the subtitle and choices ([code](../ai/story.md#game-code)).
-In the test game this is in `game/src/systems.rs`. Making a new game around your story folder:
-TODO(game-api).
+The stage handles this in `engine/src/fps/stage/step.rs`. Add [rules](game-loop.md) for custom events.
 
 ## To change this, edit that
 

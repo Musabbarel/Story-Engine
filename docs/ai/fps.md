@@ -4,6 +4,9 @@ Read this first to write a game. You give a folder of data files, a folder of mo
 of your game. The kit does the rest: `Stage` runs the level, `Game<R>` adds your `Rules`, saves and drawing, `run` adds
 window, pause menu, settings and headless replay.
 
+`story-engine new game NAME DIR` writes a small whole game to start from: data, models, one rule, a test that plays it
+to the end.
+
 A complete game with one rule, about 80 lines, is printed [below](#the-whole-example). The large use is the test world, `game/`.
 
 ## What you get without a line of code
@@ -14,6 +17,8 @@ A complete game with one rule, about 80 lines, is printed [below](#the-whole-exa
 - NPCs that walk, talk, look, attack. Health of the player; death goes back to the last checkpoint, or to the start.
 - The story: triggers, prompts, dialogue with choices, cutscene cameras, fades, inspecting, sounds, subtitles.
 - Checkpoints on disk, written without an allocation in the frame; load and reset.
+- A Credits screen in the pause menu and, with `end_event`, an end screen, both with "Made with Story Engine" (the
+  licence asks for it).
 - HUD, pause and settings menu, and `--headless`, `--record`, `--input`, `--screenshot`, `--bench`.
 
 ## What you write
@@ -52,6 +57,8 @@ but not shots.
 | `throw` | `(speed: 11, loft: 1.5, recover: 18)` | m/s forward and up; steps until the next throw |
 | `mirrors` | `{}` | `{ "ice": (0.12, 0.04, 0.0) }`: material: (reflectance, roughness, distortion). Needs `RenderConfig::mirror_scale` above 0, else E0403 |
 | `timings` | false | frame rate and system times on screen |
+| `credits` | empty | `(game: "Night Shift", author: "..")`, on the Credits and end screens; `check` warns (E1202) without both |
+| `end_event` | `""` | story event that ends the game: once its subtitle is over, the end screen is up, `game.ended` is true and the stage stands still until a reset or load |
 
 A prop is every spawn called `name` or `name_...`. `as` is `Carry` (falls, can be lifted), `Loose` (falls), `Ball`,
 `Door(degrees)` (hung on its low-x edge) or `Still` (stays until a rule moves it with `Bodies::move_kinematic`).
@@ -84,7 +91,7 @@ The sound of a file in `sounds/` has the name of the file. The stage plays these
   `move_y`, `look_x`, `look_y`, `stick_x`, `stick_y`. Optional: `load`, `skip`.
 - Lines that the language files must have: `hud.saved`, `hud.save_failed`, `hud.loaded`, `hud.load_failed`, and
   `menu.title`, `continue`, `reset`, `volume`, `sensitivity`, `invert`, `dither`, `fullscreen`, `quit`, `frame_limit`,
-  `crouch_toggle`, `camera_dip`, `loading` (all `menu.*`). Optional: `keys.title` with rows `keys.<name>` and
+  `crouch_toggle`, `camera_dip`, `loading` (all `menu.*`). Optional: `menu.credits` and `menu.back` (English without), `end.hint` under the end screen, `keys.title` with rows `keys.<name>` and
   `keys.<name>.key` shows a list of keys.
 - Prompts show the text of the language file. A player who binds another key still reads the old one there.
 
@@ -109,6 +116,20 @@ Every method has a default that does nothing, and `()` is a game without rules. 
 | `sounds(stage, audio, bank)` | every frame | loops, music; true: without the stage's sounds, and you place the listener |
 | `menu()` | pause menu | one more row |
 | `open_saves(dir, version)` | once | only for save slots of your own |
+
+For custom lighting and drawing, import `story_engine::fps::{Stage, View}`,
+`story_engine::render::Renderer` and `story_engine::core::error::{EngineError, Errors}`.
+Add these methods inside your `impl Rules` block. Returning `Ok(false)` keeps the standard stage drawing.
+
+```rust
+fn loaded(&mut self, _stage: &Stage, _view: &mut View, _renderer: &mut Renderer) -> Result<(), Errors> {
+    Ok(())
+}
+
+fn draw(&mut self, _stage: &Stage, _view: &mut View, _aspect: f32, _alpha: f32) -> Result<bool, EngineError> {
+    Ok(false)
+}
+```
 
 What to know:
 
@@ -292,4 +313,3 @@ headless run gives up with E1300 when `ready` is still false after 30 s.
 ## Limits
 
 One level per `Stage`; another place is `Rules::away`. One checkpoint slot. At most three dialogue choices on screen.
-There is no project generator.

@@ -2,7 +2,7 @@
 
 An item is a RON file that names a model, the hand socket, animation clips, sounds and one use action:
 shoot, swing, consume, inspect or raise an event. The engine has no "gun" or "sword" type. The test game
-has exactly four item slots: `pistol`, `sword`, `cup`, `grenade`. A fifth slot needs game code.
+has exactly four item slots: `pistol`, `sword`, `cup`, `grenade`. Set the order in `data/stage.ron`.
 
 ## Where it lives
 
@@ -11,7 +11,7 @@ has exactly four item slots: `pistol`, `sword`, `cup`, `grenade`. A fifth slot n
 | Item files | `game/data/items/<name>.ron` |
 | Held clips | `game/data/characters/hands.ron`, clips in `game/assets/hands.glb` |
 | Item meshes and pickup spawns | `game/assets/test_world.glb`: spawns `item_pistol`, `item_sword`, `item_cup`, `item_grenade` |
-| Names the game accepts (sounds, damage kinds, events) | `game/src/content.rs` |
+| Names the game accepts (sounds, damage kinds, events) | `engine/src/fps/stage/content.rs` |
 | Pickup prompts | `game/data/story/story.ron` (`interactables`), `lang/tr.ron` |
 | Reference | [item files](../ai/items.md#item-files), [use actions](../ai/items.md#use) |
 
@@ -21,10 +21,9 @@ concrete`; damage kinds `bullet blade blast`; item models `pistol sword cup gren
 
 ## Add a new item
 
-This flare gun borrows the pistol's model and clips. It passed `check`. It is not in a slot, so the player
-cannot hold it until game code gives it one.
+To try a flare gun with the pistol model and clips, work on a copy.
 
-1. Create `game/data/items/flare.ron`.
+1. Replace the contents of `game/data/items/pistol.ron`.
 
 ~~~ron
 // A flare gun: one slow, falling shot, then reload. It borrows the pistol's model and hand clips.
@@ -38,11 +37,9 @@ cannot hold it until game code gives it one.
 ~~~
 
 2. Run `story-engine check game/data`. Expected: `0 errors, 0 warnings`.
-3. To replace the pistol with it instead, copy its content into `pistol.ron`. This needs no code.
-4. To add a real fifth item you must: add its name to `ITEMS` in `game/src/content.rs`; add a mesh and a
-   spawn `item_flare` to the level; add its name to the interactable list in `game/src/world.rs`; add an
-   interactable and prompt to the story; add a slot key in `game/data/input.ron` and `game/src/systems.rs`;
-   check the save code in `game/src/save.rs`. TODO(game-api).
+3. For a separate fifth item use `flare.ron` with its own model name, level spawn `item_flare`,
+   story interactable and translated prompt. Append `"flare"` to `slots` in `stage.ron` and bind
+   `slot5` in `input.ron`. Check the whole game and test pickup and switching.
 
 ## Change an item
 
@@ -54,7 +51,7 @@ The pickup prompt is `prompt.pistol` in `game/data/story/lang/tr.ron`. The item 
 
 ### Change its model
 
-`model` must be one of the four model names. To change how it looks, change the mesh with that name in the
+The level needs a spawn named `item_<model>`. To change how it looks, change the mesh with that name in the
 level source ([replace a model](models.md#replace-a-model-in-the-test-game)).
 
 ### Change where it sits in the hand
@@ -75,13 +72,12 @@ socket along the blade.
 ### Change how many times a cup or grenade can be used
 
 `Consume(amount: 25.0, uses: 1)`. `uses` must be 1 or more. In the test game the grenade's `uses` is the
-size of the stack. The test game does not act on `amount`: nothing heals. Give it an effect in code:
-TODO(game-api).
+size of the stack. For an ordinary consumable, `amount` restores health.
 
 ### Change its sound
 
 `sounds: { "use": "shot", "reload": "click", "dry": "click" }`. Keys: `draw`, `use`, `reload`, `holster`,
-`dry`. The test game generates its sounds in `game/src/sound.rs` ([audio](audio.md)).
+`dry`. The test game generates its sounds in `game/data/sounds.ron` ([audio](audio.md)).
 
 ### Change pickup distance
 
@@ -118,5 +114,4 @@ kinds; it prints `not checked`. The game checks those when it loads.
 | E0552 `item_unknown_name` | unknown clip, sound, model, kind or socket; the message shows the closest | use that name |
 | E0553 `item_value_invalid` | value out of range, for example `uses: 0` | use a value in range |
 | E0554 `item_clip_missing` | `idle` or `use` missing, or `reload` missing on `Shoot` | add the clip |
-| Item held but nothing happens | `Consume`, `Inspect` and `Event` need game code to act | handle them in code |
 | Gun will not fire | magazine and reserve empty | reload or raise the numbers |

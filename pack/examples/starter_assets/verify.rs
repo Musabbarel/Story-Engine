@@ -34,7 +34,7 @@ pub fn walk(path: &Path) -> Result {
     for name in ["window", "crate"] {
         assert!(nodes.contains(&level::spawn(&p, name)?.node))
     }
-    for name in ["cup", "pistol", "grenade", "sword"] {
+    for name in ["item_cup", "item_pistol", "item_grenade", "item_sword"] {
         level::prop(&p, &mut bodies, name, 400.)?;
     }
     let (_, hinge) = level::door(&p, &mut bodies, "door", Radians::from_degrees(95.))?;

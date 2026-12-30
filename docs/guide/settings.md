@@ -13,6 +13,14 @@ have no effect yet.
 | Menu texts | `menu.*` lines in `game/data/story/lang/tr.ron` |
 | Reference | [settings](../ai/saves.md#settings) |
 
+## Game defaults
+
+Set `walk_speed`, `run_speed`, `health`, `reach`, `slots`, `credits` and `end_event` in
+`data/stage.ron`. See [stage fields](../ai/fps.md#stageron) for units and defaults.
+The generated game's `src/main.rs` sets the window title and save directory independently.
+To change the ending, declare the event in the story, emit it on each final path and test
+that the end screen appears after the subtitle.
+
 ## What works
 
 | Key | Values | Default | Applied by the FPS runner |
@@ -50,8 +58,8 @@ Edit `menu.volume` and the other `menu.*` lines in `lang/tr.ron`, then run
 ## Add your own setting
 
 The runner's menu has a fixed list of rows. The one row a game can add is a choice
-(`FirstPerson::menu_choice`, used by the test game for the place). It acts by pressing an input action and is
-not stored. A stored setting of your own needs your own file and menu. TODO(game-api)
+(`Rules::menu`, used by the test game for the place). It acts by pressing an input action and is
+not stored. A stored setting of your own needs your own file and menu.
 
 ## What goes wrong
 

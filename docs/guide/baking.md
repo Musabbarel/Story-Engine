@@ -10,7 +10,7 @@ named zones, at most 8 zones; moving things get their light from probes.
 |---|---|
 | What is baked | node extras `light_static: true` and `zone: "<name>"` in the level `.glb` (children inherit) |
 | Lamps | glTF lights (KHR_lights_punctual) and emissive materials in the level |
-| Settings of the test game | `packages()` in `game/src/main.rs`: sky `(0.5, 0.58, 0.75)`, 8 samples |
+| Settings of the test game | `load` in `game/src/lib.rs`: sky `(0.5, 0.58, 0.75)`, 8 samples |
 | Result | inside the `.pak` |
 | Reference | [build](../ai/baking.md#build), [authoring](../ai/baking.md#authoring) |
 
@@ -48,7 +48,7 @@ the earlier light.
 | Probe spacing | probe spacing setting | 3 m; less in small rooms |
 
 Switch a baked lamp while playing with `light.set_switch("lamp", 0.0)` ([levels](../ai/render.md#levels)).
-The test game has no switch. TODO(game-api)
+The test game has no switch.
 
 ## What goes wrong
 

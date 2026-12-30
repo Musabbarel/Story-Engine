@@ -1,0 +1,8 @@
+// The fuse is lit when the grenade leaves the hand, never before.
+(
+    inner: 1.0, outer: 5.0, damage: 100.0, kind: "blast", impulse: 120.0,
+    triggers: [Fuse(2.5)],
+    effect: "explosion", sound: "boom",
+    flash: (color: (1.0, 0.72, 0.38), intensity: 40.0, seconds: 0.25),
+    shake: (strength: 0.06, seconds: 0.45),
+)

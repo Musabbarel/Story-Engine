@@ -4,8 +4,7 @@ A character is one glTF file with a skinned mesh, up to 48 bones, sockets and an
 `characters/<name>.ron` file gives the clips action names. Humanoids use 17 fixed bone names. There is no
 character editor and no ready cast: you build each person in a modelling tool or with a script.
 
-The test game draws every NPC with one rig (`person.glb`). A second look for another NPC needs game code:
-TODO(game-api).
+For each rig, pair the model with its action file under the same stem.
 
 ## Where it lives
 
@@ -14,7 +13,7 @@ TODO(game-api).
 | Person model of the test game | `game/assets/person.glb` |
 | First-person hands | `game/assets/hands.glb` |
 | Actions and event times | `game/data/characters/person.ron`, `hands.ron` |
-| Code that loads the rigs | `game/src/content.rs` (`Content::load`) |
+| Code that loads the rigs | `engine/src/fps/stage/content.rs` (`Content::load`) |
 | Bone names | `pack/data/humanoid.ron` (marked there as a placeholder list) |
 | Reference | [animation](../ai/animation.md), [skeleton and budgets](../ai/assets.md#humanoid-skeleton) |
 
@@ -227,8 +226,7 @@ All edits are in `make_person.py`. Run it again, then `check` and `preview`.
 ## Use it in the test game
 
 1. Work on a copy of the repository.
-2. Export as `game/assets/person.glb`. The script writes `.gltf`; the game reads the name `person.glb`, so
-   either export `.glb` from Blender or change the two names in `game/src/content.rs`.
+2. Convert the generated glTF to binary glTF and export as `game/assets/person.glb`.
 3. Keep the clip names `idle walk run talk react death` and the sockets. `person.ron` names them.
 4. Run `story-engine check game/assets game/data`.
 

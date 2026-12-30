@@ -17,7 +17,7 @@ For one specific edit, go to the guide page and skip the stages.
 - The `plan/` files are the memory. Write IDs (beat B1, chapter C1, region R1) once and keep them.
 - Make original models and sounds. Use `sample/starter/` for scale and style.
 - “Ask” below means stop and wait. Everywhere else, decide, record the assumption and go on.
-- There is no `story-engine new game`. The step that needs a game program is marked TODO(game-api).
+- Start from `story-engine new game NAME DIR`. Keep its headless test passing as the story changes.
 
 Read [the worked example](references/example-last-cup.md) once: it shows every plan file filled in.
 Copy blank templates from [plans](references/plans.md).
@@ -60,15 +60,15 @@ Each stage lists goal, input, actions, output, check, failure and whether to ask
 - On failure: add them. Go on.
 
 ### 7. Set up the game
-- TODO(game-api): creating the game program. Read [game loop](../../docs/guide/game-loop.md).
-- Do now: make a game folder with `art/`, `data/`, `plan/`. Build the engine ([install](../../docs/guide/install.md)).
-- Output: paths in `plan/progress.md`. Check: `story-engine help` runs.
+- [Install](../../docs/guide/install.md), then [generate the game](../../docs/guide/game-loop.md) and test it unchanged.
+- Move the existing plan into that project and work there. Keep modelling sources in `art/`, runtime models in `assets/` and plans in `plan/`.
+- Output: paths in `plan/progress.md`. Check: `story-engine check .` and `cargo test --release` pass.
 - On failure: fix toolchain or driver from the install page. Go on.
 
 ### 8. Grey boxes first
 - Goal: a small playable slice before art. Method: [modelling](references/modelling.md#region-models).
 - Do: build one region from boxes, one interaction, one visible consequence, one checkpoint.
-- Output: `art/level.gltf`, `data/story/`. Check: `story-engine check data art`, `preview` of the level,
+- Output: `assets/level.glb`, `data/story/`, updated `src/rules.rs` and `src/play.rs`. Check: `story-engine check assets data`, `preview` of the level,
   and a play script that reaches the consequence.
 - On failure: read the error code (`story-engine explain CODE`). Show the user the preview picture and the
   transcript. Ask if they asked to review, otherwise go on.
@@ -90,12 +90,12 @@ Each stage lists goal, input, actions, output, check, failure and whether to ask
 
 ### 12. Assemble and wire the story
 - Method: [motion and assembly](references/motion-and-assembly.md#assembly). Output: all data in `data/`.
-- Check: `story-engine check data art` 0 errors; one play script per ending passes.
+- Check: export models to `assets/`, then `story-engine check assets data` returns 0 errors; one play script per ending passes.
 - On failure: compare the name in the error across model, data and script. Go on.
 
 ### 13. Light and bake
 - Method: [motion and assembly](references/motion-and-assembly.md#light). Output: `.pak` with baked light.
-- Check: `pack --bake preview` succeeds. In-game look needs the game program: TODO(game-api).
+- Check: `pack --bake preview` succeeds. Inspect a headless screenshot of the packed level in the game.
 - On failure: fix E0720 (zone or light). Go on.
 
 ### 14. Play test and performance

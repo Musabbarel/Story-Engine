@@ -1,14 +1,14 @@
 # Game rules as systems
 
 A system is a piece of game logic with a declared time budget and rate, run by a scheduler on the fixed 60 Hz
-step. Try a story condition first ([triggers](triggers.md)); write a system when the rule needs its own state.
+step. Try a story condition first ([triggers](triggers.md)); use [Rules](game-loop.md) for ordinary game state. Use a system for a separate rate or budget in a scheduler you own.
 A system without a `name`, `budget_us` and `rate` does not compile.
 
 ## Where it lives
 
 | What | File |
 |---|---|
-| Systems of the test game | `game/src/systems.rs` |
+| Systems of the test game | `engine/src/fps/stage/step.rs` |
 | Scheduler and events | `story_engine::core::system`, `core::event` |
 | Budget overrides | your own `budgets.ron` |
 | Reference | [which rate](../ai/systems.md#decision-order-before-writing-a-system), [API](../ai/systems.md#api-summary), [report](../ai/systems.md#reading-the-timing-report-and-budgetsron) |
@@ -32,7 +32,7 @@ world:    impl AsMut<guard_patrol::GuardPatrolState> for your world, holding a G
 
 2. Move the file into your game's `src/` and add the three lines it printed.
 3. Replace the timer logic in `run` with your own.
-4. Run `cargo test` for your game. The file's test must pass. TODO(game-api)
+4. Run `cargo test` for your game. The file's test must pass.
 
 Generating the file alone runs nothing.
 

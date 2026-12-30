@@ -175,22 +175,22 @@ impl Ui<'_> {
         if down {
             state.focus = (state.focus + 1) % len
         }
-        let h = 120. + len.min(11) as f32 * 74.;
+        let h = 120. + len.min(12) as f32 * 74.;
         let r = self.centered((1080. - h) / 2., 820., h);
         self.rect(r, 20., PANEL);
         self.text(Rect(r.0 + 40., r.1 + 16., r.2 - 80., 66.), title, Size::Subtitle, Align::Left, WHITE);
         let mut result = None;
-        let start = state.focus.saturating_sub(10);
+        let start = state.focus.saturating_sub(11);
         let [x, y] = cursor.map(|v| v / self.font.scale);
         let row_at = |i: usize| Rect(r.0 + 20., r.1 + 92. + (i - start) as f32 * 74., r.2 - 40., 66.);
-        let hovered = (start..len.min(start + 11)).find(|&i| {
+        let hovered = (start..len.min(start + 12)).find(|&i| {
             let row = row_at(i);
             (row.0..row.0 + row.2).contains(&x) && (row.1..row.1 + row.3).contains(&y)
         });
         if let Some(i) = hovered.filter(|_| click || cursor != state.cursor) {
             state.focus = i
         }
-        for (i, (label, item)) in items.iter_mut().enumerate().skip(start).take(11) {
+        for (i, (label, item)) in items.iter_mut().enumerate().skip(start).take(12) {
             let row = row_at(i);
             let hover = hovered == Some(i);
             let active = state.focus == i;

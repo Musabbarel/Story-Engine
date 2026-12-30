@@ -1,0 +1,10 @@
+// Every field has a default; see docs/ai/fps.md of the engine.
+(
+    level: "level",
+    slots: ["pistol", "sword", "cup", "grenade"],
+    // What the player can move. The `window` and the other `crate` of the level are breakables: they need no line.
+    props: [(name: "crate_01", as: Carry), (name: "door", as: Door(100.0))],
+    // Shown on the Credits screen of the pause menu and at the end, with "Made with Story Engine".
+    credits: (game: "{title}", author: "Your Name"),
+    end_event: "the_end",
+)

@@ -11,7 +11,7 @@ inverse kinematics, no physics-driven limbs and no retargeting between different
 |---|---|
 | Clips | inside `game/assets/person.glb` and `hands.glb` |
 | Actions, fades, event times | `game/data/characters/person.ron`, `hands.ron` |
-| Event names the game knows | `EVENTS` in `game/src/content.rs` |
+| Event names the game knows | `EVENTS` in `engine/src/fps/stage/content.rs` |
 | Script that makes example clips | [make_person.py](characters.md#add-a-new-person-without-a-modelling-tool) |
 | Reference | [animation](../ai/animation.md) |
 
@@ -50,7 +50,7 @@ story-engine preview person.gltf --clip wave --out wave.png
 
 4. Expected: 0 errors. `wave.png` shows 8 pictures: arm down, raised, swinging, down again.
 5. Play it from the game: an NPC reaction `do: React("wave")` plays the action
-   ([NPC reactions](npc.md)). Starting it from a story event needs game code: TODO(game-api).
+   ([NPC reactions](npc.md)).
 
 ## Change an animation
 

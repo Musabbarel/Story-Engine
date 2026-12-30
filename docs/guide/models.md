@@ -159,7 +159,7 @@ and no `collider` ([level](level.md#add-a-prop-that-can-be-pushed)).
 1. Find the mesh name in [the asset list](../../game/assets/README.md), for example `cup` at spawn `item_cup`.
 2. Keep the node name, `spawn`, origin and axis direction. Code finds models by these names.
 3. Keep the size close: pickup and drop use the bounds.
-4. The test game reads `.glb` files by fixed name (`MODELS` in `game/src/main.rs`). Edit the source model
+4. The test game packs the assets directory. Edit the source model
    or generator `pack/examples/test_assets.rs`, then run
    `cargo run -p story-engine-pack --example test_assets`. That overwrites `game/assets/`; work on a copy.
 

@@ -28,8 +28,7 @@ not destroyed; only loose bodies and breakable objects take damage.
 ~~~
 
 2. Run `story-engine check game/data`. Expected: `0 errors, 0 warnings`.
-3. Place it from code: `explosives.place(explosives.set().id("mine")?, &bodies, body)`. Without this call the
-   file does nothing. TODO(game-api)
+3. Add a prop named `mine` to `stage.ron` and a matching spawn in the level. The stage matches the explosive by name.
 
 ## To change this, edit that
 

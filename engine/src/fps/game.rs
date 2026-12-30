@@ -103,6 +103,12 @@ pub struct Game<R> {
     pub rules: R,
     /// Where the player is while the rules are `away`.
     away: Option<Vec3>,
+    /// Event of `end_event` in `stage.ron`.
+    end: Option<u16>,
+    /// The end was raised; its subtitle is still up.
+    ending: bool,
+    /// The end screen is up and the stage stands still, until a reset or a load.
+    pub ended: bool,
     /// Of the whole session: it moves what is animated in shaders.
     steps: u64,
     saves: Option<SaveStore<StageSave>>,
@@ -118,12 +124,17 @@ impl<R: Rules> Game<R> {
     pub fn new(stage: Stage, mut rules: R) -> Result<Game<R>, Errors> {
         let mut stage = stage;
         rules.start(&mut stage)?;
+        let name = &stage.content.def.end_event;
+        let end = if name.is_empty() { None } else { Some(stage.event(name)?) };
         let mut ui = Ui::new(Font::load(DEFAULT_FONT, 1080, false)?, 1920, 4096);
         ui.clear();
         Ok(Game {
             stage,
             rules,
             away: None,
+            end,
+            ending: false,
+            ended: false,
             steps: 0,
             saves: None,
             saved: false,
@@ -137,6 +148,7 @@ impl<R: Rules> Game<R> {
     /// The stage and the rules as they started. Allocates.
     pub fn reset(&mut self) {
         self.saved = false;
+        (self.ending, self.ended) = (false, false);
         // The files were read once already: this only fails when they changed under the running game.
         if let Err(e) = self.stage.reset().and_then(|()| self.rules.start(&mut self.stage)) {
             eprintln!("{e}");
@@ -170,6 +182,7 @@ impl<R: Rules> Game<R> {
             return Err(e);
         }
         self.stage.story.set_language(&self.language);
+        (self.ending, self.ended) = (false, false);
         Ok(())
     }
 
@@ -188,7 +201,11 @@ impl<R: Rules> Game<R> {
     /// Makes the HUD of this frame.
     pub fn draw_ui(&mut self, fps: u32) -> &Ui<'static> {
         self.ui.clear();
-        if !self.rules.hud(&self.stage, &mut self.ui, fps) {
+        if self.ended {
+            let credits = &self.stage.content.def.credits;
+            let hint = hud::line(&self.stage.story, "end.hint");
+            hud::credits(&mut self.ui, &credits.game, &credits.author, if hint == "?" { "" } else { hint });
+        } else if !self.rules.hud(&self.stage, &mut self.ui, fps) {
             self.stage.hud(&mut self.ui, fps);
         }
         &self.ui
@@ -214,7 +231,10 @@ impl<R: Rules> Game<R> {
             let Some(happened) = self.stage.happened.drain().next() else { return };
             match happened {
                 Happened::Interacted(id, _) => self.rules.interacted(&mut self.stage, content.interactable(id)),
-                Happened::Event(id) => self.rules.event(&mut self.stage, content.event(id)),
+                Happened::Event(id) => {
+                    self.ending |= self.end == Some(id);
+                    self.rules.event(&mut self.stage, content.event(id));
+                }
                 Happened::Hit(prop, damage) => self.rules.hit(&mut self.stage, prop, &damage),
                 Happened::Died => {
                     if !self.rules.died(&mut self.stage) {
@@ -259,11 +279,16 @@ impl<R: Rules> FirstPerson for Game<R> {
             self.load_checkpoint();
             return;
         }
+        if self.ended {
+            return;
+        }
         self.rules.step(&mut self.stage, pad);
         // What they raised; the stage's step starts a new list.
         self.dispatch();
         self.stage.step(*input);
         self.dispatch();
+        // The last words are heard out first.
+        self.ended = self.ending && self.stage.story.subtitle().is_none();
         // Without health to lose nobody is dead.
         let dead = self.stage.health.is_dead() && self.stage.health.max() > 0.0;
         if std::mem::take(&mut self.stage.checkpoint) && !dead {
@@ -300,6 +325,11 @@ impl<R: Rules> FirstPerson for Game<R> {
         self.ui.subtitle_background = settings.subtitle_background;
         self.language.clone_from(&settings.language);
         self.stage.story.set_language(&self.language);
+    }
+
+    fn credits(&self) -> (&str, &str) {
+        let credits = &self.stage.content.def.credits;
+        (&credits.game, &credits.author)
     }
 
     fn menu_choice(&self) -> Option<MenuChoice> {

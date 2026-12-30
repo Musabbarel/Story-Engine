@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use winit::event::{DeviceEvent, ElementState, WindowEvent};
 use winit::window::{CursorGrabMode, Fullscreen, Window};
 
+use super::hud;
 use super::level::fail;
 use crate::app::{Picture, Program, RenderSize, run_program};
 use crate::audio::{Audio, Bus};
@@ -55,6 +56,10 @@ pub trait FirstPerson {
     fn settings(&mut self, _: &Settings) {}
     fn menu_choice(&self) -> Option<MenuChoice> {
         None
+    }
+    /// (name of the game, its author) for the menu's Credits screen. An empty name shows `About::title`.
+    fn credits(&self) -> (&str, &str) {
+        ("", "")
     }
 
     fn open_audio(&mut self, audio: &Audio);
@@ -161,6 +166,14 @@ struct Session<G> {
     game: G,
     paused: bool,
     quit: bool,
+    /// The Credits screen is over the pause menu.
+    credits: bool,
+    credits_label: String,
+    back_label: String,
+    game_name: String,
+    author: String,
+    /// `About::title`.
+    title: &'static str,
     /// The game's actions under the player's keys.
     map: ActionMap,
     sampler: InputSampler,
@@ -246,6 +259,12 @@ impl<G: FirstPerson> Session<G> {
             game,
             paused: false,
             quit: false,
+            credits: false,
+            credits_label: String::new(),
+            back_label: String::new(),
+            game_name: String::new(),
+            author: String::new(),
+            title: "",
             chosen: 0,
             scopes: Scopes::default(),
         };
@@ -260,6 +279,7 @@ impl<G: FirstPerson> Session<G> {
     fn pause(&mut self, paused: bool) {
         if paused != self.paused {
             self.paused = paused;
+            self.credits = false;
             self.menu.focus = 0;
             if paused {
                 self.chosen = self.current_choice();
@@ -303,6 +323,16 @@ impl<G: FirstPerson> Session<G> {
             self.sampler.set_toggle(crouch, self.settings.crouch_toggle);
         }
         self.game.settings(&self.settings);
+        // The UI borrows the game mutably. Keep localized credits across frames until settings change.
+        for (key, fallback, label) in
+            [("menu.credits", "Credits", &mut self.credits_label), ("menu.back", "Back", &mut self.back_label)]
+        {
+            let text = self.game.text(key);
+            (if text == "?" { fallback } else { text }).clone_into(label);
+        }
+        let (game, author) = self.game.credits();
+        game.clone_into(&mut self.game_name);
+        author.clone_into(&mut self.author);
     }
 
     /// One 60 Hz step of the game, which is not paused.
@@ -325,6 +355,14 @@ impl<G: FirstPerson> Session<G> {
     /// Draws the pause menu into the game's UI and acts on it.
     fn menu(&mut self, cursor: [f32; 2]) {
         let step = self.menu_sampler.sample();
+        if self.credits {
+            let close = ["pause", "accept", "click"];
+            self.credits = !close.iter().any(|a| self.menu_map.action(a).is_some_and(|a| step.pressed(a)));
+            let game = if self.game_name.is_empty() { self.title } else { &self.game_name };
+            let ui = self.game.ui();
+            ui.clear();
+            return hud::credits(ui, game, &self.author, &self.back_label);
+        }
         if self.menu_map.action("pause").is_some_and(|a| step.pressed(a)) {
             return self.pause(false);
         }
@@ -365,6 +403,7 @@ impl<G: FirstPerson> Session<G> {
             (&limit_label, Item::Choice(&mut limit, &["60 FPS", "30 FPS"])),
             (&crouch, Item::Toggle(&mut s.crouch_toggle)),
             (&dip, Item::Toggle(&mut s.camera_dip)),
+            (&self.credits_label, Item::Button),
             (&quit, Item::Button),
         ];
         if choice.is_some() {
@@ -385,6 +424,7 @@ impl<G: FirstPerson> Session<G> {
                 self.act("reset");
             }
             Some(i) if i == last => self.quit = true,
+            Some(i) if i == last - 1 => self.credits = true,
             _ => {}
         }
     }
@@ -589,7 +629,8 @@ fn play<G: FirstPerson>(
     let dir = data_dir(about.game_id)?;
     game.set_save_dir(&dir, about.version)?;
     let store = SaveStore::open_in(&dir, about.version)?;
-    let session = Session::new(game, record, Some(store))?;
+    let mut session = Session::new(game, record, Some(store))?;
+    session.title = about.title;
     let size = session.settings.window_size;
     let mut program = Play { session, render, running: None };
     run_program(about.title, size, &mut program)?;
@@ -622,6 +663,7 @@ fn headless<G: FirstPerson>(
     let saves = std::env::temp_dir().join(format!("{}-{}", about.binary, std::process::id()));
     game.set_save_dir(&saves, about.version)?;
     let mut session = Session::new(game, o.record, None)?;
+    session.title = about.title;
     let mut replay = match &o.input {
         Some(path) => Some(Replayer::load(path, session.game.action_map())?),
         None => None,

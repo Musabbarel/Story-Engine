@@ -110,4 +110,4 @@ Count triangles for the worst view, usually two regions seen through a doorway (
 | Player does not know what to do | the goal is not said or shown | add a line of speech, or put the object in view from the start |
 | Player is stuck | a beat needs something no earlier beat gives | walk the chain from the ending back |
 | Wrong order breaks the story | no condition on the second step | add `when:` and `disabled:` |
-| Verb needs code | the engine has walk, run, jump, crouch, use, hold, read, choose, items, shoot, swing, throw, drive, break | replace the verb, or write game code ([systems](systems.md)) |
+| Verb needs code | the engine has walk, run, jump, crouch, use, hold, read, choose, items, shoot, swing, throw, drive, break | replace the verb, or write [a rule](game-loop.md) |

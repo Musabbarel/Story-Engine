@@ -1,0 +1,7 @@
+// The file name is the NPC's name: the interactable and the actor `guard` belong to it.
+(
+    character: "person",
+    start: "guard",
+    face: 0.0,
+    look: (distance: 6.0, angle: 1.6),
+)

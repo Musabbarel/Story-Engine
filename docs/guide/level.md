@@ -13,8 +13,8 @@ Units are metres. Y is up. Forward is -Z.
 |---|---|
 | Level model | `game/assets/test_world.glb` |
 | Sample house and garden | `sample/starter/level.glb`, [node list](../../sample/starter/README.md) |
-| Code that reads spawns, doors, props | `game/src/world.rs` |
-| Code that packs and bakes it | `game/src/main.rs`, function `packages` |
+| Code that reads spawns, doors, props | `engine/src/fps/stage/mod.rs` |
+| Code that packs and bakes it | `game/src/lib.rs`, function `load` |
 | Node properties (`extras`) | [assets reference](../ai/assets.md#custom-properties-gltf-extras) |
 | Level loading and drawing | [render reference](../ai/render.md#levels) |
 
@@ -138,7 +138,7 @@ spawn player at 0.00 0.02 4.00
 player feet [0, 0.02, 4] yaw 0.00; colliders and door ok
 ~~~
 
-Making this the level of a running game: TODO(game-api).
+Export as `assets/level.glb` in a [generated game](game-loop.md). Match spawns to its story and rules.
 
 ## Change the room
 
@@ -180,11 +180,11 @@ The door is a hinged body. The game opens it with `level::drive_door(bodies, hin
 "Needs a key" is a rule, not level data: keep `open` false until a story flag is set.
 
 1. Level: the node needs `spawn` and no `collider`. The hinge is the low-X edge. It opens up to the
-   angle you pass to `level::door` (the test game uses 100 degrees).
+   angle in `stage.ron`, for example `(name: "door", as: Door(100.0))` in `props`.
 2. Story: set a flag when the key is picked up. See [story flags](story.md).
-3. Game code: on the use key, set `open = true` only if the flag is set; else start a "locked" line.
-   The code that reads the flag is TODO(game-api). The working door toggle is in `game/src/systems.rs`
-   (search `door_open`).
+3. Resolve the door index with `stage.prop` in `Rules::start`. The stage toggles the door before
+   `Rules::interacted`. If the player lacks the key, set `stage.props[index].open = false`
+   there and show a translated notice with `stage.show`.
 
 ### Add a prop that can be pushed
 
@@ -192,7 +192,8 @@ The door is a hinged body. The game opens it with `level::drive_door(bodies, hin
     "crate": ((2.0, 0.3, 2.0), (0.6, 0.6, 0.6), {"kind": "prop", "spawn": "crate"}),
 ~~~
 
-No `collider`: the game creates the body with `level::prop(&package, &mut bodies, "crate", density)`.
+Omit `collider`. Add `(name: "crate", as: Carry, density: 100.0)` to `props` in `stage.ron`.
+The name also matches `crate_01`, so replace any existing entry for that spawn.
 Density is kg per cubic metre; wood is about 650. A fixed box in the same place would block it.
 
 ### Add a second level or a loading zone
@@ -200,7 +201,7 @@ Density is kg per cubic metre; wood is about 650. A fixed box in the same place 
 Each level is its own glTF and package. The renderer loads one in the background with
 `load_level(path)`, hands it over with `take_level()` and frees one with `unload_level`
 ([code](../ai/render.md#levels)). Build the new `StaticWorld` with `level::statics` before you move the
-player. Switching levels inside a running game: TODO(game-api).
+player. For a separate place that pauses the stage, see `TestWorld::away` in `game/src/lib.rs`.
 
 Inside one file, the `zone` property groups meshes for merging, lighting and streaming
 ([bake zones](baking.md)). A node inherits it from its parent. The default is `main`.
@@ -218,8 +219,8 @@ Inside one file, the `zone` property groups meshes for merging, lighting and str
 | Triangle budget | extras `kind` | `prop` `plant` `building` `hands` `character` `vehicle` `vehicle_interior` | `prop` |
 | Streaming and light group | extras `zone` | a name | `main` |
 | Breakable pane or crate | extras `breakable`, `break_material` | see [fracture](fracture.md) | off |
-| Door open angle | second argument after the name in `level::door` | radians | test game: 100° |
-| Player walk and run speed (test game) | `WALK_SPEED`, `RUN_SPEED` in `game/src/world.rs` | m/s | 3.3, 5.5 |
+| Door open angle | `Door(angle)` in `stage.ron` | degrees | test game: 100° |
+| Player walk and run speed (test game) | `walk_speed`, `run_speed` in `game/data/stage.ron` | m/s | 3.3, 5.5 |
 | Player body (radius, height, jump, step) | `CharacterConfig` in Rust | see [physics](physics.md) | radius 0.35, step 0.3 |
 
 `trigger` is not a level property (E0708). Triggers are in `story.ron`.

@@ -9,7 +9,7 @@ save menu, slot list screen, cloud sync or slot deletion.
 | What | File or folder |
 |---|---|
 | Save store | `story_engine::save::SaveStore` ([reference](../ai/saves.md#api)) |
-| What the test game stores | `game/src/save.rs` (`SaveData`) |
+| What the test game stores | `engine/src/fps/stage/save.rs` and `game/src/lib.rs` |
 | Story checkpoints | `Checkpoint("name")` in `story.ron` ([triggers](triggers.md#save-a-checkpoint)) |
 | Player's files | Linux `~/.local/share/<game id>/`, Windows `%APPDATA%\<game id>\` |
 | Slots | `saves/<slot>.sav`, the one before it `.bak` |
@@ -33,15 +33,10 @@ Put the box past the event it protects, so that loading does not replay a long s
 
 ## Add a value to the save
 
-1. Add a field to `SaveData` in `game/src/save.rs`, with `#[serde(default)]` so that old saves still load.
-
-~~~rust
-    #[serde(default)]
-    lamps_lit: u8,
-~~~
-
-2. Fill it in `SaveData::capture` and apply it where the loaded data is applied.
-3. Save, restart, load, and compare the value. TODO(game-api)
+1. In the [generated game](game-loop.md), add `lamps_lit: u8` to `State` in `src/rules.rs`.
+2. Update `State` literals to preserve the count. The existing `out.set(self.state)` and
+   `self.state = saved.get()?` already carry the whole struct.
+3. Save, change the count, reload and compare. Test old saves separately after schema changes.
 
 Values that belong to the story (flags, items) are saved without any code: declare them in `story.ron`.
 

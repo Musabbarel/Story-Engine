@@ -97,6 +97,7 @@ The skill and the guide are new and still growing.
 ```sh
 cargo build --release
 target/release/story-engine help
+target/release/story-engine new game my_game ../my_game   # a small whole game to start from
 ```
 
 Download a version from [Releases](https://github.com/Musabbarel/Story-Engine/releases), or clone the repository for the newest state.

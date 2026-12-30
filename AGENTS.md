@@ -32,6 +32,9 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
     story-engine explain <code> [--json]
     story-engine explain --markdown > docs/ai/errors.md     # after adding an error code; a test checks it
     story-engine bench --headless --frames N [--scene ...] --save-baseline FILE | --baseline FILE   # docs/ai/bench.md
+    story-engine new game NAME DIR                          # a small whole game in DIR (empty or absent)
+    cargo test -p story-engine-cli -- --ignored generated_game   # the generated game builds and plays, minutes
+    STORY_ENGINE_BLESS=1 cargo test -p story-engine-cli third_party   # after a dependency change
     story-engine new system NAME DIR                        # DIR/NAME.rs: working system with spec and test
     cargo run --release -p story-engine-cli --example costs # writes docs/ai/costs.md, about 10 min or more
     story-engine help
@@ -60,6 +63,9 @@ Needs a Vulkan 1.3 GPU driver, and `glslc` at build time (package `shaderc`). On
   Look at every model and clip you make this way; see `docs/ai/assets.md` and `docs/ai/animation.md`.
 - `explain` prints cause and fix for an error code (see the catalog in `engine/src/core/error.rs`).
 - Any failure prints the error format below on stderr and exits with code 1. Success exits 0.
+
+- `new game` writes `cli/templates/game/` with the models of `sample/starter/`: read the `AGENTS.md` it writes.
+  Inside an engine checkout the game uses it by path, elsewhere the `main` branch of the repository.
 
 No other commands exist. `new scene`, `new prop` and the like are planned, not built.
 

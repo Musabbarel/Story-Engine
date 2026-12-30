@@ -10,7 +10,7 @@ there is no lighting data file. Only one live shadow and one active lightmap set
 |---|---|
 | Daylight preset | `daylight()` in `engine/src/fps/draw.rs` |
 | Test game lights, bloom, exposure | `game/src/view.rs` |
-| Bake settings of the test game | `packages()` in `game/src/main.rs` ([baking](baking.md)) |
+| Bake settings of the test game | `load` in `game/src/lib.rs` ([baking](baking.md)) |
 | Lamps baked into the level | lights in the level `.glb` |
 | Reference | [lighting](../ai/lighting.md#what-to-use) |
 
@@ -26,10 +26,10 @@ there is no lighting data file. Only one live shadow and one active lightmap set
 
 ## Change the sky, fog and daylight
 
-1. In `View::new` of `game/src/view.rs`, after `let env = daylight();`, change the value. Declare it
-   `let mut env`.
+1. In `Rules::loaded` ([game code](game-loop.md)), change the environment.
 
 ~~~rust
+let env = &mut view.env;
 env.fog = Some(Fog { density: 0.05, falloff: 0.1, height: 0.0 });
 env.sky = Some(Sky {
     zenith: Vec3::new(0.01, 0.02, 0.05),
@@ -41,10 +41,10 @@ env.sky = Some(Sky {
 env.sun = Some(Sun { direction: Vec3::new(0.45, 0.8, 0.4), color: Vec3::new(0.2, 0.25, 0.4) });
 ~~~
 
-2. Add `Fog, Sky, Sun` to the `story_engine::render` import.
+2. Import `glam::Vec3`. Add `Fog, Sky, Sun` to the `story_engine::render` import.
 3. Build, then take a picture: `test-dunyasi --headless --frames 2 --screenshot target/night.png`.
 
-The test game has a second environment, `open`, for the road and the lake. These lines type-check against the engine but were not run.
+The test game has a second environment, `view.other_env`, for the road and the lake. These lines type-check against the engine but were not run.
 
 ## Add a lamp that moves or switches
 

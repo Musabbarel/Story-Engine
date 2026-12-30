@@ -1,7 +1,7 @@
 # Worked example: Last Cup
 
 One short story through every stage. All data below was run: `check`, `pack --bake preview`, `preview` and both
-play scripts passed. The game code that loads it into a window is not written: TODO(game-api).
+play scripts passed. This example covers story data only.
 
 The story as given: “Give the watchman his last cup before sunrise.”
 
@@ -312,7 +312,7 @@ Expected: `bake main 128x128, 50 probes, 2 samples`, `0 errors, 0 warnings`.
 
 ## Stage 13 to 15: play, budget, package
 
-The data and models are ready. Loading them in a game needs a game program: TODO(game-api).
+The data and models are ready. For a playable version, adapt the [generated game](../../../docs/guide/game-loop.md), including its route test and required language keys.
 Then walk the route of `plan/map.md` in the game, record it, and follow [verify and ship](verify-and-ship.md).
 
 `plan/progress.md`:
@@ -326,6 +326,6 @@ Then walk the route of `plan/map.md` in the game, record it, and follow [verify 
 | C1 | R1 R2 | level | done | art/level.png |
 | C1 | - | story and scripts | done | check: 0 errors |
 | C1 | - | light | done | art/level.pak |
-| C1 | - | game program | open | TODO(game-api) |
-Next action: write the game program. Last failed command: none.
+| C1 | - | game program | open | adapt the generated game |
+Next action: adapt the generated rules and route test. Last failed command: none.
 ~~~

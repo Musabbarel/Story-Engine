@@ -10,7 +10,7 @@ no weapon attachments and no recoil pattern beyond one kick per shot.
 |---|---|
 | Weapon values | `game/data/items/pistol.ron`, `sword.ron` |
 | Hand clips and their events | `game/data/characters/hands.ron`, `game/assets/hands.glb` |
-| Firing, hits, damage | `game/src/systems.rs` |
+| Firing, hits, damage | `engine/src/fps/stage/step.rs` |
 | Reference | [state machine](../ai/items.md#state-machine), [bullets](../ai/items.md#bullets) |
 
 Add a weapon and change its model or sound: [items](items.md).

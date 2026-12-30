@@ -9,7 +9,7 @@ cloth.
 | What | File |
 |---|---|
 | Level collision | `collider` custom property in the level `.glb` |
-| Player size and movement | `CharacterConfig`; the test game sets speed in `game/src/world.rs` |
+| Player size and movement | `CharacterConfig`; set `walk_speed` and `run_speed` in `data/stage.ron` |
 | Bodies, joints, queries | your game code, `story_engine::physics` |
 | Reference | [bodies](../ai/physics.md#bodies), [queries](../ai/physics.md#shapes-world-and-queries), [character](../ai/physics.md#character) |
 
@@ -29,7 +29,7 @@ stairs. A floor made of two separate boxes can catch moving bodies at the seam.
 let config = CharacterConfig { walk_speed: 3.3, jump_speed: 4.5, ..CharacterConfig::default() };
 ~~~
 
-Change it where the game builds its `Walker` or `Character`. TODO(game-api)
+Change it where the game builds its `Walker` or `Character`.
 
 | Field | Unit | Default |
 |---|---|---|

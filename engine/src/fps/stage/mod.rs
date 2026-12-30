@@ -73,6 +73,20 @@ pub struct StageDef {
     pub mirrors: std::collections::BTreeMap<String, (f32, f32, f32)>,
     /// Shows frame rate and the time of the systems.
     pub timings: bool,
+    /// Who made the game: on the pause menu's Credits screen and at the end of the game.
+    pub credits: CreditsDef,
+    /// Story event that ends the game: once its subtitle is over, the end screen is up and the stage stands still.
+    /// Empty: the game has no end.
+    pub end_event: String,
+}
+
+/// Names shown with "Made with Story Engine". An empty one is left out.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CreditsDef {
+    /// Name of the game.
+    pub game: String,
+    pub author: String,
 }
 
 /// How far a thrown item flies.
@@ -151,6 +165,8 @@ impl Default for StageDef {
             throw: ThrowDef::default(),
             mirrors: Default::default(),
             timings: false,
+            credits: CreditsDef::default(),
+            end_event: String::new(),
         }
     }
 }
