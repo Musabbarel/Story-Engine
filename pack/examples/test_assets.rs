@@ -1,23 +1,23 @@
 //! Run from workspace root: cargo run -p story-engine-pack --example test_assets
 #[path = "../tests/common/mod.rs"]
 mod common;
-use common::Glb;
+pub(crate) use common::Glb;
 use glam::{Mat4, Quat, Vec3, vec3};
 use serde_json::{Value, json};
 use std::fs;
 type P = [f32; 3];
-const WOOD: usize = 0;
-const STONE: usize = 1;
-const BRICK: usize = 2;
+pub(crate) const WOOD: usize = 0;
+pub(crate) const STONE: usize = 1;
+pub(crate) const BRICK: usize = 2;
 const CEMENT: usize = 3;
-const GRASS: usize = 4;
-const STEEL: usize = 5;
+pub(crate) const GRASS: usize = 4;
+pub(crate) const STEEL: usize = 5;
 const RED: usize = 6;
-const GOLD: usize = 7;
-const WHITE: usize = 8;
-const GLASS: usize = 9;
+pub(crate) const GOLD: usize = 7;
+pub(crate) const WHITE: usize = 8;
+pub(crate) const GLASS: usize = 9;
 
-fn palette(actor: bool) -> Glb {
+pub(crate) fn palette(actor: bool) -> Glb {
     let mut g = Glb::default();
     for (name, base) in [
         ("wood", [181, 115, 65]),
@@ -132,7 +132,7 @@ impl Geo {
         g.prim(&self.p, &self.uv, &self.i, Some(m))
     }
 }
-fn parts(g: &mut Glb, name: &str, blocks: &[(usize, P, P)]) -> usize {
+pub(crate) fn parts(g: &mut Glb, name: &str, blocks: &[(usize, P, P)]) -> usize {
     let mut prims = vec![];
     for m in 0..g.materials.len() {
         let mut geo = Geo::default();
@@ -148,10 +148,10 @@ fn parts(g: &mut Glb, name: &str, blocks: &[(usize, P, P)]) -> usize {
     assert!(prims.len() <= 2);
     g.mesh(name, prims)
 }
-fn place(g: &mut Glb, name: &str, at: P, mesh: usize, extras: Value) -> usize {
+pub(crate) fn place(g: &mut Glb, name: &str, at: P, mesh: usize, extras: Value) -> usize {
     g.node(json!({"name":name,"mesh":mesh,"translation":at,"extras":extras}))
 }
-fn fixed(g: &mut Glb, name: &str, at: P, size: P, m: usize) {
+pub(crate) fn fixed(g: &mut Glb, name: &str, at: P, size: P, m: usize) {
     let id = parts(g, name, &[(m, [0.; 3], size)]);
     place(g, name, at, id, json!({"light_static":true,"collider":"box","kind":"building"}));
 }
@@ -191,8 +191,8 @@ fn vessel(g: &mut Glb, name: &str, colors: [usize; 2], profile: &[(f32, f32, usi
     g.mesh(name, prims)
 }
 
-fn explosives(w: &mut Glb) {
-    let grenade = vessel(
+pub(crate) fn grenade(w: &mut Glb) -> usize {
+    vessel(
         w,
         "grenade",
         [STEEL, GOLD],
@@ -206,7 +206,10 @@ fn explosives(w: &mut Glb) {
             (0.043, 0.014, 0),
         ],
         &[([0.008, 0.046, 0.], [0.046, 0.008, 0.016]), ([0.029, 0.019, 0.], [0.006, 0.05, 0.016])],
-    );
+    )
+}
+fn explosives(w: &mut Glb) {
+    let grenade = grenade(w);
     spawn(w, "item_grenade", [2.95, 0.95, -3.], grenade);
     let barrel = vessel(
         w,
@@ -253,7 +256,7 @@ const BRASS: usize = 4;
 const LEATHER: usize = 5;
 const ENAMEL: usize = 7;
 
-fn item_palette(g: &mut Glb) -> usize {
+pub(crate) fn item_palette(g: &mut Glb) -> usize {
     let colors = [
         [18, 22, 29, 255],
         [45, 55, 66, 255],
@@ -336,7 +339,7 @@ impl Prop {
     }
 }
 
-fn pistol(g: &mut Glb, mat: usize) -> usize {
+pub(crate) fn pistol(g: &mut Glb, mat: usize) -> usize {
     let mut gun = Prop::default();
     let slide =
         |z| [(-21., 35.), (21., 35.), (21., 63.), (14., 72.), (-14., 72.), (-21., 63.)].map(|(x, y)| vec3(x, y, z));
@@ -385,7 +388,7 @@ fn pistol(g: &mut Glb, mat: usize) -> usize {
     gun.finish(g, "pistol", mat, 250..=450, [-0.0225, -0.07, -0.185], [0.0225, 0.055 + 0.0275, 0.055])
 }
 
-fn sword(g: &mut Glb, mat: usize) -> usize {
+pub(crate) fn sword(g: &mut Glb, mat: usize) -> usize {
     let mut blade = Prop::default();
     let section = |z, w: f32| {
         [
@@ -451,7 +454,7 @@ fn sword(g: &mut Glb, mat: usize) -> usize {
     blade.finish(g, "sword", mat, 120..=250, [-0.16, -0.03, -1.2], [0.16, 0.03, -0.02 + 0.18])
 }
 
-fn cup(g: &mut Glb, mat: usize) -> usize {
+pub(crate) fn cup(g: &mut Glb, mat: usize) -> usize {
     let mut mug = Prop::default();
     let ring = |y, r: f32| {
         std::array::from_fn::<_, 12, _>(|i| {
@@ -1105,7 +1108,7 @@ fn motion(clip: &str, t: f32, j: usize) -> (Vec3, Quat) {
     (delta, Quat::from_euler(glam::EulerRot::XYZ, r.x, r.y, r.z))
 }
 
-fn actor(arms: bool) -> Vec<u8> {
+pub(crate) fn actor(arms: bool) -> Vec<u8> {
     let bones = if arms { &ARMS[..] } else { &BODY[..] };
     let mut g = palette(true);
     let mut bind = vec![];
@@ -1214,7 +1217,7 @@ fn actor(arms: bool) -> Vec<u8> {
 }
 
 // Test fixtures use placeholder bounds. Publish exact extrema for viewers and animation tools.
-fn finish(g: &Glb, mut doc: Value) -> Vec<u8> {
+pub(crate) fn finish(g: &Glb, mut doc: Value) -> Vec<u8> {
     let bytes = g.bytes_of(&doc);
     let offset = 28 + u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
     let views = doc["bufferViews"].clone();
