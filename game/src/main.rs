@@ -20,7 +20,7 @@ use angine_engine::render::{GpuTimes, Renderer, validation_messages};
 use angine_engine::save::{SaveStore, Settings, data_dir};
 use angine_engine::story::Space;
 use angine_engine::ui::{Item, MenuActions, MenuInput, MenuState};
-use angine_game::{Game, SoundBank};
+use angine_game::{Game, Place, SoundBank};
 use angine_pack::{Package, bake};
 use glam::Vec3;
 use winit::event::{DeviceEvent, ElementState, WindowEvent};
@@ -91,16 +91,16 @@ fn repo(path: &str) -> PathBuf {
 
 /// Packs the three models where the renderer can load them; the level with baked sky light. The
 /// level of the run before is the bake cache.
-fn packages() -> Result<(Package, [PathBuf; 3]), Vec<AngineError>> {
+fn packages() -> Result<(Package, [PathBuf; 7]), Vec<AngineError>> {
     let dir = repo("../target/test-dunyasi");
     std::fs::create_dir_all(&dir).map_err(|e| {
         vec![AngineError::new(error::PACKAGE_WRITE, dir.display().to_string(), e.to_string(), "a folder")]
     })?;
-    let paths = ["world", "person", "hands"].map(|n| dir.join(format!("{n}.pak")));
+    let paths = ["world", "person", "hands", "car", "boat", "road", "pool"].map(|n| dir.join(format!("{n}.pak")));
     let settings = bake::Settings { sky: Vec3::new(0.5, 0.58, 0.75), samples: 8, ..bake::Settings::preview() };
     let old = Package::load(&paths[0]).ok();
     let mut level = None;
-    for (name, path) in ["test_world", "person", "hands"].iter().zip(&paths) {
+    for (name, path) in ["test_world", "person", "hands", "car", "boat", "road", "pool"].iter().zip(&paths) {
         let glb = repo(&format!("assets/{name}.glb"));
         let (package, report) =
             if level.is_none() { bake::build(&glb, settings, old.as_ref()) } else { angine_pack::build(&glb, true) };
@@ -108,7 +108,7 @@ fn packages() -> Result<(Package, [PathBuf; 3]), Vec<AngineError>> {
         package.save(path).map_err(|e| vec![e])?;
         level.get_or_insert(package);
     }
-    Ok((level.expect("three were packed"), paths))
+    Ok((level.expect("all were packed"), paths))
 }
 
 /// The game, its pause menu and what was recorded: the same in the window and without one.
@@ -124,6 +124,8 @@ struct Session {
     settings: Settings,
     store: Option<SaveStore<()>>,
     record: Option<(Recorder, PathBuf)>,
+    /// What the pause menu shows as the place; gone to when the menu closes.
+    place: usize,
 }
 
 impl Session {
@@ -157,6 +159,7 @@ impl Session {
             game,
             paused: false,
             quit: false,
+            place: 0,
         };
         session.apply_settings();
         Ok(session)
@@ -166,6 +169,9 @@ impl Session {
         if paused != self.paused {
             self.paused = paused;
             self.menu.focus = 0;
+            if paused {
+                self.place = self.game.place() as usize;
+            }
             // Forget what was held: it was meant for the other screen.
             self.sampler.set_map(self.game.action_map().clone());
             self.apply_settings();
@@ -176,6 +182,17 @@ impl Session {
             {
                 eprintln!("{e}");
             }
+            if !paused && self.place != self.game.place() as usize {
+                self.act(Place::ACTIONS[self.place]);
+            }
+        }
+    }
+
+    /// An action of the menu, as a step with its key, so a recording of this session replays the same.
+    fn act(&mut self, action: &str) {
+        if let Some(i) = self.game.action_map().action_names().iter().position(|a| a == action) {
+            let bit = 1 << i;
+            self.step(StepInput { held: bit, pressed: bit, ..StepInput::default() });
         }
     }
 
@@ -195,7 +212,7 @@ impl Session {
         if self.game.action_map().action("pause").is_some_and(|a| input.pressed(a)) {
             self.pause(true);
         } else {
-            let fresh = ["reset", "load"];
+            let fresh = ["reset", "load", "place_yard", "place_road", "place_lake"];
             if fresh.iter().any(|n| self.game.action_map().action(n).is_some_and(|a| input.pressed(a))) {
                 self.sampler.release_toggles();
             }
@@ -210,7 +227,7 @@ impl Session {
             return self.pause(false);
         }
         let story = &self.game.world().story;
-        let mut text = [const { String::new() }; 12];
+        let mut text = [const { String::new() }; 16];
         let keys = [
             "title",
             "continue",
@@ -224,18 +241,23 @@ impl Session {
             "frame_limit",
             "crouch_toggle",
             "camera_dip",
-        ];
-        for (slot, key) in text.iter_mut().zip(keys) {
-            let id = story.id(Space::Line, &format!("menu.{key}"));
+            "place",
+        ]
+        .map(|k| ("menu", k));
+        let places = ["yard", "road", "lake"].map(|k| ("place", k));
+        for (slot, (table, key)) in text.iter_mut().zip(keys.into_iter().chain(places)) {
+            let id = story.id(Space::Line, &format!("{table}.{key}"));
             *slot = id.map_or("?", |id| story.text(id)).to_owned();
         }
         let s = &mut self.settings;
         let mut volume = s.volumes.master.min(1.0);
         let mut sensitivity = (s.mouse_sensitivity - 0.2) / 2.8;
         let mut limit = usize::from(s.frame_cap == 30);
+        let places = [text[13].as_str(), &text[14], &text[15]];
         let mut items = [
             (text[1].as_str(), Item::Button),
             (&text[2], Item::Button),
+            (&text[12], Item::Choice(&mut self.place, &places)),
             (&text[3], Item::Slider(&mut volume)),
             (&text[4], Item::Slider(&mut sensitivity)),
             (&text[5], Item::Toggle(&mut s.invert_y)),
@@ -256,13 +278,9 @@ impl Session {
             Some(0) => self.pause(false),
             Some(1) => {
                 self.pause(false);
-                // As a step with the reset key, so a recording of this session replays the same.
-                if let Some(reset) = self.game.action_map().action_names().iter().position(|a| a == "reset") {
-                    let bit = 1 << reset;
-                    self.step(StepInput { held: bit, pressed: bit, ..StepInput::default() });
-                }
+                self.act("reset");
             }
-            Some(10) => self.quit = true,
+            Some(11) => self.quit = true,
             _ => {}
         }
     }
@@ -275,7 +293,7 @@ impl Session {
     }
 }
 
-fn load_game() -> Result<(Game, [PathBuf; 3]), Vec<AngineError>> {
+fn load_game() -> Result<(Game, [PathBuf; 7]), Vec<AngineError>> {
     let (level, paths) = packages()?;
     let game = Game::load_level(repo("assets"), repo("data"), Some(level))?;
     Ok((game, paths))
@@ -296,7 +314,7 @@ struct Running {
 
 struct Play {
     session: Session,
-    paths: [PathBuf; 3],
+    paths: [PathBuf; 7],
     running: Option<Running>,
 }
 
@@ -496,6 +514,7 @@ fn headless(o: Options) -> Result<(), Vec<AngineError>> {
         if resumed {
             session.pause(false);
         }
+        let place = session.game.place();
         if !session.paused {
             // A replay that has ended holds nothing down.
             session.step(input.unwrap_or_default());
@@ -505,7 +524,8 @@ fn headless(o: Options) -> Result<(), Vec<AngineError>> {
         session.game.sounds(&mut bank_audio, &bank);
         let allocs = measure::section_end();
         // Opening, drawing and closing the menu allocate; the measure is of the game.
-        if !session.paused && !resumed {
+        // So does building the place gone to.
+        if !session.paused && !resumed && session.game.place() == place {
             per_frame_max = allocs.max(per_frame_max);
             total += allocs;
         }
@@ -535,7 +555,7 @@ fn headless(o: Options) -> Result<(), Vec<AngineError>> {
         "late_pipelines": r.late_pipelines(), "validation": r.validation(),
         "validation_messages": validation_messages(),
         "allocs": { "per_frame_max": per_frame_max, "total": total },
-        "player": session.game.world().player.position.to_array(),
+        "player": session.game.player_position().to_array(),
     });
     // Without `--bench` two equal runs print equal reports.
     if o.bench {

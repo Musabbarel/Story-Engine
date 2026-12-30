@@ -2,6 +2,7 @@
 use crate::{
     Game,
     content::{EVENTS, ITEMS},
+    drive::{Away, AwaySave, Place},
     world::{CRATES, TARGET_STEPS, Toss, World},
 };
 use angine_engine::{
@@ -18,6 +19,10 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 const SLOT: &str = "auto";
+/// The slot of a place away from the yard.
+fn slot_of(place: Place) -> &'static str {
+    if place == Place::Road { "road" } else { "lake" }
+}
 
 #[derive(Serialize, Deserialize)]
 struct ActorSave {
@@ -184,25 +189,51 @@ impl SaveData {
 }
 pub(crate) struct Saves {
     store: Option<SaveStore<SaveData>>,
+    away: Option<SaveStore<AwaySave>>,
 }
 impl Saves {
     pub fn new() -> Self {
-        Self { store: None }
+        Self { store: None, away: None }
     }
     pub fn checkpoint(&self, w: &World) -> bool {
         let Some(store) = &self.store else { return false };
         store.checkpoint(SLOT, "checkpoint_01", w.steps / 60, &w.story, SaveData::capture(w)).is_ok()
     }
+    pub fn checkpoint_away(&self, a: &Away, story: &angine_engine::story::Story) -> bool {
+        let Some(store) = &self.away else { return false };
+        let slot = slot_of(a.place);
+        store.checkpoint(slot, slot, a.steps / 60, story, a.save()).is_ok()
+    }
     pub fn failed(&self) -> bool {
         self.store.as_ref().and_then(SaveStore::poll).is_some_and(|r| r.result.is_err())
+            || self.away.as_ref().and_then(SaveStore::poll).is_some_and(|r| r.result.is_err())
     }
 }
 impl Game {
     pub fn set_save_dir(&mut self, dir: impl Into<PathBuf>) -> Result<(), AngineError> {
-        self.saves.store = Some(SaveStore::open_in(dir, env!("CARGO_PKG_VERSION"))?);
+        let dir = dir.into();
+        self.saves.store = Some(SaveStore::open_in(dir.clone(), env!("CARGO_PKG_VERSION"))?);
+        self.saves.away = Some(SaveStore::open_in(dir, env!("CARGO_PKG_VERSION"))?);
         Ok(())
     }
+    /// Loads the save of the place the player is in.
     pub fn load_checkpoint(&mut self) -> bool {
+        if let Some(place) = self.away.as_ref().map(|a| a.place) {
+            let loaded = self.saves.away.as_ref().and_then(|s| s.load_bounded(slot_of(place), 1024 * 1024).ok());
+            let back = loaded.and_then(|s| {
+                let mut away = Away::new(self.content.clone(), place).ok()?;
+                away.adopt(&s.game)?;
+                Some(away)
+            });
+            let ok = back.is_some();
+            if let Some(back) = back {
+                self.away = Some(Box::new(back));
+            }
+            if let Some(a) = &mut self.away {
+                a.notice = (if ok { "hud.loaded" } else { "hud.load_failed" }, 180);
+            }
+            return ok;
+        }
         let ok = self
             .saves
             .store

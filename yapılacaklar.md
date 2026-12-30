@@ -545,11 +545,12 @@ G6 Görünmeyen şeyler (bilgi, kodla doğrulandı): kamera dışındaki nesne �
 
 - [x] Dört ışınlı süspansiyon, motor, fren, direksiyon, arcade tutuş. (Carbon)
 - [x] `VehicleModel` arayüzü, su yüzeyi, `Boat` modeli. (Carbon)
-- [ ] Kokpit göstergeleri, iç ve dış kamera, binme/inme. (Sonnet)
+- [x] Kokpit göstergeleri, iç ve dış kamera, binme/inme. (Sonnet)
 - [x] Dönen yol parçaları, orijin kaydırma. (Carbon)
 - [~] 10 dakikalık otomatik sürüş testi. (yazan ajanda geçti; bağımsız test Astra)
 - Kabul: 10 dakikada RAM artışı yok, bölge geçişinde takılan kare yok. Tekne dalgada 5 dakika devrilmeden yüzer. Araba ve tekne aynı koltuk, kamera ve girdi kodunu kullanır.
 - F7 motor tarafı (2026-12-30, Opus): temiz kopyada 550 test + araç 22 + fizik 63 + `play_stress` 25 + `tour` GEÇTİ. 10 dakikada 20 km, 99 orijin kaydırma, ayırma 0. Adım (yük 13): 8 araba ortalama 40, %1 53, en kötü 106 µs. Fizik çekirdeğinde hata düzeldi: hızlı cisim komşu karonun köşesinden 7,4 m/s savruluyordu. Sınır: `StaticWorld` orijinle kaymaz, yol ayrı bölge ister. Kalan: oyuna bağlama (Sonnet), bağımsız test, elle sürüş hissi.
+- F7 oyun tarafı (2026-12-30, Sonnet): Avlu / Yol / Göl (F1 F2 F3 veya menü). Temiz kopyada 556 test + uzun oyun testleri 18 GEÇTİ. Yol: adım 0,07-0,09 ms, GPU %1 3,8-5,2 ms; göl: GPU %1 2,3 ms (yük 9-17). Kalan: pencerede deneme, gamepad, ses; el freni 25 m/s'den 5 saniyede ancak 10 m/s'ye iniyor (Astra-1 bakıyor); dalga tepesi iskele tahtasını 7 cm aşabiliyor; yolda ve gölde eller, lastik dumanı, su serpintisi, lamba ışığı yok.
 - F7 varlıkları (2026-12-30): araba 4.588, tekne 1.874, yol 6.792, göl 3.204 üçgen; denetim GEÇTİ. Saydam cam F2d-2 ile gelecek (2 uyarı).
 
 ### F8 Parçalama

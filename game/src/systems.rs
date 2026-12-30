@@ -16,7 +16,7 @@ use crate::world::{BOOMS, Boom, CRATES, GRENADE_SURFACE, RUN_SPEED, TARGET_STEPS
 /// Radians per look unit (a mouse pixel).
 pub const LOOK: f32 = 0.0025;
 /// Radians per second with the look stick all the way.
-const STICK: f32 = 2.8;
+pub(crate) const STICK: f32 = 2.8;
 const REACH: f32 = 2.6;
 /// Newton metres that hold the shut door. A carried crate brings about 12 000.
 const LATCH: f32 = 1e6;

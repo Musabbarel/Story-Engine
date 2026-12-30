@@ -8,6 +8,7 @@ use angine_engine::combat::{ActionDef, ClipInfo, ExplosiveNames, ExplosiveSet, I
 use angine_engine::core::error::{self, AngineError};
 use angine_engine::core::input::ActionMap;
 use angine_engine::particles::Effect;
+use angine_engine::vehicle::VehicleSet;
 use angine_pack::Package;
 use glam::Mat4;
 use serde::Deserialize;
@@ -21,7 +22,29 @@ pub const KINDS: [&str; 3] = ["bullet", "blade", "blast"];
 /// `KINDS` index of blast damage.
 pub const BLAST: u16 = 2;
 /// Sound names items and materials may use; `SoundBank` generates them.
-pub const SOUNDS: [&str; 10] = ["shot", "step", "hit", "glass", "wood", "brick", "ceramic", "door", "click", "boom"];
+pub const SOUNDS: [&str; 18] = [
+    "shot",
+    "step",
+    "hit",
+    "glass",
+    "wood",
+    "brick",
+    "ceramic",
+    "door",
+    "click",
+    "boom",
+    "car_engine",
+    "boat_engine",
+    "tire_skid",
+    "water_spray",
+    "car_door_open",
+    "car_door_close",
+    "boat_board",
+    "boat_step",
+];
+/// Vehicle models and the moving parts their files may name.
+const VEHICLES: [&str; 2] = ["car", "boat"];
+const PARTS: [&str; 4] = ["driver_seat", "steering_wheel", "speed_needle", "rpm_needle"];
 /// Animation marker names in `characters/*.ron`: the combat markers, footsteps, and the frame a throw lets go.
 pub const EVENTS: [&str; 6] = ["hit_start", "hit_end", "eject", "reload_done", "foot", "release"];
 pub const EFFECTS: [&str; 9] =
@@ -64,6 +87,7 @@ pub struct Content {
     /// (effect, sound) indices by `fracture::Material`.
     pub materials: [(usize, usize); 5],
     pub map: ActionMap,
+    pub vehicles: VehicleSet,
 }
 
 pub(crate) fn fail(subject: impl Into<String>, measured: impl Into<String>, limit: impl Into<String>) -> AngineError {
@@ -156,6 +180,9 @@ impl Content {
             *slot = (find(&EFFECTS, &fx.effect)?, find(&SOUNDS, &fx.sound)?);
         }
         let map = ActionMap::load(&data.join("input.ron")).map_err(|e| vec![e])?;
-        Ok(Content { data: data.to_owned(), level, person, hands, items, explosives, stack, effects, materials, map })
+        let names = angine_engine::vehicle::Names { models: &VEHICLES, sounds: &SOUNDS, parts: &PARTS };
+        let vehicles = VehicleSet::load_dir(data.join("vehicles"), &names)?;
+        let data = data.to_owned();
+        Ok(Content { data, level, person, hands, items, explosives, stack, effects, materials, map, vehicles })
     }
 }

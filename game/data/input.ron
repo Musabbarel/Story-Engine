@@ -16,6 +16,14 @@
         "reset": [Key(F5), Pad(Select)],
         "load": [Key(F9), Pad(Mode)],
         "pause": [Key(Escape), Pad(Start)],
+        // Places, and what only the road and the lake use. A binding belongs to one action, so in the
+        // seat `jump` is the handbrake, `fire` (right trigger) the gas and `reload` also the camera.
+        "place_yard": [Key(F1)],
+        "place_road": [Key(F2)],
+        "place_lake": [Key(F3)],
+        "reverse": [Pad(LeftTrigger2)],
+        "camera": [Key(KeyV)],
+        "save": [Key(F6)],
     },
     axes: {
         "move_x": [Keys(neg: KeyA, pos: KeyD), Pad(axis: LeftStickX)],

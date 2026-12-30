@@ -557,3 +557,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: G3 + G4 (795975b) ve F7 araç fiziği temiz kopyada doğrulandı ve commit edildi. F7: 550 test, araç 22, fizik 63, play_stress 25, tour 1; kalan 0, clippy ve fmt temiz.
+
+## 2026-12-30 07:34
+- Ajan: alt ajan (Claude Sonnet 5.6)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F7 oyun tarafı. Test dünyasına Yol (sonsuz yol + araba) ve Göl (iskele + tekne) yerleri eklendi: menüden ve F1/F2/F3 ile geçiş, E ile biniş/iniş, sürüş, iç/dış kamera, hareketli parçalar, göstergeler, dalgalı su, motor sesleri, F6 kayıt / F9 yükleme / F5 sıfırlama. Yeni: game/src/drive.rs, game/tests/drive.rs, game/data/vehicles/. engine/ ve pack/ değişmedi. cargo test 568 geçti, 0 kaldı; game --release --ignored geçti; clippy ve fmt temiz. Resimler target/f7/.
+
+## 2026-12-30 07:49
+- Ajan: bağımsız F8b test ajanı (Astra 6.3)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Temiz kopyada genel API ile engine/tests/fracture_stress.rs eklendi. Dev 12 geçti, 3 kusur ayrı çalıştırılıp doğrulandı, 0,73 sn (yük 10,53). 5 tohum × 3600 adım × 2, adım başına 0 tahsis. adopt ters sabit/hareketli gövde kimliklerini ve çelişkili hızları kabul ediyor. Uzak sonlu isabette uzaklık karesi taşıyor. fmt ve hedefli Clippy temiz. Motor değişmedi.
+
+## 2026-12-30 08:08
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: F7 oyun tarafı temiz kopyada GEÇTİ (556 test, uzun oyun testleri 18, angine check 35 dosya 0 hata) ve commit edildi. F8b bağımsız testinin 3 kusuru engine/src/fracture/mod.rs içinde düzeltildi, doğrulaması sürüyor. /tmp (RAM) derlemelerle dolmuştu; eski klasörler target/tmp_tasinan içine taşındı.
