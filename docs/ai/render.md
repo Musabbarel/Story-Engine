@@ -242,7 +242,7 @@ light.apply(&mut env, eye);                          // every frame: lightmap, s
 let baked = light.sample(center);                    // for what moves
 ```
 
-- Measured by `cargo run --release -p story-engine-pack --example stream` (100k triangles, 50 textures, 4.7 MB, into the
+- Measured (100k triangles, 50 textures, 4.7 MB, into the
   running night street, i7-1165G7):
   150 to 217 ms from request to `Level` (median of 20, load 10 to 12); CPU work of a frame at most 6.2 ms while loading
   against 3.5 ms without. Under load of other programs some frames are late, with and without loading alike. Slices of

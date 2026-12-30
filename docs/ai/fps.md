@@ -4,8 +4,7 @@ Read this first to write a game. You give a folder of data files, a folder of mo
 of your game. The kit does the rest: `Stage` runs the level, `Game<R>` adds your `Rules`, saves and drawing, `run` adds
 window, pause menu, settings and headless replay.
 
-A complete game with one rule, about 80 lines: `cargo run --release -p story-engine-pack --example crates`
-(`pack/examples/crates/`, printed [below](#the-whole-example)). The large use is the test world, `game/`.
+A complete game with one rule, about 80 lines, is printed [below](#the-whole-example). The large use is the test world, `game/`.
 
 ## What you get without a line of code
 
@@ -28,7 +27,7 @@ A complete game with one rule, about 80 lines: `cargo run --release -p story-eng
     mygame/data/items/*.ron        items.md                  mygame/data/explosives/*.ron      explosives.md
     mygame/assets/*.glb            the level, hands.glb, one model per file in characters/
 
-Only `input.ron` and `story/` must exist. Start with a copy of `pack/examples/crates/data/`. `Stage::load` reads
+Only `input.ron` and `story/` must exist. Start with `game/data/input.ron` and the story [below](#the-whole-example). `Stage::load` reads
 everything and prints every problem of the run at once, a wrong name with the closest right one. `story-engine check
 mygame` reads the same files without starting the game (`assets.md`).
 
@@ -130,12 +129,12 @@ What to know:
 
 ## The whole example
 
-`pack/examples/crates/main.rs`, without its test:
+`src/main.rs`, with `data/` and `assets/` beside `src/`. The level is a model with the spawns `player` and `crate_01`,
+`crate_02`, ...; `game/assets/test_world.glb` has them.
 
 ```rust
 //! A small complete game on `fps::Game`: carry three crates onto the painted spot. Walking, doors, carrying, the
 //! story, sounds, pause menu, saves and the headless replay come from the kit; the rule of the game is `Crates`.
-//! Run: cargo run --release -p story-engine-pack --example crates
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -214,10 +213,10 @@ impl Rules for Crates {
 }
 
 fn load() -> Result<Game<Crates>, Errors> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let (models, paks) = (root.join("game/assets"), root.join("target/crates"));
-    cached_dir(&models, &paks, Some(("test_world", bake::Settings::preview())))?;
-    Game::new(Stage::load(&root.join("pack/examples/crates/data"), &paks)?, Crates::default())
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let paks = root.join("target/paks");
+    cached_dir(&root.join("assets"), &paks, Some(("test_world", bake::Settings::preview())))?;
+    Game::new(Stage::load(&root.join("data"), &paks)?, Crates::default())
 }
 
 fn main() -> ExitCode {
@@ -266,13 +265,12 @@ Also `--render WxH|native`, `--aa`, `--smooth`, `--size WxH`, `--at FRAME`, `--b
 `RenderConfig` of the game (`render.md`). The settings that the menu and `settings.ron` have: `saves.md`.
 
 Test a game without a window: `Game::new`, then `FirstPerson::step(&StepInput)`; `game.snapshot()` is the whole state
-as text, equal for equal input. See the end of `pack/examples/crates/main.rs` and `game/tests/kit.rs`.
+as text, equal for equal input. See `game/tests/kit.rs`.
 
 ## Without `Stage`
 
 A game that is not one level of things to use can take the parts and implement `FirstPerson`, the trait of the runner,
-itself: `cargo run -p story-engine --example fps` (walk without a window),
-`cargo run --release -p story-engine-pack --example lake_walk` (a whole program).
+itself: `cargo run -p story-engine --example fps` (walk without a window).
 
 | Module | What |
 |---|---|

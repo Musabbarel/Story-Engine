@@ -258,7 +258,7 @@ fn unknown_asset_profile_fails_every_reader() {
 
 #[test]
 fn a_game_folder_is_clean_and_its_stage_and_sounds_are_read() {
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pack/examples/crates/data");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../game/data");
     let (code, out, err) = story_engine(&["check", "--json", example.to_str().unwrap()]);
     assert_eq!((code, json(&out)["warnings"].as_array().unwrap().len()), (0, 0), "{out}{err}");
 

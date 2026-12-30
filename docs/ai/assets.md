@@ -140,8 +140,7 @@ visible. Set these object properties on the stationary, non-breakable lawn.
 The packer rounds candidate count up, charges the surface kind and scene
 before spacing rejection, and skips close points without retries. Instances
 share the prototype and inherit the zone. They have no individual lightmap,
-collider or fracture data. Run `cargo run --release -p story-engine-pack --example dressing`
-for a CPU preview in `target/shots/dressing.png` and median pack times.
+collider or fracture data.
 
 ## Asset budgets
 
@@ -252,9 +251,7 @@ character source is chosen.
 
 `story-engine explain <code>` prints cause and fix.
 
-## Measure
-
-    cargo run --release -p story-engine-pack --example town
+## Measured
 
 100068 triangles, 50 textures of 256x256 (i7 laptop, other builds running): pack 1.4-1.9 s,
 load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
@@ -263,11 +260,7 @@ load 10-12 ms from the page cache, package 4.7 MB, PSNR 40.6-44.1 dB.
 
 Tangents, morph targets, sparse accessors, several levels uploading at once.
 
-## Detailed profile examples
-
-[Last light at the lake](../../sample/winter_lake/README.md) uses three skinned figures,
-alpha-tested spruce trees and a 1024² scratched ice surface. Regenerate the scene with
-`cargo run --release -p story-engine-pack --example winter_lake`.
+## Detailed profile: measured
 
 Headless release measurements on Intel Iris Xe (TGL GT2), 427×240 internal, 1280×720 output,
 8 logical CPUs. These are separate workloads, not a frame-time guarantee for a game.
@@ -276,9 +269,9 @@ Headless release measurements on Intel Iris Xe (TGL GT2), 427×240 internal, 128
   drew 100,000 triangles, 100 draws, zero rejected instances, zero main-thread allocations
   per frame. At load 7.47, GPU mean/p99 was 2.55/3.29 ms and frame p99 was 18.99 ms.
   The stress patches use 32² textures. This measures geometry, not skinned actors or reflections.
-- `cargo run --release -p story-engine-pack --example stream -- --detailed` streamed 12
+- A streamed level with 12
   1024² and 38 512² BC1 textures with mips (15,030,256 bytes), 100,068 triangles and 50
   materials into the running night scene. The 17,524,608-byte package loaded 20 times,
   median 350 ms, maximum 432 ms, load 9.16. Loading frame p99 was 17.45 ms with zero
-  measured main-thread allocations per frame. The example unloads the package immediately,
-  so these triangles are resident, never added to the night scene's visible count.
+  measured main-thread allocations per frame. The level was unloaded at once,
+  so these triangles were resident, never added to the night scene's visible count.

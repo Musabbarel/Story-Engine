@@ -1,7 +1,0 @@
-// Generated: (seconds, decay per second, tone in Hz, share of noise 0..1). A .wav or .ogg in sounds/ works too.
-{
-    "step": (0.09, 45.0, 70.0, 0.5),
-    "hit": (0.12, 30.0, 220.0, 0.5),
-    "door": (0.40, 6.0, 140.0, 0.2),
-    "bell": (0.80, 5.0, 880.0, 0.0),
-}

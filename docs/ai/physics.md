@@ -220,7 +220,6 @@ with a 16 MiB limit per checkpoint copy. The limit is independent of play time.
 
     cargo run --release -p story-engine --example physics_bench    # queries, 100352 triangles
     cargo run --release -p story-engine --example bodies_bench     # 128 awake bodies, sleeping, spawning
-    cargo run --release -p story-engine-bench --example rapier            # the same scenes in Rapier
     cargo test --release -p story-engine --lib physics -- --ignored    # large random runs, run after changes here
 
 ## Errors
