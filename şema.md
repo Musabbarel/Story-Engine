@@ -119,7 +119,7 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ 8.5 Oyun içeriği ekleme | 270-317 |
 | ↳ 8.6 İstenen görsel teknikler | 319-345 |
 | 9. Devir dosyası: `yapılacakskill.md` | 347-353 |
-| 10. Fazlar | 355-639 |
+| 10. Fazlar | 355-649 |
 | ↳ Lisans (kullanıcı kararı, 2026-12-29) | 367-379 |
 | ↳ Test dünyası (kullanıcı için) | 381-394 |
 | ↳ Kullanıcı geri bildirimi, ilk oyun denemesi (2026-12-30) | 396-445 |
@@ -136,10 +136,11 @@ Araba / tekne ──► ortak koltuk + kamera + girdi, ayrı hareket modeli
 | ↳ F9 Ses, kayıt, menü | 585-593 |
 | ↳ F10 AI katmanı ve örnek oyun | 595-609 |
 | ↳ F10b Dağıtım paketi: tek zip (kullanıcı kararı, 2026-12-30) | 611-624 |
-| ↳ F11 Devir teslim | 626-630 |
-| ↳ F12 Diğer motorlarla kıyaslama | 632-639 |
-| 11. Riskler | 641-657 |
-| 12. Araştırma kaynakları | 659-705 |
-| ↳ Benzer oyunların mağaza gereksinimleri | 677-683 |
-| ↳ Varlık kaynakları ve lisans (2026-12-29) | 685-698 |
-| ↳ Araştırmada bulunamayanlar | 700-705 |
+| ↳ F10c Oyun yapma skill'i ve rehber (kullanıcı kararı, 2026-12-30; Neon istendi, kotası bitik: Astra yazar, Neon 4 Ocak sonrası gözden geçirir) | 626-634 |
+| ↳ F11 Devir teslim | 636-640 |
+| ↳ F12 Diğer motorlarla kıyaslama | 642-649 |
+| 11. Riskler | 651-667 |
+| 12. Araştırma kaynakları | 669-715 |
+| ↳ Benzer oyunların mağaza gereksinimleri | 687-693 |
+| ↳ Varlık kaynakları ve lisans (2026-12-29) | 695-708 |
+| ↳ Araştırmada bulunamayanlar | 710-715 |

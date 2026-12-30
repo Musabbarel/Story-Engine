@@ -692,3 +692,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (F13 isteği, Windows denemesi)
 - Yapılan iş: G7, F13, motor onarımları, API dondurma, başlangıç bölümü temiz kopyada doğrulanıp yayınlandı (son koşu 643 geçti, 0 kaldı). GitHub Actions ile Windows denemesi iki kez kuyruğa kondu, makine verilmedi. Bağlam 298k olunca overseer kendini temizledi.
+
+## 2026-12-30 21:58
+- Ajan: Overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (oyun yapma skill'i ve rehberi Neon'a yazdır)
+- Yapılan iş: İş Neon-1'e verildi, Gemini haftalık kotası bitik olduğu için hemen hata verdi (121 saat sonra açılır). Gece modu kuralıyla iş Astra-1'e verildi (GPT-6.3 Astra); kota açılınca Neon gözden geçirecek. Plan F10c eklendi.
+
+## 2026-12-30 22:07
+- Ajan: Astra-1 (GPT-6.3 Astra)
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: F10c tasarımı, oyun yapma skill'i, 3 referans, 35 İngilizce rehber sayfası ve iki lisans kopyası. Ayrı kopyada release derleme, örnek denetimi, hikâye dökümleri, GLB üretim ve önizleme, bake, kayıt tekrarı ve kaynak klasörsüz Linux paket açılışı geçti. 197 yerel bağlantı ve iki cmp geçti. API için 2 TODO(game-api). Windows, pencereli oynanış ve bağımsız ajan denemesi yapılmadı.
+
+## 2026-12-30 22:10
+- Ajan: Overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (skill ve rehber; "kim müsaitse ona ver")
+- Yapılan iş: Astra-1'in ilk turu (42 dosya) incelendi, fazla kısa bulundu. İkinci turda OpenAI kotası bitti (22:48'e kadar), iş Sonnet-2'ye (Sonnet 5.6) verildi.

@@ -8,7 +8,7 @@ Durum: ONAYLI (2026-12-29, `execute`). F0 bitti. F1, F2a ve F6a bitti. F2c, F3a,
 - Kısa, hikayeli, birinci şahıs, low-poly 3D oyunlar için sıfırdan motor.
 - Motorun asıl kullanıcısı başka AI ajanlarıdır. API, hata mesajı, araç ve doküman onlara göre tasarlanır.
 - Ajanın motor üstüne yazdığı kendi sistemleri de optimize olmalı. Motor bunu ölçer, doküman nasıl yapılacağını öğretir.
-- Çıktı: motor (dokümanıyla) ve `yapılacakskill.md` devir dosyası. Skill'in kendisi bu projede yazılmaz.
+- Çıktı: motor (dokümanıyla), oyun yapma skill'i (`skill/`, F10c) ve `yapılacakskill.md` devir dosyası.
 - Öncelik sırası: optimizasyon, takılmasız akış, görsel tarz, geliştirme kolaylığı.
 
 ### Kapsam dışı
@@ -346,7 +346,7 @@ Oyun sahibi ajana teknik adı verir ("bloom, PBR, AO kullan"). Ajan her adın bu
 
 ## 9. Devir dosyası: `yapılacakskill.md`
 
-- Skill bu projede yazılmaz. Kullanıcı dosyayı başka bir projeye verir; skill'i oradaki ajan yazar.
+- Kullanıcı kararı değişti (2026-12-30 gece): oyun yapma skill'i bu projede yazılır (F10c, Neon). Bu dosya o skill'in kaynak notudur.
 - Dosya iki şeyi öğretir: motorun kullanımı, skill'in yazımı ve sınanması.
 - Tek başına anlaşılır olmalıdır. Bu sohbete veya `yapılacaklar.md` dosyasına başvurmaz.
 - Yalnızca ana ajan yazar. Alt ajanlar öğrendikleri dersi raporlarında bildirir.
@@ -622,6 +622,16 @@ Oyun yapmak isteyen kişi ajana yalnızca bu zip'i ve hikayesini verir; ajan ara
 - [ ] Kabul: motoru tanımayan temiz bağlamlı ajan, yalnızca zip ve kısa bir hikayeyle oynanabilir demo yapar; takıldığı her yer paket hatası sayılır.
 - [ ] Depoda yalnızca motor ve ajanlara motoru anlatan `.md` dosyaları kalır; assetler ve toplu zip web sitesinde durur (kullanıcı kararı, 2026-12-30). Taşınacak: `game/`, `sample/`, plan ve kayıt dosyaları (`yapılacaklar.md`, `şema.md`, `anlık.md`, `logbook.md`). Önce karar: `story-engine-game` ve `pack` testleri `game/assets` kullanıyor; taşımadan önce motor testleri kendi küçük üretilmiş verisiyle çalışmalı. Geliştirme deposu özel (private) olabilir.
 - [ ] Web sitesi: zip ve asset indirme, sürüm listesi. Paket bittikten sonra planlanır.
+
+### F10c Oyun yapma skill'i ve rehber (kullanıcı kararı, 2026-12-30; Neon istendi, kotası bitik: Astra yazar, Neon 4 Ocak sonrası gözden geçirir)
+
+Kişi ajana "Story Engine ile oyun yapalım" der ve yalnızca hikayesini verir.
+
+- [ ] `skill/story-engine-game/`: hikayeyi al, parçalara böl, oyun planı, aşamalar, aşama başına bölgeler, bölge haritaları, karakter listesi ve modelleri, bölge modelleri, assetler, birleştirme, animasyon, hikaye bağlama, ışık, deneme, paket. Her adımda girdi, çıktı dosyası, denetim, hata durumunda yapılacak. Şablonlar dahil. (Astra)
+- [ ] `docs/guide/`: baştan sona "ne nerede, nasıl yapılır, nasıl değiştirilir"; giriş sayfasında iş dizini, konu başına sayfa, lisans kopyası (`docs/guide/license/`). `docs/ai` kopyalanmaz, bağlantı verilir. (Astra)
+- [ ] `TODO(game-api)` yerleri: `fps::Game` ve `story-engine new game` yayınlanınca doldur.
+- [ ] Tasarımı gözden geçirme. (Neon, 4 Ocak sonrası)
+- [ ] Bağımsız deneme: motoru bilmeyen başka modelden ajan, skill + rehber + kısa hikaye ile oynanabilir demo yapar.
 
 ### F11 Devir teslim
 
