@@ -12,7 +12,7 @@ Overseer 30 Aralık 01:40 civarı kendini temizledi (context 608k idi). Kullanı
 
 1. Context ölçüldü (01:37): overseer 67k, Opus-1 75k, Sonnet-2 182k; Opus-2 637k ve Carbon-1/2 yalnızca temiz bağlamla başlar. 380k ayarı yerinde, ama gerçek compact henüz olmadı: ilkinde `~/.agents/context-guard/` sayacına bak.
 2. Kullanıcı 01:39-01:46 oynadı, beğendi; istekleri `yapılacaklar.md` "Kullanıcı geri bildirimi" (G1-G6). Gece modunu kapatmadı, sürüyor. Dağıtım (biri boşalınca, hepsi `freshContext: true`): Opus-2 hata düzeltmesi commit edilince Sonnet-2 G1 + G2 kare sınırı; Opus-2 G3 patlayıcı çekirdeği; 05:05 sonrası Astra-1 G4 kollar; sonra G5. G1 ve G3 ikisi de `game/` ister: G3 önce yalnızca `engine/` tarafı, oyuna bağlama G1'den sonra. Kayıt: `target/oynanis/kullanici-0139.rec` (12.974 adım); ekransız oynatma başlangıç noktasında kalıyor, sebep 6. hata olabilir, düzeltmeden sonra yeniden dene.
-3. Çalışanlar: Opus-1 (F2d-2), Sonnet-2 (F10 parçaları), Opus-2 (temiz bağlamla, test dünyasının 6 hatası + 2 oynanış sorunu; `game/`, `pack/examples/test_assets.rs`; `game/tests/play_stress.rs` bug testleri açılacak). Bitince bildirim gelir, yoklama. Teslimde temiz kopyada test et, `engine/tests/render_stress.rs` ile birlikte commit et, düzeltilmiş oyunu kullanıcıya aç.
+3. (02:58) Opus-2 test dünyası hatalarını teslim etti (8 hata, 26 test); overseer temiz kopyada doğruluyor (`.tools/overseer/dogrula.sh`, kopya yolu `son_temiz`). Geçerse commit: `game/src/{main,systems,world}.rs`, `game/data/story/story.ron`, `game/tests/{play_stress,tour}.rs`, `game/tests/common/mod.rs`, 3 glb, `pack/examples/test_assets.rs`, `engine/tests/render_stress.rs`. Çalışanlar: Opus-1 (G3 patlayıcı, yalnızca `engine/`), Sonnet-2 (F10 kapanışı). Sonnet-2 bitince G1 + G2 ver (`game/` commit'inden sonra; `view.rs` `Level::light` kullansın; `game/assets/README.md` içine `barrier` satırı; duraklatma menüsündeki sıfırlama kayda girsin).
 4. 05:47 zamanlanmış görev kuruldu (`scheduled-task:050e6734-ad0d-4206-941a-36ca59ed0b08`): Carbon-1 F7, sonra Carbon-2 F2b hız. İlk koşuda Gemini `context-guard` kancasını doğrula.
 5. Ajanlar durunca ve oyun penceresi kapanınca boş makinede ölç: `test-dunyasi` kare %1, `bodies_bench`, gece sokağı.
 
@@ -29,8 +29,8 @@ Thread kimliği = `thread:delegated-task:command%3Amcp%3A31dc8eb9-b78a-40f4-9ed5
 
 | Ad | Model | Son ek | Durum |
 |---|---|---|---|
-| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (01:31, temiz bağlamla): F2d-2 saydam yüzey, `load_level` ışık bölümü, parçacık ışığı. Önceki koşu 879k context\'te durduruldu; işi `target/f2d-src` commit 927ac8d\'de |
-| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | ÇALIŞIYOR (temiz bağlamla): test dünyası hata düzeltmeleri (Astra-1 kotada kaldı, dosya değiştirmedi) |
+| Opus-1 | Opus 5.6 medium | `82e85dcc-887a-4e60-8597-56d7bc858363` | ÇALIŞIYOR (02:55, temiz bağlamla): G3 patlayıcı sistemi, motor tarafı |
+| Opus-2 | Opus 5.6 medium | `7b06608f-8077-456a-beeb-2529fc2236c6` | Boşta. Test dünyası hatalarını teslim etti, doğrulama sürüyor |
 | Sonnet-2 | Sonnet 5.6 medium | `12fee3ea-f2c1-4c33-b552-205648423162` | ÇALIŞIYOR (00:25): F10 parçaları (`errors.md`/`costs.md` üretimi, `bench` gerileme kapısı, `angine new`). `test-dunyasi` teslim edildi, overseer test ediyor |
 | Astra-2 | codex gpt-6.3-astra medium | `894884bf-d31c-476f-9722-8d55350358b8` | Boşta. Test dünyası bağımsız testini teslim etti: 1 kritik, 3 yüksek, 2 orta hata (`game/tests/play_stress.rs`, 8 `#[ignore]`; `engine/tests/render_stress.rs`). Düzeltme Sonnet\'e verilecek |
 | Astra-1 | codex gpt-6.3-astra medium | `301edf22-9bed-496d-aaa0-9b6943a6a1f5` | Boşta. OpenAI kotası bitti, 05:05'te açılır (Astra-2 de) |

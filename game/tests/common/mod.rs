@@ -86,7 +86,7 @@ impl Driver {
     }
 
     /// `walk`, also stopping as soon as `done` says so.
-    pub fn walk_until(&mut self, x: f32, z: f32, limit: u32, done: impl Fn(&Game) -> bool) -> bool {
+    pub fn walk_until(&mut self, x: f32, z: f32, limit: u32, mut done: impl FnMut(&Game) -> bool) -> bool {
         self.key(Key::KeyW, true);
         let mut arrived = false;
         for _ in 0..limit {

@@ -450,17 +450,22 @@ fn headless(o: Options) -> Result<(), Vec<AngineError>> {
         }
         let started = Instant::now();
         measure::section_begin();
+        let input = replay.as_mut().and_then(Replayer::next_step);
+        // Steps in the menu are not recorded, so a next one means that the menu was closed.
+        let resumed = session.paused && input.is_some();
+        if resumed {
+            session.pause(false);
+        }
         if !session.paused {
             // A replay that has ended holds nothing down.
-            let input = replay.as_mut().and_then(Replayer::next_step).unwrap_or_default();
-            session.step(input);
+            session.step(input.unwrap_or_default());
         }
         let stepped = started.elapsed();
         view.draw(&mut session, size, 1.0, TARGET_FPS, [0.0; 2]).map_err(one)?;
         session.game.sounds(&mut bank_audio, &bank);
         let allocs = measure::section_end();
-        // A menu screen builds its labels anew; the measure is of the game.
-        if !session.paused {
+        // Opening, drawing and closing the menu allocate; the measure is of the game.
+        if !session.paused && !resumed {
             per_frame_max = allocs.max(per_frame_max);
             total += allocs;
         }

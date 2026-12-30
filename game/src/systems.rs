@@ -18,6 +18,8 @@ pub const LOOK: f32 = 0.0025;
 /// Radians per second with the look stick all the way.
 const STICK: f32 = 2.8;
 const REACH: f32 = 2.6;
+/// Newton metres that hold the shut door. A carried crate brings about 12 000.
+const LATCH: f32 = 1e6;
 const STEP: usize = 1;
 const HIT: usize = 2;
 const DOOR: usize = 7;
@@ -79,6 +81,15 @@ impl System<World> for PhysicsSystem {
                 w.bodies.set_velocity(h, velocity, Vec3::ZERO);
             }
         }
+        // Shut means latched: only the use key opens it, not a crate rammed into it.
+        let angle = w.bodies.hinge_angle(w.hinge).unwrap_or(0.0);
+        let (speed, torque) = match w.door_open {
+            true => (1.5, 600.0),
+            // Pulled back to zero: standing still alone would creep under a steady push.
+            false if angle < 0.02 => (-30.0 * angle, LATCH),
+            false => (-1.5, 600.0),
+        };
+        w.bodies.set_motor(w.hinge, speed, torque);
         w.bodies.step(&w.statics, &mut w.impacts);
 
         let forward = Vec2::new(-w.yaw.sin(), -w.yaw.cos());
@@ -123,8 +134,9 @@ impl CombatSystem {
                 markers.insert(m);
             }
         }
-        // A new weapon is drawn once the old one is away.
-        if w.wanted != w.current && w.current.is_none_or(|i| w.weapons[i].state() == WeaponState::Holstered) {
+        // A new weapon is drawn once the old one is away, and one taken back once its cut-off use is over.
+        let away = |i: Option<usize>| i.is_none_or(|i| w.weapons[i].state() == WeaponState::Holstered);
+        if w.wanted != w.current && away(w.current) && away(w.wanted) {
             w.current = w.wanted;
         }
         let armed = w.carried.is_none();
@@ -188,7 +200,7 @@ impl CombatSystem {
                 let blade = w.melee.blade(hand(w, eye));
                 let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
                 let me = Bodies::object(w.player.body());
-                w.melee.step(scene, blade, out.swing_started, out.swinging, me, &mut w.damage);
+                w.melee.step(scene, blade, mine && out.swing_started, mine && out.swinging, me, &mut w.damage);
             }
         }
     }
@@ -259,17 +271,24 @@ fn drop_item(w: &mut World) {
     let Some(i) = w.current.filter(|&i| w.owned[i]) else { return };
     let ahead = w.view() * Vec3::NEG_Z;
     let mut desc = w.items[i].desc.clone();
-    // Not inside a wall: stop short of the first thing in the way.
+    // Pointing down, even a sword fits inside the player's own capsule. From there the whole item moves
+    // out and stops short of the first thing in the way.
+    let turn = Quat::from_rotation_y(w.yaw) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    let from = w.eye() - Vec3::Y * 0.2;
     let scene = Scene { world: &w.statics, moving: w.bodies.colliders() };
     let me = Filter { layers: Layers::ALL, exclude: Some(Bodies::object(w.player.body())) };
-    let reach = scene.raycast(w.eye(), ahead, 0.9, me).map_or(0.7, |h| (h.distance - 0.2).clamp(0.0, 0.7));
-    desc.pose = Pose::at(w.eye() + ahead * reach - Vec3::Y * 0.2);
+    let hit = scene.sweep(&w.item_shapes[i], Pose::new(from, turn), ahead, 0.7, me);
+    let reach = hit.map_or(0.7, |h| (h.distance - 0.02).max(0.0));
+    desc.pose = Pose::new(from + ahead * reach, turn);
     desc.velocity = ahead * 2.0;
     desc.fast = true;
     w.items[i].body = w.bodies.spawn(&desc);
     if w.items[i].body.is_some() {
         w.owned[i] = false;
-        w.wanted = None;
+        (w.current, w.wanted) = (None, None);
+        if let Some(a) = w.content.hands.character.action("idle") {
+            w.hands.play(a);
+        }
     }
 }
 
@@ -345,10 +364,6 @@ fn interact(w: &mut World, id: u16, seen: Option<Thing>) {
     match seen {
         Some(Thing::Door) if id == ids[0] => {
             w.door_open = !w.door_open;
-            w.bodies.set_motor(w.hinge, if w.door_open { 1.5 } else { -1.5 }, 600.0);
-            if let Some(h) = w.door.body {
-                w.bodies.wake(h);
-            }
             w.sound(DOOR, w.eye());
         }
         Some(Thing::Item(i)) if id == ids[1 + i] => {

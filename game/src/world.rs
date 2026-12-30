@@ -12,7 +12,7 @@ use angine_engine::fracture::{Definition, Fractures, Material, Record};
 use angine_engine::npc::{CharacterNames, Names, NpcSet, Npcs};
 use angine_engine::particles::Particles;
 use angine_engine::physics::{
-    Bodies, BodiesConfig, Body, BodyDesc, Character, CharacterConfig, Collider, Impact, Joint, JointDesc, Pose,
+    Bodies, BodiesConfig, Body, BodyDesc, Character, CharacterConfig, Collider, Impact, Joint, JointDesc, Layers, Pose,
     Radians, Shape, StaticWorld, Triangle,
 };
 use angine_engine::story::{Space, Story, StoryEvent};
@@ -34,6 +34,9 @@ pub const HANDS_AT: Vec3 = Vec3::new(0.0, -0.08, -0.16);
 pub const INTACT: u32 = 1 << 31;
 /// Steps a target takes to fall back and stand up again.
 pub const TARGET_STEPS: u32 = 90;
+/// Layer of the unseen `barrier` solids around the yard. Shots and blades pass them.
+const BARRIER: Layers = Layers(1 << 1);
+const STRIKABLE: Layers = Layers(!BARRIER.0);
 
 /// A level node the simulation moves. `shape_offset` is the centre of its mesh in node space.
 pub struct Prop {
@@ -85,6 +88,8 @@ pub struct World {
     pub door_open: bool,
     pub targets: Vec<Target>,
     pub items: Vec<Prop>,
+    /// What `items` collide with, for the sweep of a drop.
+    pub item_shapes: Vec<Shape>,
     pub owned: [bool; 3],
     pub current: Option<usize>,
     pub wanted: Option<usize>,
@@ -200,7 +205,11 @@ fn statics(level: &Package) -> Result<StaticWorld, AngineError> {
         };
         let centre = if c.kind == 3 { Vec3::ZERO } else { Vec3::from(c.center) };
         let centre = pose.position() + pose.rotation() * (centre * scale);
-        solids.push(Collider::new(solids.len() as u32, shape, Pose::new(centre, pose.rotation())));
+        let mut solid = Collider::new(solids.len() as u32, shape, Pose::new(centre, pose.rotation()));
+        if level.name(level.nodes[c.node as usize].name) == "barrier" {
+            solid.layers = BARRIER;
+        }
+        solids.push(solid);
     }
     Ok(StaticWorld::build(&triangles, &solids))
 }
@@ -314,6 +323,10 @@ impl World {
             .iter()
             .map(|n| prop(level, &mut bodies, &format!("item_{n}"), 400.0).map_err(one))
             .collect::<Result<Vec<_>, _>>()?;
+        let item_shapes = items
+            .iter()
+            .map(|p| node_bounds(level, p.node).and_then(|(min, max)| Shape::hull(&corners(min, max))).map_err(one))
+            .collect::<Result<Vec<_>, _>>()?;
 
         let (fractures, breakables) = fractures(level, &mut bodies)?;
 
@@ -350,6 +363,10 @@ impl World {
         let angine_engine::combat::ActionDef::Melee(blade) = item("sword").action else {
             return Err(vec![fail("items/sword.ron", "not Melee", "use: Melee(..)")]);
         };
+        let mut melee = Melee::new(blade).map_err(one)?;
+        melee.layers = STRIKABLE;
+        let mut ballistics = Ballistics::new(5);
+        ballistics.layers = STRIKABLE;
         let hands_idle =
             content.hands.character.action("idle").ok_or_else(|| vec![fail("hands.ron", "no idle", "idle")])?;
 
@@ -370,13 +387,14 @@ impl World {
             door_open: false,
             targets,
             items,
+            item_shapes,
             owned: [false; 3],
             current: None,
             wanted: None,
             weapons,
             carried: None,
-            ballistics: Ballistics::new(5),
-            melee: Melee::new(blade).map_err(one)?,
+            ballistics,
+            melee,
             damage: EventQueue::new(128, WhenFull::Reject),
             deaths: EventQueue::new(16, WhenFull::RecycleOldest),
             fractures,

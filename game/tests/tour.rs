@@ -125,7 +125,9 @@ fn write_recordings() {
     });
     scene("pause", |d| {
         d.wait(30);
-        d.tap(Key::Escape);
+        // No step after the press: one would close the menu again.
+        d.key(Key::Escape, true);
+        d.step();
     });
     // A walk through the whole world, at least 60 s: steps, ramps, door, pistol, targets, the three
     // breaking things, the sword, crates, the guard, the walker, the checkpoint.

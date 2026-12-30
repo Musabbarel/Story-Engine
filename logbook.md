@@ -482,3 +482,18 @@
 - Ajan: overseer (Opus 5.6)
 - Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
 - Yapılan iş: F2d-2 temiz kopyada GEÇTİ (464 test, clippy, fmt, gece ölçümü, resim incelendi), commit edildi. Kullanıcı geri bildirimi G1-G6 plana yazıldı. Kota tahmini (`kota.py`), 50 dakikalık uyandırma ve uyku engeli kuruldu.
+
+## 2026-12-30 02:50
+- Ajan: alt ajan (Opus 5.6), test dünyası düzeltmeleri
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: Test dünyasındaki 8 hata düzeltildi: görünmez avlu bariyeri, eşya bırakma (sınır, duvar, savurma, doldurma), duraklatmadan sonra kayıt oynatma, kapı mandalı, uzaklaşınca konuşmanın bitmesi. 2 yeni test. Temiz kopyada `play_stress --include-ignored`: 26 geçti, 0 kaldı. Cam değişikliğiyle birleşik ağaçta 25 geçti (`interrupt_walk` hariç). Birleşik ağaçta clippy, yarım araç kodundaki 4 hata yüzünden bitmedi; temiz kopyada temizdi.
+
+## 2026-12-30 02:51
+- Ajan: alt ajan (Opus 5.6), test dünyası düzeltmeleri
+- Çalıştıran: overseer (Opus 5.6)
+- Yapılan iş: 02:50 kaydına düzeltme: canlı ağaçtaki 4 clippy hatasının 3'ü `engine/src/vehicle`, 1'i `engine/src/core/measure.rs:84` içinde.
+
+## 2026-12-30 03:13
+- Ajan: overseer (Opus 5.6)
+- Çalıştıran: kullanıcı (gece modu; en fazla 3 ajan)
+- Yapılan iş: Test dünyası hata düzeltmeleri (Opus-2) temiz kopyada GEÇTİ (477 test, clippy, fmt, play_stress 25), varlıklar bit düzeyinde yeniden üretildi, commit edildi. Kullanıcının oyun kaydı yeni sürümde oynatıldı: GPU %1 3,7 ms, en kötü simülasyon adımı 14,7 ms, bir karede 175 ms işlemci işi (yük 15); G2'de aranacak. G3 patlayıcı Opus-1'e verildi.

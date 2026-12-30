@@ -164,6 +164,10 @@ fn world() -> Glb {
     for s in [-1., 1.] {
         fixed(w, "boundary", [19.9 * s, 0.55, 0.], [0.2, 1.1, 40.], BRICK);
         fixed(w, "boundary", [0., 0.55, 19.9 * s], [39.6, 1.1, 0.2], BRICK);
+        // Keeps players and things in. No mesh, so nothing is drawn; such a node is a 2 m cube before scaling.
+        for (at, half) in [([20.3 * s, 10., 0.], [0.5, 10.3, 21.]), ([0., 10., 20.3 * s], [21., 10.3, 0.5])] {
+            w.node(json!({"name":"barrier","translation":at,"scale":half,"extras":{"collider":"box"}}));
+        }
         for i in -2..=2 {
             let d = i as f32 * 8.;
             for [x, z] in [[d, s * 19.8], [s * 19.8, d]] {

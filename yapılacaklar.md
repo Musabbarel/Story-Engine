@@ -397,6 +397,9 @@ Düz zeminli tek sahne: `game/data/scenes/test_dunyasi.ron`. Kullanıcı hareket
 
 Kullanıcı test dünyasını 7 dakika oynadı: "gayet güzel olmuş, birkaç ince ayar lazım". Buradaki her şey motorla birlikte gider (kullanıcı kararı).
 
+- [x] Bağımsız testin bulduğu 8 hata düzeltildi (2026-12-30, Opus): avlu sınırı, düşen eşya, bırakılan kılıç ve tabanca, sandıkla zorlanan kapı, uzaklaşınca kapanan konuşma, duraklatmada takılan kayıt oynatma. Temiz kopyada 477 test + `play_stress` 25 test GEÇTİ (10 dakikalık `interrupt_walk` ajanda geçti).
+- Kullanıcının kendi kaydı yeni sürümde baştan sona oynatıldı (12.974 kare, yük 15): GPU %1 3,7 ms, en kötü 4,6 ms; kare %1 24,5 ms; adım ortalama 0,17, %1 1,11, en kötü 14,7 ms; bir karede işlemci işi 175 ms. Ekran kartı sebep değil; düşüş işlemci tarafında. 354 ayırma (en çok 126, kayıt anı).
+
 G1 Hareket (Sonnet; `engine/src/physics/character.rs`, `engine/src/core/input.rs`, `game/`):
 
 - [ ] Zıplama ince ayarı. Ölçülen sebep: `jump_speed` 5,0 ve `gravity` 9,81 ile 1,27 m yükseklik, 1,02 s havada kalma; süzülme hissi verir. Hedef: 0,9-1,0 m yükseklik, 0,60-0,70 s havada kalma. Yükselme ve düşme yerçekimi ayrı ayar; tuş erken bırakılınca alçak zıplama; kenardan düştükten sonra 0,1 s içinde zıplayabilme; yere değmeden 0,1 s önce basılan zıplamayı kabul; inişte küçük kamera çökmesi (kapatılabilir). Hepsi `CharacterConfig` alanı, 60 Hz adımda ve kayıtta (save) aynı.

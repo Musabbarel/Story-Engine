@@ -13,8 +13,11 @@
     triggers: [
         (id: "checkpoint_01", on: Enter(Sphere(center: (0.0, 0.0, 9.0), radius: 1.5)), repeat: 5.0,
          do: [Checkpoint("checkpoint_01")]),
+        // Around the guard. Starting `guard_left` ends a running talk.
+        (id: "guard_left", on: Exit(Sphere(center: (10.0, 0.0, 11.0), radius: 4.0)), repeat: 0.0,
+         do: [StartDialogue("guard_left")]),
     ],
-    dialogues: [(id: "guard", nodes: [
+    dialogues: [(id: "guard_left", nodes: [(id: "end")]), (id: "guard", on_interrupt: Drop, nodes: [
         (id: "hello", speaker: "npc_guard", line: "guard.hello",
          choices: [(line: "choice.look", next: "look"), (line: "choice.bye", next: "bye")]),
         (id: "look", speaker: "npc_guard", line: "guard.look",
